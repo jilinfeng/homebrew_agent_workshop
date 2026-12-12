@@ -1,3 +1,6 @@
+import { visible, resolveCitation } from "../../../../src/knowledge/scope.js";
+import { database } from "../../../../src/database/client.js";
+import { models } from "../../../../src/agent-runtime/model-options.js";
 import {
   changeCollection,
   collections,
@@ -37,6 +40,11 @@ export const POST = workbenchHandler(
     }
     const data = await requestJson(request);
     if (!data || typeof data !== "object") throw new RequestError("invalidKnowledge", 400);
+    if (parts.length === 1 && id === "scope") {
+      if (!models.includes(data.model) || (data.projectId != null && !uuid.test(data.projectId)))
+        throw new RequestError("invalidKnowledge", 400);
+      return json(await visible(database(), workspace, data.projectId ?? null, data.model));
+    }
     if (parts.length === 1 && id === "create") return json(await createCollection(workspace, data));
     if (parts.length === 1 && id === "preview") return json(await preview(workspace, data));
     if (parts.length !== 2 || !uuid.test(id)) throw new RequestError("notFound", 404);
@@ -45,6 +53,8 @@ export const POST = workbenchHandler(
     if (action === "delete-file" && typeof data.path === "string")
       return json(await writeSource(workspace, id, data.path, null));
     if (action === "search") return json(await search(workspace, id, data.query));
+    if (action === "citation")
+      return json(await readBlocks(workspace, await resolveCitation(workspace, id, data.runId, data.id), 1));
     if (action === "read") return json(await readBlocks(workspace, { ...data, collection_id: id }, 1));
     return json(await changeCollection(workspace, id, action, data));
   },

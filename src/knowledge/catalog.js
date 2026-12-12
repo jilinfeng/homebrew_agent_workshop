@@ -1,3 +1,4 @@
+import { memoryEndpoint } from "../capabilities/memory-settings.js";
 import { createHash, randomUUID } from "node:crypto";
 import { lstat, mkdir, readdir, rename, rm, unlink, writeFile } from "node:fs/promises";
 import { extname, join, resolve } from "node:path";
@@ -233,9 +234,9 @@ export async function changeCollection(workspace, id, action, input) {
         [workspace, id, bindings]
       );
       await client.query(
-        `UPDATE kb_collections SET name=$2, enabled=$3, models=$4,
+        `UPDATE kb_collections SET name=$2, enabled=$3, models=$4, endpoints=$5,
         access_version=access_version+1 WHERE id=$1`,
-        [id, name.trim(), enabled, [...new Set(allowed)]]
+        [id, name.trim(), enabled, [...new Set(allowed)], Object.fromEntries(allowed.map(m=>[m,memoryEndpoint(m)]))]
       );
     } else if (action !== "sync") throw invalid();
     await client.query("UPDATE kb_jobs SET requested=requested+1,due=now(),error=NULL WHERE collection_id=$1", [id]);

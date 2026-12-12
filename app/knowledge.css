@@ -51,3 +51,14 @@ dialog.kb {
   .kb-body { padding: 16px; }
   .kb .kb-files button:first-child { flex-basis: 100%; }
 }
+.kb-picker { width: min(450px, 93vw); color: var(--ink); border: 1px solid var(--line); border-radius: 16px; padding: 20px; }
+.kb-picker::backdrop { background: #17291b55; }
+.kb-picker .kb-row { justify-content: space-between; margin-bottom: 10px; }
+.kb-picker p,.kb-refs summary { font-size: 13px; color: var(--muted); }
+.kb-picker label { display: block; padding: 6px 0; overflow-wrap: anywhere; }
+.kb-picker .new-task { margin-top: 15px; }
+.kb-refs { margin: 10px 0; }
+.kb-refs summary { cursor: pointer; }
+.kb-refs button { display: block; margin-top: 5px; padding: 5px 10px; color: var(--accent); background: var(--side); border: none; border-radius: 8px; text-align: left; overflow-wrap: anywhere; font-size: 13px; }
+.composer .composer-context { flex-wrap: wrap; }
+.kb-trigger { white-space: nowrap; }

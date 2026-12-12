@@ -204,6 +204,9 @@ try {
       if (!applied.has("knowledge.sql")) {
         await applyMigration(client, "knowledge.sql", "./migrations/knowledge.sql");
       }
+      if (!applied.has("knowledge-runs.sql")) {
+        await applyMigration(client, "knowledge-runs.sql", "./migrations/knowledge-runs.sql");
+      }
       // PgBoss keeps queue metadata separate from tenant data. Only Worker consumes jobs.
       await client.query(`
         GRANT USAGE ON SCHEMA pgboss TO workbench_web, workbench_worker;

@@ -30,7 +30,7 @@ export function KnowledgeReader({ api, reference, t, back }) {
   const [data, setData] = useState(null);
   useEffect(() => {
     const ctrl = new AbortController();
-    api(base + reference.collection_id + "/read", { data: reference, signal: ctrl.signal })
+    api(base + reference.collection_id + (reference.runId ? "/citation" : "/read"), { data: reference, signal: ctrl.signal })
       .then(setData)
       .catch(() => {
         if (!ctrl.signal.aborted) setData({ error: true });

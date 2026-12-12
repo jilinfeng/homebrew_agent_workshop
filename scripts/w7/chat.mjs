@@ -1,0 +1,155 @@
+import pg from "pg";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { createServer } from "node:http";
+import { once } from "node:events";
+import { setTimeout as delay } from "node:timers/promises";
+import { testApi, until } from "./local-http.mjs";
+
+const api = await testApi();
+const url = new URL(process.env.DATABASE_URL);
+assert.equal(url.hostname, "127.0.0.1");
+assert.equal(url.port, process.env.W7_DB_PORT);
+const owner = new pg.Pool({ connectionString: url.href });
+const { id: workspace } = await api("workspace");
+const calls = [];
+const server = createServer(async (req, res) => {
+  const chunks = [];
+  for await (const chunk of req) chunks.push(chunk);
+  const payload = JSON.parse(Buffer.concat(chunks));
+  const { messages, tools = [], model } = payload;
+  const userAt = messages.findLastIndex((m) => m.role === "user");
+  const prompt = JSON.stringify(messages[userAt]);
+  const toolData = messages
+    .slice(userAt + 1)
+    .filter((m) => m.role === "tool")
+    .map((m) => m.content);
+  const text = JSON.stringify(messages);
+  const names = tools.map((t) => t.function.name);
+  calls.push({ prompt, names, text });
+  res.writeHead(200, { "content-type": "text/event-stream" });
+  const send = (delta, finish_reason = null) =>
+    res.write(
+      "data: " +
+        JSON.stringify({
+          id: "kb",
+          object: "chat.completion.chunk",
+          created: 1,
+          model,
+          choices: [{ index: 0, delta, finish_reason }],
+        }) +
+        "\n\n"
+    );
+  send({ role: "assistant" });
+  const id = /queryId[^0-9a-f]{1,15}([0-9a-f-]{36})/iu.exec(text)?.[1];
+  const invoke = (name, args) => {
+    send({
+      tool_calls: [
+        {
+          index: 0,
+          id: "call" + toolData.length,
+          type: "function",
+          function: { name, arguments: JSON.stringify(args) },
+        },
+      ],
+    });
+    send({}, "tool_calls");
+  };
+  if (prompt.includes("慢请求")) await delay(2200);
+  if (prompt.includes("关闭") || prompt.includes("临时")) {
+    send({ content: "已关闭" });
+    send({}, "stop");
+  } else if (!id && !toolData.length) invoke("kb_search", { query: "冷链" });
+  else if (id && toolData.length < 2 && !toolData.join().includes("K1"))
+    invoke("kb_search", { queryId: id, keywords: ["温控特例", "免收"] });
+  else if (prompt.includes("展开") && toolData.length < 2) invoke("kb_read", { codes: ["K1"] });
+  else if (prompt.includes("审批") && toolData.length < 3)
+    invoke("write_workspace_file", { name: "w7-approval.md", content: "测试" });
+  else {
+    send({ content: prompt.includes("伪造") ? "伪造 [K999]" : "冷链免收服务费 [K1]" });
+    send({}, "stop");
+  }
+  res.end("data: [DONE]\n\n");
+});
+server.listen(39542, "127.0.0.1");
+await once(server, "listening");
+const { id } = await api("knowledge/create", { name: "W7 测试" });
+const path = "knowledge/" + id + "/";
+const settings = { name: "W7 测试", models: ["qwen"], enabled: true, bindings: [] };
+const only = { mode: "only", ids: [id] };
+const session = randomUUID();
+async function submit(prompt, knowledge, chat = randomUUID(), other = {}) {
+  const runId = randomUUID();
+  await api("chat", { id: chat, runId, prompt, model: "qwen", locale: "zh-CN", knowledge, ...other });
+  const get = async () => (await api("workbench/chats/" + chat)).runs.find((r) => r.id === runId);
+  return {
+    runId,
+    get,
+    done: () =>
+      until(async () => {
+        const r = await get();
+        return !["queued", "running"].includes(r.status) && r;
+      }),
+  };
+}
+async function ask(...args) {
+  const r = await (await submit(...args)).done();
+  assert.equal(r.status, "completed", r.error);
+  return r;
+}
+try {
+  await api("chat", { id: session, runId: randomUUID(), prompt: "冷链", model: "qwen", knowledge: only }, 404);
+  await api(path + "settings", settings);
+  await api(path + "upload?path=service.md", Buffer.from("# 冷链\n温控特例免收服务费。\n## 例外\n损坏另计。"));
+  await until(async () =>
+    (await api("knowledge/list")).some((item) => item.id === id && item.ready === 1 && !item.pending && !item.running)
+  );
+  const r = await ask("冷链如何处理？展开", only, session);
+  assert.equal(r.knowledgeRefs?.[0]?.cited, true, JSON.stringify(calls.map((c) => [c.names, c.text.slice(-220)])));
+  assert.equal(r.knowledgeRefs.length, 2);
+  assert.equal(JSON.parse(calls[1].text).filter((m) => m.role === "tool").length, 1);
+  assert.match(calls[2].text, /损坏另计/);
+  assert.deepEqual(calls[0].names.sort(), ["kb_list", "kb_read", "kb_search"]);
+  const ref = { runId: r.id, id: "K1" };
+  assert.match((await api(path + "citation", ref)).blocks[0].body, /温控特例/);
+  await api(path + "citation", { ...ref, id: "K2x" }, 404);
+  const fake = await ask("伪造冷链", only);
+  assert.match(fake.answer, /资料不足/);
+  assert.ok(fake.knowledgeRefs.every((item) => !item.cited));
+  const automatic = await ask("请查冷链", { mode: "auto" });
+  assert.equal(automatic.knowledgeRefs?.[0]?.cited, true);
+  await ask("临时会话", undefined, undefined, { temporary: true });
+  assert.ok(!calls.at(-1).names.includes("kb_search"));
+  await owner.query("INSERT INTO workbench_resource.policies(workspace_id,limits) VALUES($1,$2)", [
+    workspace,
+    { chatSeconds: 1 },
+  ]);
+  try {
+    const timed = await (await submit("冷链 慢请求超时", only)).done();
+    assert.equal(timed.error, "timeout");
+    assert.equal(timed.status, "failed");
+  } finally {
+    await owner.query("DELETE FROM workbench_resource.policies WHERE workspace_id=$1", [workspace]);
+  }
+  const slow = await submit("冷链 慢请求", only);
+  await until(() => calls.at(-1).prompt.includes("慢请求") && !calls.at(-1).prompt.includes("超时"));
+  await api("workbench/runs/" + slow.runId + "/cancel", {});
+  assert.equal((await slow.done()).status, "cancelled");
+  const waiting = await submit("请查冷链并审批", { mode: "auto" });
+  const approval = await until(async () => (await waiting.get()).approval);
+  await api(path + "upload?path=service.md&replace", Buffer.from("新条款"));
+  await api(path + "citation", ref, 404);
+  await api("workbench/runs/" + waiting.runId + "/approval", { id: approval.id, decision: "approve" });
+  assert.equal((await waiting.done()).error, "knowledgeSourceUnavailable");
+  await ask("关闭后继续", { mode: "off" }, session);
+  assert.ok(!calls.at(-1).text.includes("温控特例"));
+  assert.ok(!calls.at(-1).names.includes("kb_search"));
+  console.log(
+    "W7.2 Pi tool, expansion, forged ID, automatic, temporary, timeout, cancel, approval, stale citation, replay passed",
+    calls.length
+  );
+} finally {
+  server.close();
+  await owner.end();
+  await api(path + "remove", {});
+}

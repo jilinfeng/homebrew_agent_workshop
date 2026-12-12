@@ -1,3 +1,4 @@
+import { captureScope } from "../../knowledge/scope.js";
 import { queueErrors, queueLimit, recordResourceDenial } from "../../resources/limits.js";
 import { database, transaction } from "../../database/client.js";
 import { requireModel, runtimeConfig } from "../../config/runtime.js";
@@ -40,7 +41,7 @@ export async function chatHistory(workspaceId, id) {
         SELECT jsonb_agg(jsonb_build_object(
           'id', r.id, 'model', r.model, 'prompt', r.prompt, 'answer', r.answer,
           'thinkingLevel', r.thinking_level, 'thinking', r.thinking, 'usage', r.usage, 'approvalMode', r.approval_mode,
-          'memoryRefs', r.memory_context->'refs', 'legacyLinkBase', nullif(r.legacy_link_base, ''),
+          'knowledgeRefs',r.kb_refs, 'memoryRefs', r.memory_context->'refs', 'legacyLinkBase', nullif(r.legacy_link_base, ''),
           'inputs', coalesce((
             SELECT jsonb_agg(jsonb_build_object('id', a.id, 'name', a.name, 'sha256', a.sha256) ORDER BY i.position)
             FROM unnest(r.input_artifacts) WITH ORDINALITY AS i(id, position) JOIN artifacts a ON a.id=i.id
@@ -89,7 +90,7 @@ export async function chatHistory(workspaceId, id) {
 }
 
 export async function createRun(workspaceId, { id, runId, model, locale, prompt, skillVersionId, thinkingLevel,
-  temporary, projectId = null, workDir, artifactIds, approvalMode = defaultApprovalMode, images = [] }) {
+  temporary, knowledge, projectId = null, workDir, artifactIds, approvalMode = defaultApprovalMode, images = [] }) {
   if (temporary !== undefined && typeof temporary !== "boolean") throw new RequestError("invalidMessage", 400);
   if (!approvalModes.includes(approvalMode)) throw new RequestError("invalidApprovalMode", 400);
   const reference = images[0]?.source?.path;
@@ -124,6 +125,9 @@ export async function createRun(workspaceId, { id, runId, model, locale, prompt,
       if (bindings[model] !== true) throw new RequestError("modelCredentialUnavailable", 503);
     }
     const skill = await checkedSkillVersion(client, workspaceId, skillVersionId, config);
+    const scope = await captureScope(client,workspaceId,session,model,knowledge);
+    if (scope?.mode==="only" && (images.length || options.artifactIds.length || skill))
+      throw new RequestError("knowledgeOnlyInput",400);
     const denied = await queueLimit(client);
     if (denied) throw new RequestError(denied, 429);
     const initial = added.rowCount ? null : id;
@@ -142,10 +146,10 @@ export async function createRun(workspaceId, { id, runId, model, locale, prompt,
       await checkProjectRoot(project, id);
     }
     const inserted = await client.query(`
-      INSERT INTO p1_runs(id, session_id, model, locale, prompt, skill_version_id, workspace_id, thinking_level, input_artifacts, approval_mode, organizer_target)
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+      INSERT INTO p1_runs(id, session_id, model, locale, prompt, skill_version_id, workspace_id, thinking_level, input_artifacts, approval_mode, organizer_target, kb_scope)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
       ON CONFLICT (id) DO NOTHING`,
-    [runId, id, model, locale, prompt, skill, workspaceId, thinkingLevel ?? null, options.artifactIds, approvalMode, organizerTarget()]);
+    [runId, id, model, locale, prompt, skill, workspaceId, thinkingLevel ?? null, options.artifactIds, approvalMode, scope?.mode==="only" ? null : organizerTarget(), scope]);
     if (!inserted.rowCount) throw new RequestError("notFound", 404);
     await client.query("UPDATE p1_sessions SET updated_at = clock_timestamp() WHERE id = $1", [id]);
     if (plan) await publishImageFiles(plan, root, (records) => storeChatImages(client, workspaceId, runId, records));
@@ -183,7 +187,7 @@ export async function appendRunEvent(client, runId, payload, { status, error, un
     WITH changed AS (
       UPDATE p1_runs SET seq = seq + 1, answer = coalesce($9, answer) || $2, thinking = coalesce($10, thinking) || $3,
         usage = coalesce($4, usage), status = coalesce($5, status), error = coalesce($6, error),
-        organizer_finished_target = $11
+        organizer_finished_target = CASE WHEN kb_state IS NULL THEN $11 END
       WHERE id = $1 AND status IN ('queued', 'running')
         AND (NOT $8 OR NOT cancel_requested)
       RETURNING id, seq, workspace_id

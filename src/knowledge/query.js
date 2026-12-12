@@ -17,19 +17,19 @@ export async function documents(workspace, id) {
 
 // All content leaves this module through a fresh source check. The database
 // stores postings and parsed blocks; a stale row confers no read permission.
-export async function readVersion(workspace, ref) {
+export async function readVersion(workspace, ref, client = database()) {
   if (![ref.collection_id, ref.document_id, ref.revision_id].every((v) => uuid.test(v))) throw unavailable();
-  const c = await collection(workspace, ref.collection_id);
+  const c = await collection(workspace, ref.collection_id, client);
   if (!c.enabled) throw unavailable();
   const {
     rows: [doc],
-  } = await database().query(
+  } = await client.query(
     `SELECT * FROM kb_documents
     WHERE workspace_id=$1 AND collection_id=$2 AND id=$3 AND revision_id=$4 AND state IN ('ready','partial')`,
     [workspace, c.id, ref.document_id, ref.revision_id]
   );
   if (!doc) throw unavailable();
-  const bytes = await liveSource(c, doc);
+  const bytes = await liveSource(c, doc, client);
   return { doc, bytes };
 }
 
@@ -67,7 +67,7 @@ export async function rank(workspace, ids, query) {
         WHERE workspace_id=$1 AND collection_id=ANY($2)
     )
     SELECT b.collection_id,b.document_id,b.revision_id,b.ordinal,b.length,stats.*,
-      (SELECT jsonb_object_agg(t,b.terms->t) FROM unnest($3::text[]) t WHERE b.terms ? t) AS terms
+      (SELECT jsonb_object_agg(k,v) FROM jsonb_each(b.terms) t(k,v) WHERE k=ANY($3)) AS terms
     FROM kb_blocks b CROSS JOIN stats JOIN kb_collections c ON c.id=b.collection_id
     WHERE b.workspace_id=$1 AND b.collection_id=ANY($2) AND c.enabled AND b.terms ?| $3
     ORDER BY b.collection_id,b.document_id,b.ordinal LIMIT 30001`,
