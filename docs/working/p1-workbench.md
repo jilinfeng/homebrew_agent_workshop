@@ -30,7 +30,7 @@ unset account_password
 | Qwen | 使用 `QWEN_BASE_URL` 和 `QWEN_MODEL` 设置推理端点。为工作区绑定端点密钥，或为允许无鉴权访问的端点绑定 `local`。 |
 | Search 与 Fetch | 使用当前工作区的 DeepSeek 凭据，可由已配置的聊天模型调用。 |
 
-首次登录生成工作区后，管理员可通过「工作区诊断 → 工作区配置」绑定凭据。也可从该账号的 `GET /api/workspace` 响应取得工作区 ID，由部署账号通过命令导入初始模型凭据。Web、Worker 和迁移服务使用同一个至少 32 字符的 `P3_CREDENTIAL_SECRET` 保护凭据。使用发布 Compose 时，给以下命令附上该实例的 Compose 配置和环境文件。 [管理端配置步骤](gitflow-and-deploy.md#发布-a2-模型与能力配置)
+首次登录生成工作区后，管理员可通过「工作区管理 → 模型与能力」绑定凭据。也可从该账号的 `GET /api/workspace` 响应取得工作区 ID，由部署账号通过命令导入初始模型凭据。Web、Worker 和迁移服务使用同一个至少 32 字符的 `P3_CREDENTIAL_SECRET` 保护凭据。使用发布 Compose 时，给以下命令附上该实例的 Compose 配置和环境文件。 [管理端配置步骤](gitflow-and-deploy.md#发布-a2-模型与能力配置)
 
 ```sh
 read 'workspace_id?工作区 ID：'
