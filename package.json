@@ -12,6 +12,7 @@
     "build:web": "next build",
     "start:web": "next start --hostname 127.0.0.1",
     "test": "node --test",
+    "verify:w7": "python3 scripts/w7/verify.py",
     "smoke:qwen": "node scripts/smoke.mjs qwen",
     "smoke:deepseek": "node scripts/smoke.mjs deepseek",
     "smoke:glm": "node scripts/smoke.mjs glm",

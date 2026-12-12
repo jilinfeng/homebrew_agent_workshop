@@ -9,3 +9,5 @@ keys/
 node_modules
 docs
 test
+.w7-runs
+scripts/w7

@@ -26,9 +26,47 @@
 | `W7-experiment.zip` | `6536b14c95be65822cf05cf6defd6af4c660c8d15e8eb0a0714db3fa89520e80` |
 | `W7-GLM.zip` | `dbd2b14aa83e5193f519774ff2c02d2a68c189bffda5a76b728dc71049df6edb` |
 
-## W7.0 待交付
+## 离线回放
 
-- [ ] 提供一条离线验证命令，检查样本哈希、重建原型索引、复算命中和引用覆盖。模型重跑另行显式开启，不能把旧评分套到新回答。
-- [ ] 定义本地来源与定位符契约，用同名替换、移动、删除、撤权样本验证旧位置不会指向新内容。
-- [ ] 补齐至少 20 份有授权的混合格式解析样本，覆盖跨页表格、扫描页、备注、图示和旧 Office 文件。比较 Docling 与 MinerU 的数据保真、定位、耗时和峰值内存，记录选型结论。
-- [ ] 单独准备混合业务文档留出集，禁止用留出题调整排序参数。评测报告列出不可解析的文件与页面。
+在仓库根目录运行，使用 Python 3.12 及以上版本的标准库。两份原始 ZIP 放在 `.w7-runs/baseline/`，本机已准备。新检出仓库需另取这两份实验包，可指定所在目录。校验失败时命令退出并给出首个差异，不自动下载文件。
+
+```sh
+npm run verify:w7
+# 自定义输入位置
+npm run verify:w7 -- --archives /path/to/archives
+# 不依赖实验包的单元测试
+python3 -m unittest discover -s scripts/w7
+node --test test/knowledge-local-source.test.js
+```
+
+[回放入口](../../../scripts/w7/verify.py)先校验归档的 SHA-256，只读取数据，不执行包内脚本。逐个校验源文件、题序和关键行范围。[原型](../../../scripts/w7/prototype.py)从原文重切 1,780 段并与归档逐段比较，重建正文、目录和已冻结 Wiki 页的 BM25 索引。保留原实验的每行 850 字符截断，仅限复现。A 直接查正文，B 和 C 先比较重建的候选上下文，再回放当时的补查词。按题比对 Wiki 页、选文、排名、七段以内的证据、回答及评分明细。240 条轨迹均通过。
+
+“文档”考查前五名，“证据”考查实际读取的片段，“引用”仅考查回答点名的片段。三项按全部证据组满足计。答对与拒答采用归档人工判断，严格分取答对且引用齐全的交集，单列 8 道拒答。第 32 题放宽后只要求旧版同名 ref 和新版 useTemplateRef，两份归档的 B 各增加 1 分，分别为 34/40、39/40。此补充人工判断仅对固定归档生效。
+
+### 显式重跑模型
+
+独立的[重跑脚本](../../../scripts/w7/rerun.py)只连接本机 OpenAI 兼容接口。指定归档选择冻结的 Wiki，重新生成 B、C 的补查计划和三路回答。完整一轮发出 200 次请求，只把问题和相应候选或证据发给模型。输出文件必须不存在，逐条追加，失败时保留已完成部分。新回答的 `review` 为空，需重新独立评分。以下命令为示例，本次未发起新推理。
+
+```sh
+python3 scripts/w7/rerun.py --wiki W7-experiment.zip --port 18374 \
+  --model Qwen3-4B-Instruct-2507-4bit --output .w7-runs/new-qwen.jsonl
+```
+
+## 本地来源与定位符
+
+[来源适配器](../../../src/knowledge/local-source.js)和[生命周期测试](../../../test/knowledge-local-source.test.js)定义普通文件目录的最小契约。尚未接入聊天、数据库、Git 主线和真实权限查询。
+
+1. 调用方按当前用户和文档绑定 `resolve()`，每次从服务端查询有效授权，拒绝或解绑返回空值。授权记录提供绝对受控根目录 `root`、相对路径 `path`、非空字符串 `workspaceId / collectionId / rootId / documentId / revisionId`，个人库 `projectId` 为 null，项目库为项目 ID。授权变更须单调递增正整数 `accessVersion`，即便重新授权也不能回退。
+2. `snapshotLocalSource(resolve)` 限制 32 MiB，沿用项目目录的安全打开逻辑。读取前后校验范围和文件身份，返回原始字节和不含绝对目录的版本。版本固定上述范围、相对路径、文件设备号、inode、ctime 及 SHA-256。即使字节相同，替换文件也会失效。仅元数据变更或卷迁移也可能触发重建。
+3. `openLocalBlock(resolve, { version, locator })` 使用服务端保存的块，重查授权并比对实际文件。输入不能来自模型提供的路径或任意定位符。失效时不回退到同名文件。Markdown 返回所选原文行，二进制返回同版原件和定位信息，解析时必须另外校验页数、对象、段落等实际边界。转换映射由 W7.3 实现。
+
+| 文件 | `kind` 与字段（序号均从 1 开始） |
+| --- | --- |
+| Markdown | `lines` 的 `start / end`，含首尾行 |
+| Word | `paragraph` 的 `paragraph`，或 `cell` 的 `table / row / column` |
+| PDF | `page` 的物理页 `page`，可附 `box`，按左、上、右、下归一到 0–1 |
+| PPT | `slide` 或 `notes` 带 `slide`，`object` 另带 `object` |
+
+## 解析与独立留出集
+
+[解析对照、缺失清单和复现命令](解析对照.md)覆盖 24 份自制样本。另有独立的 100 份合成业务文件与 60 道题，已核对文件和标注，尚未跑问答。禁止用留出题调参。上述输入和运行产物排除在 Git 与 Docker 构建上下文之外。
