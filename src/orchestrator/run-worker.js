@@ -1,3 +1,5 @@
+import { wake as wakeKnowledge } from "../knowledge/jobs.js";
+import { indexLoop } from "../knowledge/worker.js";
 import { runOrganizer } from "../capabilities/memory-organizer.js";
 import { prepareMemory, canReplayMemory } from "../capabilities/memory-runtime.js";
 import { startWorkerOperations } from "../admin/worker-operations.js";
@@ -365,7 +367,12 @@ async function runJob(lock, run, releaseSession) {
       const key = [run.project_id];
       await client.query("SELECT pg_advisory_lock(hashtextextended($1, 5158))", key);
       try { return await operation(); }
-      finally { await client.query("SELECT pg_advisory_unlock(hashtextextended($1, 5158))", key); }
+      finally {
+        await client.query("SELECT pg_advisory_unlock(hashtextextended($1, 5158))", key);
+        // Tool effects may be partial even when the command reports failure.
+        await wakeKnowledge(client,run.workspace_id,run.project_id)
+          .catch((error) => console.error("Knowledge rescan deferred",error.code ?? error.name));
+      }
     }
 
     async function withReviewedTarget(target, operation) {
@@ -591,6 +598,7 @@ async function runJob(lock, run, releaseSession) {
   await cleanHostStaging(run, released);
 }
 
+let indexing;
 let organizer;
 let stopAutomation;
 let notifications;
@@ -600,6 +608,7 @@ try {
   notifications = runNotificationWorker(stopping.signal);
   stopOperations = await startWorkerOperations();
   organizer = runOrganizer(stopping.signal);
+  indexing = indexLoop(stopping.signal);
   console.log("Workbench Worker ready");
   while (!stopping.signal.aborted) {
     let client;
@@ -640,6 +649,7 @@ try {
   }
 } finally {
   stopping.abort("interrupted");
+  await indexing;
   await organizer;
   await stopAutomation?.();
   await notifications;

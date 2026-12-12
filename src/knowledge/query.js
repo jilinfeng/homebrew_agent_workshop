@@ -1,0 +1,112 @@
+import { database } from "../database/client.js";
+import { RequestError, uuid } from "../workbench/request.js";
+import { collection, liveSource, unavailable } from "./catalog.js";
+import { bm25, terms } from "./index.js";
+import { validateLocator } from "./local-source.js";
+
+export async function documents(workspace, id) {
+  const c = await collection(workspace, id);
+  if (!c.enabled) return [];
+  const { rows } = await database().query(
+    `SELECT id,revision_id,path,size,state,issue,coverage,updated_at
+    FROM kb_documents WHERE workspace_id=$1 AND collection_id=$2 ORDER BY path`,
+    [workspace, id]
+  );
+  return rows;
+}
+
+// All content leaves this module through a fresh source check. The database
+// stores postings and parsed blocks; a stale row confers no read permission.
+export async function readVersion(workspace, ref) {
+  if (![ref.collection_id, ref.document_id, ref.revision_id].every((v) => uuid.test(v))) throw unavailable();
+  const c = await collection(workspace, ref.collection_id);
+  if (!c.enabled) throw unavailable();
+  const {
+    rows: [doc],
+  } = await database().query(
+    `SELECT * FROM kb_documents
+    WHERE workspace_id=$1 AND collection_id=$2 AND id=$3 AND revision_id=$4 AND state IN ('ready','partial')`,
+    [workspace, c.id, ref.document_id, ref.revision_id]
+  );
+  if (!doc) throw unavailable();
+  const bytes = await liveSource(c, doc);
+  return { doc, bytes };
+}
+
+export async function readBlocks(workspace, ref, radius = 0) {
+  const { doc } = await readVersion(workspace, ref);
+  if (!Number.isSafeInteger(ref.ordinal) || ref.ordinal < 0 || ref.ordinal > 100000) throw unavailable();
+  const { rows } = await database().query(
+    `SELECT collection_id,document_id,revision_id,ordinal,heading,body,locator
+    FROM kb_blocks WHERE workspace_id=$1 AND collection_id=$2 AND document_id=$3 AND revision_id=$4
+    AND ordinal BETWEEN $5 AND $6 ORDER BY ordinal`,
+    [workspace, doc.collection_id, doc.id, doc.revision_id, ref.ordinal - radius, ref.ordinal + radius]
+  );
+  if (!rows.some((b) => b.ordinal === ref.ordinal)) throw unavailable();
+  for (const b of rows) validateLocator(doc.path, b.locator);
+  return {
+    path: doc.path,
+    title: doc.title,
+    commit: doc.version.commit,
+    sha256: doc.version.sha256,
+    issue: doc.issue,
+    coverage: doc.coverage,
+    blocks: rows,
+  };
+}
+
+export async function rank(workspace, ids, query) {
+  if (typeof query !== "string" || !query.trim() || query.length > 3000)
+    throw new RequestError("invalidKnowledge", 400);
+  const tokens = [...new Set(terms(query))].slice(0, 192);
+  if (!tokens.length) return [];
+  const { rows } = await database().query(
+    `
+    WITH stats AS (
+      SELECT count(*)::int AS total,avg(length)::float8 AS avg FROM kb_blocks
+        WHERE workspace_id=$1 AND collection_id=ANY($2)
+    )
+    SELECT b.collection_id,b.document_id,b.revision_id,b.ordinal,b.length,stats.*,
+      (SELECT jsonb_object_agg(t,b.terms->t) FROM unnest($3::text[]) t WHERE b.terms ? t) AS terms
+    FROM kb_blocks b CROSS JOIN stats JOIN kb_collections c ON c.id=b.collection_id
+    WHERE b.workspace_id=$1 AND b.collection_id=ANY($2) AND c.enabled AND b.terms ?| $3
+    ORDER BY b.collection_id,b.document_id,b.ordinal LIMIT 30001`,
+    [workspace, ids, tokens]
+  );
+  if (rows.length > 30000) throw new RequestError("narrowQuery", 413);
+  const scores = bm25(rows, query, rows[0]?.total, rows[0]?.avg);
+  return rows
+    .map(({ collection_id, document_id, revision_id, ordinal }, i) => ({
+      collection_id,
+      document_id,
+      revision_id,
+      ordinal,
+      score: scores[i],
+    }))
+    .sort((a, b) => b.score - a.score);
+}
+
+export async function search(workspace, id, query) {
+  const c = await collection(workspace, id);
+  if (!c.enabled) throw unavailable();
+  const rows = await rank(workspace, [id], query);
+  const hits = [];
+  const invalid = new Set();
+  for (const row of rows) {
+    if (hits.length >= 24 || invalid.size >= 32) break;
+    if (invalid.has(row.document_id)) continue;
+    try {
+      const {
+        title,
+        path,
+        blocks: [b],
+      } = await readBlocks(workspace, row);
+      hits.push({ ...row, title, path, heading: b.heading, locator: b.locator, snippet: b.body.slice(0, 320) });
+    } catch (error) {
+      if (error instanceof RequestError || ["ENOENT", "ENOTDIR", "ELOOP"].includes(error.code))
+        invalid.add(row.document_id);
+      else throw error;
+    }
+  }
+  return { hits, stale: invalid.size };
+}

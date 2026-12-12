@@ -1,3 +1,4 @@
+import "./knowledge.css";
 import "./workbench.css";
 import "./capabilities.css";
 import "./projects.css";

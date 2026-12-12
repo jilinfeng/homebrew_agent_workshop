@@ -201,6 +201,9 @@ try {
       if (!applied.has("memory-semantic.sql")) {
         await applyMigration(client, "memory-semantic.sql", "./migrations/memory-semantic.sql");
       }
+      if (!applied.has("knowledge.sql")) {
+        await applyMigration(client, "knowledge.sql", "./migrations/knowledge.sql");
+      }
       // PgBoss keeps queue metadata separate from tenant data. Only Worker consumes jobs.
       await client.query(`
         GRANT USAGE ON SCHEMA pgboss TO workbench_web, workbench_worker;

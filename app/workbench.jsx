@@ -8,6 +8,7 @@ import {
   Mail, Menu, MessageCircle, PanelRightOpen, Plus, Search, ShieldCheck, Sparkles, Square, X,
 } from "lucide-react";
 import { brandName, defaultLocale, isLocale, translations } from "./i18n.js";
+import Knowledge from "./knowledge.jsx";
 import AutomationPanel from "./automations.jsx";
 import Capabilities, { skillOptions } from "./capabilities.jsx";
 import ComposerLocation from "./composer-location.jsx";
@@ -43,7 +44,7 @@ function recentTime(value, locale, copy) {
   return new Intl.DateTimeFormat(locale, { month: "numeric", day: "numeric" }).format(date);
 }
 
-function Sidebar({ onSignOut, chats, activeId, open, onClose, onNew, onSearch, onSelect, onAutomation, automation, onCapabilities,
+function Sidebar({ onKnowledge, onSignOut, chats, activeId, open, onClose, onNew, onSearch, onSelect, onAutomation, automation, onCapabilities,
   capabilities, locale, copy, onProjects, projects, notifications, onNotifications }) {
   return (
     <>
@@ -73,8 +74,8 @@ function Sidebar({ onSignOut, chats, activeId, open, onClose, onNew, onSearch, o
           <button type="button" className="feature-link" aria-current={notifications ? "page" : undefined} onClick={onNotifications}>
             <Bell size={17} strokeWidth={1.7} /><span>{notificationCopy[locale].title}</span>
           </button>
-          <button type="button" className="feature-link" disabled>
-            <LibraryBig size={17} strokeWidth={1.7} /><span>{copy.links[2]}<small>{copy.pending}</small></span>
+          <button type="button" className="feature-link knowledge-entry" onClick={onKnowledge}>
+            <LibraryBig size={17} strokeWidth={1.7} /><span>{copy.links[2]}</span>
           </button>
         </nav>
 
@@ -510,6 +511,7 @@ function PersonalWorkbench({ workspaceId, chatSandbox, locale, toggleLanguage, e
   const [sending, setSending] = useState(false);
   const [navOpen, setNavOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [knowledge,setKnowledge] = useState(null);
   const [filesOpen, setFilesOpen] = useState(false);
   const [automationOpen, setAutomationOpen] = useState(false);
   const [automationHighlight, setAutomationHighlight] = useState(null);
@@ -953,7 +955,7 @@ function PersonalWorkbench({ workspaceId, chatSandbox, locale, toggleLanguage, e
 
   return (
     <div className={`workbench${drawer.open ? " with-files-drawer" : ""}`}>
-      <Sidebar onSignOut={signOut} chats={chats} activeId={chatScreen ? activeId : null} automation={automationOpen} capabilities={capabilitiesOpen} open={navOpen} onClose={() => setNavOpen(false)}
+      <Sidebar onKnowledge={() => { setNavOpen(false); setKnowledge({}); }} onSignOut={signOut} chats={chats} activeId={chatScreen ? activeId : null} automation={automationOpen} capabilities={capabilitiesOpen} open={navOpen} onClose={() => setNavOpen(false)}
         onNew={() => startNew()} onSearch={() => setSearchOpen(true)} onSelect={selectChat} onAutomation={() => showAutomation()} onCapabilities={showCapabilities} locale={locale} copy={copy}
         projects={projectsOpen} onProjects={chatSandbox ? showProjects : null} notifications={notificationsOpen} onNotifications={showNotifications} />
       <main className="main-panel"
@@ -1078,6 +1080,8 @@ function PersonalWorkbench({ workspaceId, chatSandbox, locale, toggleLanguage, e
         )}
       </main>
       {searchOpen && <SearchDialog api={api} onClose={() => setSearchOpen(false)} onSelect={selectChat} locale={locale} copy={copy} />}
+      {knowledge && <Knowledge api={api} projects={projectDirectory.items} locale={locale}
+        initial={knowledge.document_id ? knowledge : null} onClose={() => setKnowledge(null)} />}
       {filesOpen && <FilesDialog api={api} copy={copy} disabled={busy} onUse={useImage} onClose={() => setFilesOpen(false)} />}
       {drawer.open && <ProjectFilesDrawer key={`${activeId ?? "new"}/${project?.id ?? ""}`}
         api={api} locale={locale} project={project} chat={current}
