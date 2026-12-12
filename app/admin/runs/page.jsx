@@ -51,8 +51,8 @@ async function RunTimeline({ session, run }) {
     <div className="admin-detail-header">
       <div><h2>运行时间线</h2><p className="admin-id">{id}</p></div>
       <div className="admin-header-actions">
-        <Link className="admin-secondary" href={url("/admin", { workspace: workspaceId, run: id })}>工作区诊断</Link>
-        <Link className="admin-secondary" href={url("/admin/configuration", { workspace: workspaceId })}>连接器配置</Link>
+        <Link className="admin-secondary" href={url("/admin", { workspace: workspaceId, run: id })}>工作区运行记录</Link>
+        <Link className="admin-secondary" href={url("/admin/configuration", { workspace: workspaceId })}>模型与能力</Link>
         <Link className="admin-secondary" href={url("/admin/usage", { workspace: workspaceId, run: id, kind })}>用量明细</Link>
       </div>
     </div>

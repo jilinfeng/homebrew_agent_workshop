@@ -160,7 +160,7 @@ function matches(query, ...values) {
   return !term || values.some((value) => value?.toLowerCase().includes(term));
 }
 
-export function ConfigurationEditor({ state, workspace, credentials, initialTab }) {
+export function ConfigurationEditor({ state, workspace, workspaceEmail, credentials, initialTab }) {
   const router = useRouter();
   const [activeTab, setActiveTab] = useState(tabs.some(([id]) => id === initialTab) ? initialTab : "models");
   const [filters, setFilters] = useState({});
@@ -237,7 +237,7 @@ export function ConfigurationEditor({ state, workspace, credentials, initialTab 
   return <section className="admin-panel admin-configuration">
     <div className="admin-config-header">
       <div className="admin-config-toolbar">
-        <div><h2>{workspace ? "工作区覆盖" : "平台默认配置"}</h2><p className="admin-id">{state.version ?? "当前继承平台配置"}</p></div>
+        <div><h2>{workspace ? "本工作区策略" : "平台默认策略"}</h2><p className="admin-id">{state.version ?? "当前继承平台配置"}</p></div>
         <button className="admin-primary" type="button" disabled={busy} onClick={() => submit(false)}>预览差异</button>
       </div>
       <div className="admin-config-tabs" role="tablist" aria-label="配置分类" onKeyDown={navigateTabs}>
@@ -284,7 +284,8 @@ export function ConfigurationEditor({ state, workspace, credentials, initialTab 
     <dialog ref={previewDialog} className="admin-dialog admin-config-dialog" aria-labelledby="config-preview-title"
       onClose={() => setPreview(null)} onCancel={(event) => { if (busy) event.preventDefault(); }}>
       {preview && <>
-        <h2 id="config-preview-title">配置差异</h2>
+        <h2 id="config-preview-title">{workspace ? "工作区配置差异" : "平台配置差异"}</h2>
+        <p className="admin-scope-note">{workspace ? `仅影响工作区 ${workspaceEmail}` : "变更平台默认值或限制可能影响所有工作区。"}</p>
         <div className="admin-preview">
           {preview.diff.length ? <table className="admin-table"><thead><tr><th>项目</th><th>当前版本</th><th>拟发布版本</th></tr></thead>
             <tbody>{preview.diff.map(({ field, before, after }) => <tr key={field}><th scope="row">{fieldNames[field]}</th>
@@ -296,7 +297,7 @@ export function ConfigurationEditor({ state, workspace, credentials, initialTab 
         <div className="admin-dialog-actions">
           <button className="admin-secondary" type="button" disabled={busy} onClick={() => previewDialog.current.close()}>返回配置</button>
           {(restoreVersion || preview.diff.length > 0) && <button className="admin-primary" type="button" disabled={busy || !reason.trim()}
-            onClick={() => submit(true)}>{restoreVersion ? "发布回滚版本" : "发布版本"}</button>}
+            onClick={() => submit(true)}>{workspace ? "发布到本工作区" : "发布到平台"}{restoreVersion && "（回滚）"}</button>}
         </div>
       </>}
     </dialog>
@@ -337,7 +338,8 @@ function CredentialEditor({ workspace, kind, status }) {
   }
 
   return <details className="admin-credential">
-    <summary aria-label={`${names[kind] ?? kind} 凭据，${bindingStatus}`}><strong>凭据</strong><span>{bindingStatus}</span></summary>
+    <summary aria-label={`${names[kind] ?? kind} 凭据，${bindingStatus}`}><strong>管理凭据</strong><span>{bindingStatus}</span></summary>
+    <p className="admin-scope-note">凭据变更仅对本工作区立即生效，无需发布策略。</p>
     {status.revision && <p className="admin-id">版本 {status.revision}</p>}
     <form method="post" className="admin-credential-form" onSubmit={update}>
       <WorkbenchPickerField label="操作" value={action} onChange={(value) => { setAction(value); setNotice(""); }} disabled={busy}

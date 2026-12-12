@@ -4,7 +4,7 @@ import { ArrowUpRight, Search } from "lucide-react";
 import { adminSession } from "../../src/admin/auth.js";
 import { runConfiguration } from "../../src/admin/configuration.js";
 import { listRunNotifications, listRuns, listWorkspaces } from "../../src/admin/operations.js";
-import { AdminShell, BackLink, InvalidFilters, PageHeader, Pagination, Timestamp, pageFilters, url } from "./components.jsx";
+import { AdminShell, BackLink, InvalidFilters, PageHeader, Pagination, Timestamp, pageFilters, url, workspaceSections } from "./components.jsx";
 import { CancelRun, SignIn } from "./forms.jsx";
 
 const statuses = {
@@ -23,24 +23,33 @@ const outcomes = {
 };
 const models = { deepseek: "DeepSeek", glm: "GLM", qwen: "Qwen" };
 
-function WorkspaceList({ filters, result }) {
+function WorkspaceList({ filters, result, section }) {
+  const target = workspaceSections.find(({ id }) => id === section);
   return <>
-    <PageHeader title="工作区诊断" description="按账号定位个人工作区，查看聊天和定时任务的运行状态。" />
+    {target && <BackLink href="/admin">工作区管理</BackLink>}
+    <PageHeader title={target ? "切换工作区" : "工作区管理"}
+      description={target ? `选择账号，打开该工作区的「${target.label}」。` : "按账号查找工作区，管理运行、模型与能力、预算、配额和审计记录。"} />
     <section className="admin-panel" aria-label="个人工作区">
       <form className="admin-filters" action="/admin">
+        {target && <input type="hidden" name="section" value={target.id} />}
         <label>查找工作区<input name="q" defaultValue={filters.q} maxLength={254} placeholder="账号邮箱或工作区 ID" /></label>
         <button className="admin-primary" type="submit"><Search size={16} />查找</button>
-        {filters.q && <Link className="admin-secondary" href="/admin">清除筛选</Link>}
+        {filters.q && <Link className="admin-secondary" href={url("/admin", { section: target?.id })}>清除筛选</Link>}
       </form>
       {result.items.length ? <table className="admin-table">
         <thead><tr><th scope="col">账号邮箱</th><th scope="col">工作区 ID</th><th scope="col">操作</th></tr></thead>
         <tbody>{result.items.map(({ id, email }) => <tr key={id}>
           <td className="admin-emphasis">{email}</td>
           <td className="admin-id">{id}</td>
-          <td><Link className="admin-action" href={url("/admin", { workspace: id, q: filters.q })}>查看运行<ArrowUpRight size={15} /></Link></td>
+          <td><div className="admin-workspace-actions">
+            {(target ? [target] : workspaceSections.slice(0, 2)).map(({ path, label }) =>
+              <Link key={path} className="admin-action" href={url(path, { workspace: id, q: filters.q })}>
+                {label}<ArrowUpRight size={15} />
+              </Link>)}
+          </div></td>
         </tr>)}</tbody>
       </table> : <p className="admin-empty">未找到匹配的工作区。</p>}
-      <Pagination path="/admin" filters={{ q: filters.q, page: filters.page }} hasMore={result.hasMore} />
+      <Pagination path="/admin" filters={{ q: filters.q, page: filters.page, section: target?.id }} hasMore={result.hasMore} />
     </section>
   </>;
 }
@@ -104,13 +113,6 @@ function Runs({ session, workspace, filters, result }) {
   const base = { workspace: workspace.id, q: filters.q };
   const [selected] = result.items;
   return <>
-    <BackLink href={url("/admin", { q: filters.q })}>返回工作区</BackLink>
-    <PageHeader title={workspace.email} description={`工作区 ${workspace.id}`}>
-      <Link className="admin-secondary" href={url("/admin/configuration", { workspace: workspace.id })}>工作区配置<ArrowUpRight size={15} /></Link>
-      <Link className="admin-secondary" href={url("/admin/usage", { workspace: workspace.id })}>用量与预算<ArrowUpRight size={15} /></Link>
-      <Link className="admin-secondary" href={url("/admin/resources", { workspace: workspace.id })}>资源配额<ArrowUpRight size={15} /></Link>
-      <Link className="admin-secondary" href={url("/admin/audit", { workspace: workspace.id })}>查看工作区审计<ArrowUpRight size={15} /></Link>
-    </PageHeader>
     <section className="admin-panel" aria-label="运行记录">
       <form className="admin-filters" action="/admin">
         <input type="hidden" name="workspace" value={workspace.id} />
@@ -138,15 +140,17 @@ function Runs({ session, workspace, filters, result }) {
 export default async function AdminPage({ searchParams }) {
   const session = await adminSession(await headers());
   if (!session) return <SignIn />;
-  const filters = pageFilters(await searchParams);
+  const params = await searchParams;
+  const filters = pageFilters(params);
+  let space;
   let content = <InvalidFilters path="/admin" />;
   if (filters && !filters.workspace) {
-    content = <WorkspaceList filters={filters} result={await listWorkspaces(session, filters)} />;
+    content = <WorkspaceList section={params.section} filters={filters} result={await listWorkspaces(session, filters)} />;
   }
   if (filters?.workspace) {
-    const { items: [workspace] } = await listWorkspaces(session, { ...filters, page: 1 });
-    content = workspace ? <Runs session={session} workspace={workspace} filters={filters} result={await listRuns(session, filters)} />
+    space = (await listWorkspaces(session, { workspace: filters.workspace })).items[0];
+    content = space ? <Runs session={session} workspace={space} filters={filters} result={await listRuns(session, filters)} />
       : <div className="admin-panel admin-empty"><p>工作区不存在。</p><BackLink href="/admin">返回工作区</BackLink></div>;
   }
-  return <AdminShell email={session.email} current="workspaces">{content}</AdminShell>;
+  return <AdminShell email={session.email} current="workspaces" space={space} query={filters?.q}>{content}</AdminShell>;
 }

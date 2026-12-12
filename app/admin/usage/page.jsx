@@ -9,7 +9,7 @@ import { models } from "../../../src/agent-runtime/model-options.js";
 import { budgetErrors } from "../../../src/usage/limits.js";
 import { RequestError } from "../../../src/workbench/request.js";
 import { WorkbenchPickerField } from "../../workbench-picker.jsx";
-import { AdminShell, BackLink, InvalidFilters, PageHeader, Pagination, Timestamp, url } from "../components.jsx";
+import { AdminShell, InvalidFilters, PageHeader, Pagination, Timestamp, url } from "../components.jsx";
 import { BudgetForm } from "./budget-form.jsx";
 
 const path = "/admin/usage";
@@ -18,9 +18,11 @@ const states = { reserved: "已预留", started: "执行中", settled: "已结�
 const quality = { reported: "供应商回报", estimated: "估算", unknown: "未知，按预留占额" };
 const number = new Intl.NumberFormat("zh-CN");
 
-function UsageFilters({ filters, budget }) {
+function UsageFilters({ filters, budget, query }) {
   return <form className="admin-filters admin-usage-filters" action={path}>
-    <label>工作区 ID<input name="workspace" defaultValue={filters.workspace ?? ""} placeholder="全部工作区" maxLength={36} /></label>
+    {filters.workspace ? <input type="hidden" name="workspace" value={filters.workspace} />
+      : <label>工作区 ID<input name="workspace" placeholder="全部工作区" maxLength={36} /></label>}
+    {query && <input type="hidden" name="q" value={query} />}
     <label>运行 ID<input name="run" defaultValue={filters.run ?? ""} placeholder="全部运行" maxLength={36} /></label>
     <label>月份<input type="month" name="month" defaultValue={filters.month ?? (filters.run ? "" : budget.month)} /></label>
     <WorkbenchPickerField label="运行类型" name="kind" defaultValue={filters.kind ?? ""}
@@ -65,8 +67,9 @@ function UsageTable({ items }) {
 export default async function UsagePage({ searchParams }) {
   const session = await adminSession(await headers());
   if (!session) redirect("/admin");
+  const params = new URLSearchParams(await searchParams);
   let filters;
-  try { filters = usageFilters(new URLSearchParams(await searchParams)); }
+  try { filters = usageFilters(params); }
   catch (error) {
     if (!(error instanceof RequestError)) throw error;
     return <AdminShell email={session.email} current="usage"><InvalidFilters path={path} message="请检查工作区 ID、运行 ID、月份或筛选条件。" /></AdminShell>;
@@ -77,16 +80,16 @@ export default async function UsagePage({ searchParams }) {
   ]);
   if (workspace && !space) notFound();
   const budget = await usageBudget(session, workspace);
-  return <AdminShell email={session.email} current="usage">
-    {workspace && <BackLink href={path}>返回平台用量</BackLink>}
-    <PageHeader title="用量与预算" description={space ? space.email : "平台用量及工作区默认预算"}>
-      <span className="admin-usage-cycle">当前周期 {budget.month} · {budget.timezone}<br />下次重置 <Timestamp date={new Date(budget.resetAt)} />（UTC+8）</span>
-    </PageHeader>
+  const query = params.get("q");
+  const cycle = <span className="admin-usage-cycle">当前周期 {budget.month} · {budget.timezone}<br />下次重置 <Timestamp date={new Date(budget.resetAt)} />（UTC+8）</span>;
+  return <AdminShell email={session.email} current="usage" space={space} query={query}>
+    {space ? <div className="admin-usage-header"><h2>工作区用量</h2>{cycle}</div>
+      : <PageHeader title="平台用量与默认预算" description="查看所有工作区的用量，设置各工作区继承的默认预算。">{cycle}</PageHeader>}
     <section className="admin-panel" aria-label="用量账本">
-      <UsageFilters filters={filters} budget={budget} />
+      <UsageFilters filters={filters} budget={budget} query={query} />
       <Summary summary={report.summary} />
       <UsageTable items={report.items} />
-      <Pagination path={path} filters={filters} hasMore={report.hasMore} />
+      <Pagination path={path} filters={{ ...filters, q: query }} hasMore={report.hasMore} />
     </section>
     <BudgetForm key={`${workspace}/${budget.version}/${budget.platformVersion}`} workspace={workspace} budget={budget} />
   </AdminShell>;
