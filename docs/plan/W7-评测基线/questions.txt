@@ -1,0 +1,40 @@
+R16|scrollBehavior 的 savedPosition 只有哪种导航才有？|popstate，即浏览器前进后退
+P08|createTestingPinia 测试时想实际执行 action，stubActions 怎么配？|stubActions 设为 false
+V33|KeepAlive 的 max 达到上限后按什么规则淘汰实例？|LRU，淘汰最近最少使用的实例
+R12|route.meta 对父子路由的 meta 是按什么方向合并，会递归吗？|父到子，非递归
+P10|Pinia 的 $onAction 中哪个回调处理成功、哪个处理抛错或拒绝？|after 和 onError
+V58|watchEffect 使用异步回调时，只会自动追踪哪个时间段读取的依赖？|同步期，首个 await 暂停前
+R13|NavigationFailureType 中 cancelled 和 duplicated 分别表示什么？|未完成被新导航打断、已在目标位置
+P07|Pinia 的 mapStores 在 id 后默认加什么后缀，如何完全删除？|Store，setMapStoreSuffix 传空字符串
+R27|两个网址要显示同一个页面，同时地址栏保留用户敲进去的那个网址，路由要选哪种机制？|别名 alias
+V50|一个面板一秒钟要开合很多次，希望尽量降低反复开关的成本，应选哪条 Vue 指令？|v-show
+P12|从 Pinia 仓库单独拿出几个数据字段，希望它们日后还能跟着原值变化，应借助什么函数？|storeToRefs
+V55,V14|刚改完 Vue 数据就去量页面高度，读到的还是旧尺寸，要先等哪个全局函数完成？|nextTick
+R24|跳到下一页时想覆盖当前这一条，让用户按后退不会再回来，路由实例该调哪个方法？|replace
+V49|同一份派生结果在界面上用十次，输入没变就不想重算，Vue 里比普通方法更适合的是什么？|计算属性 computed
+P15|Pinia 用函数形式定义的 Setup Store 想一键恢复初始数据，能直接调用自带方法吗，怎么做？|没有内置重置，自己实现 $reset
+R20|从 /users/1 切到 /users/2，地址变了但初始化钩子没有再跑，这是为什么？|相同组件实例复用
+R15 V33|在 RouterView 插槽里怎么摆放 KeepAlive 才能缓存路由组件？限制缓存个数的属性叫什么？|KeepAlive 放在插槽内包住动态组件，max
+V38 R11|普通异步组件用 Vue 的哪个工厂函数定义？路由记录的 component 懒加载是否也该用这个工厂，应该怎么写？|defineAsyncComponent，路由应直接使用返回动态 import 的函数
+V74 P18,P13|SSR 避免跨请求状态污染时，Vue 应用实例按什么粒度创建？组件外调用 Pinia useStore 应显式传什么？|每请求创建新应用，传当前应用的 pinia 实例
+P10 P15|组件卸载后仍想监听 Pinia 的 action 和 state，$onAction 与 $subscribe 的第二参数分别传什么？|true 和 {detached:true}
+V49 P11|Vue 普通计算属性在依赖未变时会缓存吗？Pinia 的 getter 返回函数以接受参数时，调用结果也自动缓存吗？|普通计算属性缓存，返回函数的调用结果不自动缓存
+R24 R13|router.push 同时给 path 和 params 后 params 怎么处理？如果最终已在目标位置，导航故障属于哪一类？|忽略 params，duplicated
+V56 V54,V03|v-for 的模板 ref 数组是否保证源数组顺序？若用 template v-for，key 应放在哪个标签上？|不保证，放在 template 上
+R14 P13,P18|在全局导航守卫中从哪个 Vue 版本开始能用 inject？Pinia 单页应用中 useStore 要等哪个安装步骤后再调用？|Vue 3.3，app.use(pinia) 后
+V41,V25|同一个 script setup 内，defineProps 解构变量在 Vue 3.4 与 3.5 的响应性有何差别？|3.4 默认常量，3.5 编译器改写成 props 访问，保持响应性
+V45|组件 v-model 从 Vue 哪一版开始推荐 defineModel？此前默认 prop 名和更新事件各叫什么？|3.4，modelValue 和 update:modelValue
+V35|Teleport 的 defer 是 Vue 哪个版本加入的？目标元素在下一秒才出现也能用吗？|3.5，不行，必须同一挂载或更新周期
+V58,V21|watch 的 once: true 与数字型 deep 各自最低要求 Vue 哪个版本？|once 3.4，数字 deep 3.5
+R30|Vue Router 从 v3 升 v4，onReady 改成哪个方法，返回什么类型？|isReady，Promise
+P05|Pinia 从 0.x 迁移到 v2，PiniaStorePlugin 类型改名为什么？|PiniaPlugin
+V62|旧教程用了响应性语法糖 $ref，Vue 核心从哪个版本移除？想继续使用建议迁往哪里？|3.4，Vue Macros
+V56|Vue 3.5 前后，组合式 API 取得单个模板引用的推荐写法有什么变化？|原先声明同名 ref，3.5 引入 useTemplateRef
+-|Vue 官方规定 KeepAlive 在 iPhone 15 上的默认缓存容量是多少 MB？|库内无依据
+-|Pinia 官方规定 store 的 id 最大可以有多少个 UTF-8 字节？|库内无依据
+-|Vue Router 对全球用户承诺的导航延迟 P99 上限是多少毫秒？|库内无依据
+-|Vue 官方规定单个组件最多允许注册多少个 watchEffect？|库内无依据
+-|Pinia 官方为 $subscribe 的丢包重试规定了几秒间隔？|库内无依据
+-|Vue Router 官方在哪一天停止对 v4 的所有维护？请给出完整年月日。|库内无依据
+-|根据文档，Vue 3.5 在 M4 Max 上首次执行 nextTick 的官方基准耗时是多少微秒？|库内无依据
+-|Pinia 官方公布的 2025 年中国大陆付费团队总数是多少？|库内无依据
