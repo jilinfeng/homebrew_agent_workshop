@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { withChrome } from "./chrome-session.mjs";
 
 async function verifyMemoryControls() {
-  await withChrome(process.env.P5_TEST_URL, async ({ signIn, wait, evaluate }) => {
+  await withChrome(process.env.P5_TEST_URL, async ({ signIn, wait, evaluate, call }) => {
     await signIn("a");
     const temp = 'document.querySelector(".composer-context button[aria-pressed]")';
     await wait(() => evaluate(`Boolean(${temp})`), "temporary conversation control");
@@ -14,10 +14,42 @@ async function verifyMemoryControls() {
     await wait(() => evaluate('!!document.querySelector("#capability-title")'), "open capabilities");
     await evaluate('document.querySelector(".automation-tabs button:last-child").click()');
     await wait(() => evaluate('document.querySelectorAll(".memory-settings input").length >= 4'), "model consent choices");
-    await evaluate('document.querySelector(".capability-subheading button").click()');
-    await wait(() => evaluate('!!document.querySelector(".automation-form textarea")'), "open Markdown editor");
-    assert.ok(await evaluate("document.documentElement.scrollWidth <= innerWidth"));
-    console.log("W6 temporary conversation, consent controls and Markdown editor passed in mobile Chrome");
+    const click = (selector) => evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`);
+    const visible = (selector) => wait(() => evaluate(`!!document.querySelector(${JSON.stringify(selector)})?.getClientRects().length`), selector);
+    const resize = (width) => call("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: width < 740 });
+    const fits = async () => assert.ok(await evaluate(`document.querySelector(".automation-view").scrollWidth <= document.querySelector(".automation-view").clientWidth`));
+    await resize(320);
+    assert.equal(await evaluate('document.querySelector(".memory-settings").open'), false);
+    await click(".memory-settings > summary");
+    await visible(".memory-models input");
+    assert.equal(await evaluate('document.querySelector(".memory-settings").innerText.includes("://")'), false);
+    await click(".memory-services summary");
+    await visible(".memory-services dd");
+    assert.ok(await evaluate('document.querySelector(".memory-services").innerText.includes("://")'));
+    await fits();
+    await click(".memory-settings > summary");
+    await click(".memory-tabs button:last-child");
+    await visible(".memory-empty");
+    await click(".memory-tabs button:first-child");
+    await visible(".memory-note summary");
+    await evaluate('document.querySelector(".memory-search input").focus()');
+    await call("Input.insertText", { text: "nonexistent-memory-test" });
+    await visible(".memory-empty button");
+    await click(".memory-empty button");
+    await visible(".memory-note summary");
+    await click(".memory-note summary");
+    await visible(".memory-body .capability-memory");
+    await fits();
+    await click(".memory-body .automation-controls button:first-child");
+    await visible(".memory-page textarea");
+    assert.equal(await evaluate('document.querySelector(".memory-page textarea").value'), "old memory");
+    await click(".memory-page .capability-attachments button:last-child");
+    await click(".memory-add");
+    await visible(".memory-page textarea");
+    await fits();
+    await resize(1280);
+    await fits();
+    console.log("W6 temporary conversation, consent details, archive, search, note and Markdown editor passed in Chrome");
   });
 }
 
