@@ -1,3 +1,4 @@
+import { inspectSources, inspection } from "../../src/knowledge/inspection.js";
 // Use only an isolated migrated test cluster with two disposable accounts.
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
@@ -13,8 +14,8 @@ import { indexNext } from "../../src/knowledge/worker.js";
 import { createProject, projectFile, projectFileRoot } from "../../src/workbench/projects/projects.js";
 
 const env = process.env;
-const root = resolve(".w7-runs/tests/data");
-assert.equal(env.P1_DATA_DIR, root);
+const root = resolve(env.P1_DATA_DIR);
+assert.ok(root.startsWith(resolve(".w7-runs") + "/") && /\/(tests|w7-test\.[a-zA-Z0-9]+)\/data$/u.test(root));
 const url = new URL(env.DATABASE_URL);
 assert.equal(url.hostname, "127.0.0.1");
 assert.equal(url.port, env.W7_DB_PORT);
@@ -101,6 +102,12 @@ async function verify(owner) {
         .sort(),
       ["emptyDocument", "fileTooLarge", "invalidEncoding"]
     );
+    await inspectSources(w, id, "冷链免收两次");
+    await worker();
+    assert.deepEqual((await inspection(w, id)).counts, { failed: 2, skipped: 1, hit: 1 });
+    await withDatabaseScope(b, async () => {
+      await assert.rejects(inspection(b.workspaceId, id), /knowledgeSourceUnavailable/);
+    });
     const first = (await search(w, id, "冷链免收")).hits[0];
     assert.equal(first.path, run + "/docs/制度.md");
     assert.match((await readBlocks(w, first)).blocks[0].body, /两次/);
@@ -111,6 +118,7 @@ async function verify(owner) {
     await assert.rejects(readBlocks(w, first), /knowledgeSourceUnavailable/);
     assert.equal((await search(w, id, "冷链")).hits.length, 0);
     await worker();
+    assert.equal((await inspection(w, id)).counts.miss, 1);
     const second = (await search(w, id, "三次")).hits[0];
     assert.notEqual(first.revision_id, second.revision_id);
     await rename(join(folder, "docs/制度.md"), join(folder, "新制度.md"));

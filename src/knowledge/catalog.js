@@ -1,3 +1,4 @@
+import { modelProfile } from "../agent-runtime/pi-session.js";
 import { memoryEndpoint } from "../capabilities/memory-settings.js";
 import { createHash, randomUUID } from "node:crypto";
 import { lstat, mkdir, readdir, rename, rm, unlink, writeFile } from "node:fs/promises";
@@ -41,6 +42,12 @@ export async function collection(workspace, id, client = database(), lock = fals
 
 export async function collections(workspace) {
   if (!indexEnabled()) return [];
+  const destinations = Object.fromEntries(
+    models.map((m) => {
+      const profile = modelProfile(m);
+      return [m, { origin: new URL(profile.baseUrl).origin, model: profile.id, hash: memoryEndpoint(m) }];
+    })
+  );
   return (
     await database().query(
       `SELECT c.*, j.total,j.processed,j.error,j.checked_at,
@@ -52,7 +59,7 @@ export async function collections(workspace) {
     WHERE c.workspace_id=$1 ORDER BY c.created_at,c.id`,
       [workspace]
     )
-  ).rows;
+  ).rows.map((item) => ({ ...item, destinations }));
 }
 
 async function source(c, client = database()) {
@@ -226,6 +233,7 @@ export async function changeCollection(workspace, id, action, input) {
         (c.project_id && bindings.length)
       )
         throw invalid();
+      if (input.endpoints && allowed.some((m) => input.endpoints[m] !== memoryEndpoint(m))) throw unavailable();
       for (const project of bindings) await getProject(client, workspace, project);
       await client.query("DELETE FROM kb_bindings WHERE collection_id=$1", [id]);
       await client.query(
@@ -236,7 +244,13 @@ export async function changeCollection(workspace, id, action, input) {
       await client.query(
         `UPDATE kb_collections SET name=$2, enabled=$3, models=$4, endpoints=$5,
         access_version=access_version+1 WHERE id=$1`,
-        [id, name.trim(), enabled, [...new Set(allowed)], Object.fromEntries(allowed.map(m=>[m,memoryEndpoint(m)]))]
+        [
+          id,
+          name.trim(),
+          enabled,
+          [...new Set(allowed)],
+          Object.fromEntries(allowed.map((m) => [m, memoryEndpoint(m)])),
+        ]
       );
     } else if (action !== "sync") throw invalid();
     await client.query("UPDATE kb_jobs SET requested=requested+1,due=now(),error=NULL WHERE collection_id=$1", [id]);

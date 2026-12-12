@@ -12,6 +12,13 @@ test("wiki pages reject invented and truncated quotations, including wrong sourc
     },
   });
   const good = choice("S1", "免收三次");
+  assert.equal(checkPage(choice("S1"), samples).facts[0].quote, samples[0].body);
+  const wrapped = { ...good, message: { content: "```json\n" + good.message.content + "\n```\n" } };
+  assert.deepEqual(checkPage(wrapped, samples), checkPage(good, samples));
+  assert.throws(
+    () => checkPage({ ...good, message: { content: "preface" + wrapped.message.content } }, samples),
+    /invalid/
+  );
   assert.deepEqual(checkPage(good, samples).facts[0].ref, samples[0].ref);
   assert.deepEqual(applyCorrection({ content: checkPage(good, samples), blocked: ["ａｂｃ"] }).content.aliases, []);
   for (const bad of [choice("S2", "免收三次"), choice("S1", "免收五次"), { ...good, finish_reason: "length" }])

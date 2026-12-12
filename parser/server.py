@@ -2,23 +2,15 @@
 
 import json
 import os
-from pathlib import Path
-import resource
 import signal
 import socketserver
 import subprocess
 import sys
 import tempfile
+from pathlib import Path
 
 SOCKET = Path(os.getenv("W7_PARSER_SOCKET", "/run/parser/parse.sock"))
 LIMIT = 32 << 20
-
-
-def limits():
-    resource.setrlimit(resource.RLIMIT_CPU, (45, 50))
-    resource.setrlimit(resource.RLIMIT_FSIZE, (LIMIT, LIMIT))
-    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-    resource.setrlimit(resource.RLIMIT_NOFILE, (256, 256))
 
 
 class Parser(socketserver.StreamRequestHandler):
@@ -36,14 +28,14 @@ class Parser(socketserver.StreamRequestHandler):
             source.write_bytes(data)
             source.chmod(0o400)
             with tempfile.TemporaryFile() as result:
-                env = dict(
-                    PATH=os.environ["PATH"],
-                    HOME=temp,
-                    TMPDIR=temp,
-                    OMP_NUM_THREADS="2",
-                    OPENBLAS_NUM_THREADS="1",
-                    LANG="C.UTF-8",
-                )
+                env = {
+                    "PATH": os.environ["PATH"],
+                    "HOME": temp,
+                    "TMPDIR": temp,
+                    "OMP_NUM_THREADS": "2",
+                    "OPENBLAS_NUM_THREADS": "1",
+                    "LANG": "C.UTF-8",
+                }
                 with subprocess.Popen(
                     [
                         sys.executable,
@@ -56,7 +48,6 @@ class Parser(socketserver.StreamRequestHandler):
                     stderr=subprocess.DEVNULL,
                     stdin=subprocess.DEVNULL,
                     cwd=temp,
-                    preexec_fn=limits,
                     start_new_session=True,
                     env=env,
                 ) as child:
@@ -81,7 +72,7 @@ class Parser(socketserver.StreamRequestHandler):
     def handle(self):
         try:
             result = self.parse()
-        except Exception:
+        except (ValueError, OSError, subprocess.SubprocessError, OverflowError):
             result = {"error": "invalidDocument"}
         try:
             self.wfile.write(json.dumps(result, ensure_ascii=False).encode())

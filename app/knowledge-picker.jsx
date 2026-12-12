@@ -3,10 +3,20 @@ import { useRef, useState } from "react";
 import { BookOpen, X } from "lucide-react";
 import { locationLabel } from "./knowledge.jsx";
 
-export function KnowledgePicker({ locale, api, model, projectId, temporary, busy, choice, change }) {
+export function KnowledgePicker({
+  locale,
+  api,
+  model,
+  projectId,
+  temporary,
+  busy,
+  choice,
+  change,
+  scheduled = false,
+}) {
   const dialog = useRef(null);
   const t = (zh, en) => (locale === "zh-CN" ? zh : en);
-  const mode = choice?.mode ?? (temporary ? "off" : "auto");
+  const mode = choice?.mode ?? (temporary || scheduled ? "off" : "auto");
   const [available, setAvailable] = useState([]);
   const [selected, setSelected] = useState([]);
   const [failed, setFailed] = useState(false);
@@ -52,7 +62,7 @@ export function KnowledgePicker({ locale, api, model, projectId, temporary, busy
           </button>
         </div>
         <div className="kb-row">
-          {["auto", "off"].map((m) => (
+          {(scheduled ? ["off"] : ["auto", "off"]).map((m) => (
             <button
               className="automation-button"
               type="button"
@@ -65,10 +75,15 @@ export function KnowledgePicker({ locale, api, model, projectId, temporary, busy
           ))}
         </div>
         <p>
-          {t(
-            "仅显示授权给当前模型和会话的库。指定库时只使用所选原文，本次发送后恢复默认。",
-            "Only authorized libraries are shown. Libraries-only applies to this message and uses just the selected sources."
-          )}
+          {scheduled
+            ? t(
+                "任务只读指定库。撤权后任务停止，不自动扩大范围。",
+                "Only selected libraries are used. If access changes, the run stops."
+              )
+            : t(
+                "仅显示授权给当前模型和会话的库。指定库时只使用所选原文，本次发送后恢复默认。",
+                "Only authorized libraries are shown. Libraries-only applies to this message and uses just the selected sources."
+              )}
         </p>
         {failed
           ? t("无法读取范围", "Could not load sources")
@@ -109,6 +124,12 @@ export function KnowledgeRefs({ run, open, locale }) {
         {t("知识来源", "Knowledge sources")} · {run.knowledgeRefs.filter((b) => b.cited).length} {t("引用", "cited")}{" "}
         / {run.knowledgeRefs.length} {t("已读", "read")}
       </summary>
+      <small>
+        {t(
+          "只核对了本轮读取的片段。查全库请使用「全库盘点」。",
+          "Only retrieved excerpts were checked. Use Inventory to check all documents."
+        )}
+      </small>
       {run.knowledgeRefs.map((ref) => (
         <button type="button" key={ref.id} onClick={() => open({ ...ref, runId: run.id })}>
           [{ref.id}] {ref.path} · {locationLabel(ref.locator, t)} {ref.cited ? "✓" : ""}

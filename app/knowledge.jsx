@@ -1,5 +1,6 @@
 "use client";
 
+import Inventory from "./knowledge-inventory.jsx";
 import KnowledgeWiki from "./knowledge-wiki.jsx";
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, BookOpen, FileText, Plus, RefreshCw, Search, Settings2, Trash2, X } from "lucide-react";
@@ -229,6 +230,7 @@ function Library({ item, projects, api, t, reload, select }) {
   const [old, setOld] = useState([]);
   const [results, setResults] = useState(null);
   const [reader, setReader] = useState(null);
+  const [audit, setAudit] = useState(false);
   const [wiki, setWiki] = useState(false);
   const [settings, setSettings] = useState(false);
   const [status, setStatus] = useState("");
@@ -291,6 +293,17 @@ function Library({ item, projects, api, t, reload, select }) {
     <>
       <div className="kb-row">
         <h2>{item.name}</h2>
+        <button
+          disabled={!item.enabled}
+          aria-pressed={audit}
+          onClick={() => {
+            setAudit(!audit);
+            setWiki(false);
+            setSettings(false);
+          }}
+        >
+          {audit ? t("原文", "Sources") : t("全库盘点", "Inventory")}
+        </button>
         <button disabled={busy || !item.enabled} onClick={() => perform(() => action("sync"))}>
           <RefreshCw size={14} />
           {t("重新扫描", "Rescan")}
@@ -299,6 +312,7 @@ function Library({ item, projects, api, t, reload, select }) {
           aria-pressed={wiki}
           disabled={!item.enabled}
           onClick={() => {
+            setAudit(false);
             setWiki(!wiki);
             setSettings(false);
           }}
@@ -308,6 +322,7 @@ function Library({ item, projects, api, t, reload, select }) {
         <button
           onClick={() => {
             setWiki(false);
+            setAudit(false);
             setSettings(!settings);
           }}
         >
@@ -325,7 +340,9 @@ function Library({ item, projects, api, t, reload, select }) {
       </small>
       {pending && <progress value={item.processed} max={item.total || 1} />}
       <div role="status">{status || issue(item.error, t)}</div>
-      {wiki && item.enabled ? (
+      {audit && item.enabled ? (
+        <Inventory {...{ api, root, t }} read={setReader} />
+      ) : wiki && item.enabled ? (
         <KnowledgeWiki {...{ api, root, t }} read={setReader} />
       ) : settings ? (
         <form
@@ -338,6 +355,7 @@ function Library({ item, projects, api, t, reload, select }) {
                 name: data.get("name"),
                 enabled: data.has("enabled"),
                 models: data.getAll("model"),
+                endpoints: Object.fromEntries(data.getAll("model").map((m) => [m, item.destinations[m].hash])),
                 bindings: data.getAll("project"),
               });
               setSettings(false);
@@ -357,7 +375,13 @@ function Library({ item, projects, api, t, reload, select }) {
             <legend>{t("允许发送原文的聊天模型", "Models allowed to receive excerpts")}</legend>
             {["qwen", "glm", "deepseek"].map((m) => (
               <label key={m}>
-                <input type="checkbox" name="model" defaultChecked={item.models.includes(m)} value={m} /> {m}
+                <input
+                  type="checkbox"
+                  name="model"
+                  defaultChecked={item.models.includes(m) && item.endpoints[m] === item.destinations[m].hash}
+                  value={m}
+                />{" "}
+                {item.destinations[m].model} · {item.destinations[m].origin}
               </label>
             ))}
           </fieldset>

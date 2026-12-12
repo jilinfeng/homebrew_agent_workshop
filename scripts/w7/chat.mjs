@@ -66,7 +66,9 @@ const server = createServer(async (req, res) => {
     send({}, "tool_calls");
   };
   if (prompt.includes("慢请求")) await delay(2200);
-  if (prompt.includes("关闭") || prompt.includes("临时")) {
+  if (prompt.includes("下载测试") && !toolData.length)
+    invoke("publish_artifact", { name: "W7-check.md", content: "# W7 local download" });
+  else if (prompt.includes("下载测试") || prompt.includes("关闭") || prompt.includes("临时")) {
     send({ content: "已关闭" });
     send({}, "stop");
   } else if (!id && !toolData.length) invoke("kb_search", { query: "冷链" });
@@ -114,6 +116,12 @@ try {
   await until(async () =>
     (await api("knowledge/list")).some((item) => item.id === id && item.ready === 1 && !item.pending && !item.running)
   );
+  await api(path + "inspect", { phrase: "温控特例" });
+  const checked = await until(async () => {
+    const s = await api(path + "inspection", {});
+    return s && !s.pending && s;
+  });
+  assert.equal(checked.counts.hit, 1);
   const r = await ask("冷链如何处理？展开", only, session);
   assert.equal(r.knowledgeRefs?.[0]?.cited, true, JSON.stringify(calls.map((c) => [c.names, c.text.slice(-220)])));
   assert.equal(r.knowledgeRefs.length, 2);
@@ -159,17 +167,50 @@ try {
   await until(() => calls.at(-1).prompt.includes("慢请求") && !calls.at(-1).prompt.includes("超时"));
   await api("workbench/runs/" + slow.runId + "/cancel", {});
   assert.equal((await slow.done()).status, "cancelled");
+  const attachment = await ask("下载测试", { mode: "off" });
+  assert.match(await api("workbench/artifacts/" + attachment.artifacts[0].id + "/download"), /W7 local download/);
+  const task = randomUUID();
+  const request = {
+    id: task,
+    title: "知识库自动问答",
+    topic: "冷链",
+    model: "qwen",
+    knowledge: only,
+    kind: "once",
+    fireAt: new Date(Date.now() + 3500).toISOString(),
+  };
+  await api("automations/tasks", request);
+  const history = async () => (await api("automations")).runs.filter((r) => r.task_id === task);
+  const first = await until(
+    async () => (await history()).find((r) => r.source === "once" && ["failed", "completed"].includes(r.status)),
+    65000
+  );
+  assert.equal(first.status, "completed", first.error);
+  const result = (await api("workbench/chats/" + first.execution_session)).runs[0];
+  assert.ok(result.knowledgeRefs.some((r) => r.cited));
+  const { rows: meter } = await owner.query(
+    "SELECT DISTINCT run_type FROM workbench_usage.ledger WHERE run_id=ANY($1)",
+    [[first.id, first.execution_id]]
+  );
+  assert.deepEqual(meter, [{ run_type: "automation" }]);
   const waiting = await submit("请查冷链并审批", { mode: "auto" });
   const approval = await until(async () => (await waiting.get()).approval);
   await api(path + "upload?path=service.md&replace", Buffer.from("新条款"));
   await api(path + "citation", ref, 404);
   await api("workbench/runs/" + waiting.runId + "/approval", { id: approval.id, decision: "approve" });
   assert.equal((await waiting.done()).error, "knowledgeSourceUnavailable");
+  await api(path + "settings", { ...settings, models: [] });
+  const manual = randomUUID();
+  await api("automations/tasks/" + task + "/run", { id: manual });
+  const denied = await until(async () =>
+    (await history()).find((r) => r.id === manual && ["failed", "completed"].includes(r.status))
+  );
+  assert.equal(denied.error, "knowledgeSourceUnavailable");
   await ask("关闭后继续", { mode: "off" }, session);
   assert.ok(!calls.at(-1).text.includes("温控特例"));
   assert.ok(!calls.at(-1).names.includes("kb_search"));
   console.log(
-    "W7.2 Pi tool, expansion, forged ID, automatic, temporary, timeout, cancel, approval, stale citation, replay passed",
+    "W7.5 automation, revocation, billing, inventory, download, Pi tool, expansion, forged ID, automatic, temporary, timeout, cancel, approval, stale citation, replay passed",
     calls.length
   );
 } finally {

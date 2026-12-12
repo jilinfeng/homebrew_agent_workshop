@@ -1,12 +1,13 @@
 """Process one untrusted document. Only structured text and re-encoded JPEGs leave here."""
 
 import base64
-from functools import cache
-from io import BytesIO
 import json
-from pathlib import Path
+import resource
 import subprocess
 import sys
+from functools import cache
+from io import BytesIO
+from pathlib import Path
 from zipfile import ZipFile
 
 from defusedxml.ElementTree import fromstring
@@ -18,6 +19,13 @@ images = []
 coverage = {"missing": [], "ocr": [], "uncertain": []}
 characters = 0
 image_bytes = 0
+
+
+def limits():
+    resource.setrlimit(resource.RLIMIT_CPU, (45, 50))
+    resource.setrlimit(resource.RLIMIT_FSIZE, (32 << 20, 32 << 20))
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    resource.setrlimit(resource.RLIMIT_NOFILE, (256, 256))
 
 
 class Limit(Exception):
@@ -64,7 +72,11 @@ def add(body, heading, kind, **location):
         raise Limit()
     if body:
         blocks.append(
-            dict(body=body, heading=heading[:300], locator=dict(kind=kind, **location))
+            {
+                "body": body,
+                "heading": heading[:300],
+                "locator": dict(kind=kind, **location),
+            }
         )
 
 
@@ -101,7 +113,7 @@ def preview(image, page):
     if image_bytes > 16 << 20:
         raise Limit()
     images.append(
-        dict(page=page, jpeg=base64.b64encode(data.getvalue()).decode("ascii"))
+        {"page": page, "jpeg": base64.b64encode(data.getvalue()).decode("ascii")}
     )
 
 
@@ -233,10 +245,11 @@ def parse(path):
     else:
         preflight(path)
         (word if path.suffix == ".docx" else presentation)(path)
-    return dict(blocks=blocks, images=images, coverage=coverage)
+    return {"blocks": blocks, "images": images, "coverage": coverage}
 
 
 if __name__ == "__main__":
+    limits()
     try:
         result = parse(Path(sys.argv[1]))
     except (Limit, subprocess.TimeoutExpired):

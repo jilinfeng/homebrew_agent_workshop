@@ -1,3 +1,4 @@
+import { inspectBatch } from "./inspection.js";
 import { randomUUID } from "node:crypto";
 import { parseFile, parserVersion } from "./parser.js";
 import { setTimeout as delay } from "node:timers/promises";
@@ -151,6 +152,7 @@ export async function indexNext(signal = new AbortController().signal) {
   await withDatabaseScope({ workspaceId: job.workspace_id }, async () => {
     try {
       await scan(job, signal);
+      await inspectBatch(job, signal);
       await database().query(
         `UPDATE kb_jobs SET lease=NULL,expires=NULL,attempts=0,checked_at=now(),completed=$3,
         due=CASE WHEN requested=$3 THEN now()+interval '5 minutes' ELSE now() END

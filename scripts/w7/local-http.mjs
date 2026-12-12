@@ -25,7 +25,7 @@ export async function testApi() {
       },
       body: binary ? data : JSON.stringify(data),
     });
-    const value = await r.json();
+    const value = r.headers.get("content-type")?.includes("application/json") ? await r.json() : await r.text();
     if (expected ? r.status !== expected : !r.ok)
       throw new Error(path + " " + r.status + " " + JSON.stringify(value).slice(0, 220));
     return value;

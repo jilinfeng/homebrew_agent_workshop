@@ -27,7 +27,7 @@ import json
 with open_verified(ARCHIVES/"W7-GLM.zip") as z:
     index,qs,anchors=load_inputs(z)
     print(json.dumps({"corpus":{key:z.read("corpus/"+key+".md").decode() for key in index.descriptions},
-      "wiki9":json.loads(z.read("traces/09C.json")), "traces":[json.loads(z.read(f"traces/{n:02}B.json")) for n in range(1,41)]},ensure_ascii=False))
+      "wiki":[json.loads(z.read(f"traces/{n:02}C.json")) for n in range(1,41)], "traces":[json.loads(z.read(f"traces/{n:02}B.json")) for n in range(1,41)]},ensure_ascii=False))
 `,
     ],
     { cwd: "scripts/w7", maxBuffer: 10 * 1024 ** 2 }
@@ -65,36 +65,26 @@ try {
         })
       );
     }
-    const totals = [0, 0, 0],
+    const totals = [0, 0, 0, 0],
       elapsed = [];
     for (const [i, t] of src.traces.entries()) {
       const now = performance.now();
       const first = await rank(workspace, [id], t.question);
       const next = await rank(workspace, [id], t.plan.text.replace(/[VRP][0-9]{2}/g, " "));
       const chosen = t.chosen.map((key) => map.get(key));
-      if (i === 8) {
-        const hints = await rank(workspace, [id], src.wiki9.plan.text.replace(/[VRP][0-9]{2}/g, " "));
-        console.log(
-          "09C original/improved",
-          ["original", "improved"].map((route) =>
-            covers(
-              fuse(
-                first,
-                hints,
-                src.wiki9.chosen.map((key) => map.get(key)),
-                route
-              ),
-              anchors[i]
-            )
-          )
-        );
-      }
+      elapsed.push(performance.now() - now);
+      const hints = await rank(workspace, [id], src.wiki[i].plan.text.replace(/[VRP][0-9]{2}/g, " "));
       const groups = [
         fuse(first, [], [], "original"),
         fuse(first, next, chosen, "original"),
         fuse(first, next, chosen),
+        fuse(
+          first,
+          hints,
+          src.wiki[i].chosen.map((key) => map.get(key))
+        ),
       ];
-      elapsed.push(performance.now() - now);
+
       if (i >= 32) continue;
       const scores = groups.map((group, j) => {
         assert.ok(group.length <= 7);
@@ -102,11 +92,12 @@ try {
         totals[j] += Number(ok);
         return ok;
       });
-      if ([9, 11, 22, 31].includes(i + 1) || scores[1] !== scores[2]) console.log(i + 1, scores.map(Number));
+      if ([9, 11, 22, 31].includes(i + 1) || scores[1] !== scores[2] || scores[2] !== scores[3])
+        console.log(i + 1, scores.map(Number));
     }
     elapsed.sort((a, b) => a - b);
     console.log(
-      "A B improved",
+      "A B improved frozen-C",
       totals,
       "SQL dual-search p50/p95 (ms)",
       Math.round(elapsed[19]),
