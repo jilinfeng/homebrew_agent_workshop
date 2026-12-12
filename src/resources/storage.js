@@ -35,9 +35,15 @@ export async function workspaceStorage(workspace) {
 
 // Keep the lock through promotion on the shared volumes. Stat the volumes for
 // existing files and interrupted writes, including files that predate the quota.
-export async function lockStorage(client, workspace) {
+export async function lockStorageWrites(client, workspace, shared = false) {
   await client.query("SELECT pg_advisory_xact_lock_shared(421809)");
-  await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1,421809))", [workspace]);
+  await client.query(shared
+    ? "SELECT pg_advisory_xact_lock_shared(hashtextextended($1,421809))"
+    : "SELECT pg_advisory_xact_lock(hashtextextended($1,421809))", [workspace]);
+}
+
+export async function lockStorage(client, workspace) {
+  await lockStorageWrites(client, workspace);
   const limit = (await resourcePolicy(client)).storageBytes;
   if (limit == null) return null;
   const { rows: [usage] } = await client.query(

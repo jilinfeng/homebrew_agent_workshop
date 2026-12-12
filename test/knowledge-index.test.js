@@ -1,6 +1,19 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { bm25, markdown, posting, postings, terms } from "../src/knowledge/index.js";
+import { bm25, clip, markdown, posting, postings, terms } from "../src/knowledge/index.js";
+
+test("truncated headings and query text remain valid Unicode for PostgreSQL JSONB", () => {
+  for (const limit of [50, 80, 140, 180, 320, 3000]) {
+    const prefix = "a".repeat(limit - 1);
+    assert.equal(clip(prefix + "😀", limit), prefix);
+    assert.equal(clip(prefix + "😀", limit + 1), prefix + "😀");
+  }
+  const heading = "a".repeat(179) + "😀";
+  const parsed = markdown(Buffer.from("# " + heading), "a.md");
+  assert.ok(parsed.title.isWellFormed());
+  assert.ok(parsed.blocks[0].heading.isWellFormed());
+  assert.equal(parsed.blocks[0].body, "# " + heading);
+});
 
 test("production Markdown preserves long lines, hierarchy, code and physical source offsets", () => {
   const long = "条款".repeat(650);

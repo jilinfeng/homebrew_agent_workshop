@@ -9,6 +9,7 @@ import { requireModel, runtimeConfig } from "../config/runtime.js";
 import { allowGrowth, lockStorage } from "../resources/storage.js";
 import { collection } from "./catalog.js";
 import { readVersion } from "./query.js";
+import { clip } from "./index.js";
 import { template, topics, wikiEnabled } from "./wiki.js";
 
 class Deferred extends Error {}
@@ -74,7 +75,7 @@ async function excerpts(db, group) {
         if (section.trim())
           samples.push({
             id: "S" + (samples.length + 1),
-            title: first && r.ordinal === 0 ? doc.title.slice(0, 50) : undefined,
+            title: first && r.ordinal === 0 ? clip(doc.title, 50) : undefined,
             body: section,
             ref: { collection_id, document_id, revision_id, ordinal: r.ordinal },
           });
@@ -185,9 +186,9 @@ async function build(job, group, signal) {
     outcome = "failed";
     const content = checkPage(choice, samples);
     await transaction(db, async (client) => {
+      const limit = await lockStorage(client, workspace);
       await authorized(client, job, group, key);
       signal.throwIfAborted();
-      const limit = await lockStorage(client, workspace);
       const docs = group.docs.map(({ collection_id, document_id, revision_id, path }) => ({
         collection_id,
         document_id,

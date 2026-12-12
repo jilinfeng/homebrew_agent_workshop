@@ -1,5 +1,11 @@
 import { RequestError } from "../workbench/request.js";
 
+// Respect UTF-16 field limits without leaving half of a surrogate pair in JSONB.
+export function clip(text, limit) {
+  const prefix = text.slice(0, limit);
+  return prefix.replace(/[\uD800-\uDBFF]$/u, "").toWellFormed();
+}
+
 // Keep paths and identifiers intact as well as their searchable components.
 export function terms(text) {
   const words = [];
@@ -61,7 +67,7 @@ export function markdown(bytes, path) {
     if (heading || (size >= 150 && size + line.length > 440)) flush(i);
     if (heading) {
       stack.length = heading[1].length - 1;
-      stack.push(heading[2].trim().slice(0, 180));
+      stack.push(clip(heading[2].trim(), 180));
       title ??= stack.at(-1);
     }
     if (mark && !fence) fence = mark;

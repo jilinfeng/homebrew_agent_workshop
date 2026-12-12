@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { testApi, until } from "./local-http.mjs";
+import { replaceSource, testApi, until } from "./local-http.mjs";
 import pg from "pg";
 const api = await testApi();
 const url = new URL(process.env.DATABASE_URL);
@@ -11,8 +11,7 @@ const { id } = await api("knowledge/create", { name: "W7.3 混合解析" });
 const root = "knowledge/" + id + "/";
 const folder = ".w7-runs/parsers/";
 const manifest = JSON.parse(await readFile(folder + "manifest.json"));
-const upload = (name, bytes, replace = false) =>
-  api(root + "upload?path=" + encodeURIComponent(name) + (replace ? "&replace" : ""), bytes);
+const upload = (name, bytes) => api(root + "upload?path=" + encodeURIComponent(name), bytes);
 const imageCount = async () =>
   Number((await owner.query("SELECT count(*) FROM kb_images WHERE collection_id=$1", [id])).rows[0].count);
 try {
@@ -57,7 +56,7 @@ try {
   const results = await api(root + "search", { query: "退件凭证" });
   const ref = results.hits.find((r) => r.locator.page === 3);
   assert.ok(ref);
-  await upload(ref.path.split("/").at(-1), Buffer.from("invalid replacement"), true);
+  await replaceSource(api, root, ref.path.split("/").at(-1), Buffer.from("invalid replacement"));
   await api(root + "read", ref, 404);
   await until(async () => (await imageCount()) === 17);
   console.log("Verified", verified, "checks, 20 previews, missing/corrupt files, replacement and cascade cleanup");

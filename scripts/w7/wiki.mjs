@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import pg from "pg";
 import { createServer } from "node:http";
 import { once } from "node:events";
-import { testApi } from "./local-http.mjs";
+import { replaceSource, settingsFor, testApi } from "./local-http.mjs";
 import { database, rawDatabase, withDatabaseScope } from "../../src/database/client.js";
 import { wikiNext } from "../../src/knowledge/wiki-worker.js";
 import { wikiHints } from "../../src/knowledge/wiki.js";
@@ -30,7 +30,11 @@ const scan = async () => {
   while (await indexNext()) {}
 };
 const put = async (name, body) => {
-  await api(root + "upload?path=" + name + ".md&replace", Buffer.from("# " + name + "\n" + body));
+  const path = name + ".md";
+  const bytes = Buffer.from("# " + name + "\n" + body);
+  if ((await api(root + "documents")).some((d) => d.path === id + "/" + path))
+    await replaceSource(api, root, path, bytes);
+  else await api(root + "upload?path=" + path, bytes);
   await scan();
 };
 const calls = [];
@@ -78,6 +82,14 @@ try {
   assert.equal(first.state.audit.issues, 0);
   assert.equal(first.pages.length, 2);
   assert.equal(Number(first.state.tokens), 246);
+  const rename = { name: "Wiki renamed", enabled: true, models: [], bindings: [] };
+  await api(root + "settings", await settingsFor(api, id, rename));
+  await api(root + "sync", {});
+  await scan();
+  await edit("refresh");
+  const unchanged = await run();
+  assert.deepEqual(unchanged.pages.map((p) => p.version), first.pages.map((p) => p.version));
+  assert.equal(calls.length, 2, "renaming a library must not bill a Wiki rebuild");
   const query = () =>
     withDatabaseScope({ workspaceId: workspace }, () => wikiHints(workspace, [id], "别名Refund", true));
   assert.ok((await query()).some((p) => p.hint.aliases.includes("别名Refund")));
@@ -97,7 +109,8 @@ try {
   const fresh = updated.pages.find((p) => p.content.title === "Refund");
   assert.equal(fresh.note, "人工批注");
   assert.deepEqual(fresh.content.aliases, []);
-  await api(root + "delete-file", { path: "Service.md" });
+  const service = (await api(root + "documents")).find((d) => d.path.endsWith("/Service.md"));
+  await api(root + "delete-file", { path: "Service.md", sourceToken: service.sourceToken });
   await scan();
   assert.equal((await wiki()).pages.length, 1);
   await edit("pause");

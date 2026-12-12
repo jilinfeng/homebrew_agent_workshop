@@ -3,13 +3,34 @@ import { randomUUID } from "node:crypto";
 import Type from "typebox";
 import { RequestError } from "../workbench/request.js";
 import { database } from "../database/client.js";
+import { lockStorageWrites } from "../resources/storage.js";
 import { runSources } from "./scope.js";
+import { clip } from "./index.js";
 import { unavailable } from "./catalog.js";
 import { readBlocks, readVersion } from "./query.js";
 import { directory, discover, keyOf, reference, supplement } from "./retrieve.js";
 
 const recorded = (state) => Object.values(state?.docs ?? {});
 const only = (run) => run.kb_scope?.mode === "only";
+
+// Hold these locks through the terminal event, including on recovered deliveries.
+// All writers needing multiple locks take project -> storage -> collection -> page.
+export async function guardPublication(client, run, writesArtifacts) {
+  if (run.project_id)
+    await client.query("SELECT pg_advisory_xact_lock_shared(hashtextextended($1,5158))", [run.project_id]);
+  await lockStorageWrites(client, run.workspace_id, !writesArtifacts);
+  await client.query(
+    "SELECT id FROM kb_collections WHERE workspace_id=$1 AND id=ANY($2) ORDER BY id FOR SHARE",
+    [run.workspace_id, run.kb_state.sources]
+  );
+  const versions = run.kb_state.wiki?.map((p) => p.version);
+  if (versions?.length)
+    await client.query(
+      "SELECT version FROM kb_pages WHERE workspace_id=$1 AND version=ANY($2) ORDER BY version FOR SHARE",
+      [run.workspace_id, versions]
+    );
+  await checkKnowledge(run, run.kb_state, null, client);
+}
 
 export async function checkKnowledge(run, state, signal, client = database()) {
   signal?.throwIfAborted();
@@ -116,7 +137,7 @@ export async function knowledgeRuntime(run, client, signal) {
   }
   async function start(args) {
     if (state.queryId) throw new RequestError("knowledgeBudget", 429);
-    const query = (strict ? run.prompt : args.query || run.prompt).trim().slice(0, 3000);
+    const query = clip((strict ? run.prompt : args.query || run.prompt).trim(), 3000);
     const { choices, stale } = await discover(workspace, ids, query);
     state.queryId = randomUUID();
     state.query = query;
@@ -127,7 +148,7 @@ export async function knowledgeRuntime(run, client, signal) {
         id: row.document_id,
         title: row.title,
         path: displayPath(row.path, row.collection_id),
-        sections: row.headings?.slice(0, 140),
+        sections: row.headings && clip(row.headings, 140),
       };
     });
     const hints = await wikiHints(workspace, ids, query, choices.length < 3).catch(() => []);
@@ -181,7 +202,7 @@ export async function knowledgeRuntime(run, client, signal) {
   async function search(args) {
     // Only one query can be active in this run. Some providers omit optional IDs.
     if (!state.queryId && !args.queryId) return start(args);
-    const { documents: proposed = [], keywords = args.query ? [args.query.slice(0, 80)] : [] } = args;
+    const { documents: proposed = [], keywords = args.query ? [clip(args.query, 80)] : [] } = args;
     // A library is never a document boost. Unissued IDs still fail closed.
     const documents = proposed.filter((id) => !ids.includes(id));
     if (

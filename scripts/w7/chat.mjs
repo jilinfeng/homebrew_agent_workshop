@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import { once } from "node:events";
 import { setTimeout as delay } from "node:timers/promises";
-import { testApi, until } from "./local-http.mjs";
+import { replaceSource, settingsFor, testApi, until } from "./local-http.mjs";
 
 const api = await testApi();
 const url = new URL(process.env.DATABASE_URL);
@@ -75,6 +75,8 @@ const server = createServer(async (req, res) => {
   else if (id && toolData.length < 2 && !toolData.join().includes("K1"))
     invoke("kb_search", { queryId: id, keywords: ["温控特例", "免收"] });
   else if (prompt.includes("展开") && toolData.length < 2) invoke("kb_read", { codes: ["K1"] });
+  else if (prompt.includes("联验产物") && toolData.length === 2)
+    invoke("publish_artifact", { name: "evidence.md", content: "温控特例免收服务费。" });
   else if (prompt.includes("审批") && toolData.length < 3)
     invoke("write_workspace_file", { name: "w7-approval.md", content: "测试" });
   else {
@@ -111,7 +113,11 @@ async function ask(...args) {
 }
 try {
   await api("chat", { id: session, runId: randomUUID(), prompt: "冷链", model: "qwen", knowledge: only }, 404);
-  await api(path + "settings", settings);
+  const grant = await settingsFor(api, id, settings);
+  await api(path + "settings", settings, 409);
+  await api(path + "settings", { ...grant, endpoints: {} }, 409);
+  await api(path + "settings", { ...grant, endpoints: { qwen: "changed" } }, 409);
+  await api(path + "settings", grant);
   await api(path + "upload?path=service.md", Buffer.from("# 冷链\n温控特例免收服务费。\n## 例外\n损坏另计。"));
   await until(async () =>
     (await api("knowledge/list")).some((item) => item.id === id && item.ready === 1 && !item.pending && !item.running)
@@ -193,13 +199,70 @@ try {
     [[first.id, first.execution_id]]
   );
   assert.deepEqual(meter, [{ run_type: "automation" }]);
+  const rename = { ...settings, name: "只改库名" };
+  await api(path + "settings", await settingsFor(api, id, rename));
+  await api(path + "settings", await settingsFor(api, id, rename));
+  assert.match((await api(path + "citation", ref)).blocks[0].body, /温控特例/);
+  const rerun = randomUUID();
+  await api("automations/tasks/" + task + "/run", { id: rerun });
+  const renamed = await until(async () =>
+    (await history()).find((r) => r.id === rerun && ["failed", "completed"].includes(r.status))
+  );
+  assert.equal(renamed.status, "completed", renamed.error);
   const waiting = await submit("请查冷链并审批", { mode: "auto" });
   const approval = await until(async () => (await waiting.get()).approval);
-  await api(path + "upload?path=service.md&replace", Buffer.from("新条款"));
+  const [old] = await api(path + "documents");
+  await api(path + "upload?path=service.md&replace", Buffer.from("未确认"), 409);
+  await replaceSource(api, path, "service.md", Buffer.from("新条款"));
+  await api(path + "delete-file", { path: "service.md", sourceToken: old.sourceToken }, 409);
+  await api(path + "delete-file", { path: "service.md" }, 409);
+  await api(path + "upload?path=service.md&replace=" + old.sourceToken, Buffer.from("旧页面"), 409);
   await api(path + "citation", ref, 404);
   await api("workbench/runs/" + waiting.runId + "/approval", { id: approval.id, decision: "approve" });
   assert.equal((await waiting.done()).error, "knowledgeSourceUnavailable");
-  await api(path + "settings", { ...settings, models: [] });
+  await replaceSource(api, path, "service.md", Buffer.from("# 冷链\n温控特例免收服务费。"));
+  await until(async () =>
+    (await api("knowledge/list")).some((item) => item.id === id && item.ready === 1 && !item.pending && !item.running)
+  );
+  const stale = await settingsFor(api, id, rename);
+  const blocker = await owner.connect();
+  let racer, delivery;
+  try {
+    await blocker.query("BEGIN");
+    await blocker.query("SELECT pg_advisory_xact_lock(hashtextextended($1,421809))", [workspace]);
+    racer = await submit("请查冷链联验产物", { mode: "auto" });
+    // Revoke while the exact answer and file await the workspace storage lock.
+    delivery = await until(async () => (await owner.query(
+      `SELECT artifact_delivery FROM p1_runs WHERE id=$1 AND EXISTS (
+        SELECT FROM pg_stat_activity WHERE usename='workbench_worker' AND wait_event='advisory'
+        AND $2=ANY(pg_blocking_pids(pid)))`, [racer.runId, blocker.processID]
+    )).rows[0]?.artifact_delivery);
+    assert.equal(delivery.files.length, 1);
+    assert.ok(delivery.knowledge.refs.some((r) => r.cited));
+    await api(path + "settings", { ...stale, models: [], endpoints: {} });
+    await api(path + "settings", { ...stale, name: "过期表单" }, 409);
+    assert.deepEqual(await api("knowledge/scope", { model: "qwen" }), []);
+  } finally {
+    await blocker.query("ROLLBACK");
+    blocker.release();
+  }
+  const revoked = await racer.done();
+  assert.equal(revoked.error, "knowledgeSourceUnavailable");
+  assert.ok(!revoked.answer && !revoked.knowledgeRefs?.length && !revoked.artifacts.length);
+  await api("workbench/artifacts/" + delivery.files[0].id + "/download", undefined, 404);
+  // Recreate an interrupted delivery, as seen by a replacement worker.
+  const recovered = randomUUID();
+  await owner.query(
+    `INSERT INTO p1_runs(id,session_id,workspace_id,model,locale,prompt,kb_state,kb_scope,status,artifact_delivery)
+     SELECT $1,session_id,workspace_id,model,locale,prompt,kb_state,kb_scope,'running',$2
+     FROM p1_runs WHERE id=$3`,
+    [recovered, { ...delivery, sessionFile: undefined }, racer.runId]
+  );
+  const replay = await until(async () => (await owner.query(
+    `SELECT status,error,kb_refs,artifact_delivery FROM p1_runs WHERE id=$1 AND status<>'running'`, [recovered]
+  )).rows[0]);
+  assert.deepEqual(replay, { status: "failed", error: "knowledgeSourceUnavailable", kb_refs: null, artifact_delivery: null });
+  assert.equal((await owner.query("SELECT FROM artifacts WHERE run_id=ANY($1)", [[recovered, racer.runId]])).rowCount, 0);
   const manual = randomUUID();
   await api("automations/tasks/" + task + "/run", { id: manual });
   const denied = await until(async () =>

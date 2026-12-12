@@ -13,6 +13,8 @@ const issue = (key, t) =>
     fileTooLarge: t("超过 32 MiB", "Over 32 MiB"),
     unsupported: t("格式不支持", "Unsupported format"),
     knowledgeSourceUnavailable: t("版本已变更或来源不可用", "Source changed or unavailable"),
+    knowledgeSettingsConflict: t("设置或模型端点已变化，请重新打开设置核对授权。", "Settings or endpoint changed. Reopen settings to review permissions."),
+    knowledgeSourceConflict: t("原件已变化，未执行操作。请刷新后核对新版。", "Source changed. Refresh and check the new version before retrying."),
     derivedWiki: t("Wiki 导出文件不重复入库", "Wiki export excluded"),
     convertLegacy: t("请先另存为 DOCX 或 PPTX", "Save as DOCX or PPTX first"),
     partialCoverage: t("部分可读，请核对原件", "Partial coverage, check source"),
@@ -232,7 +234,8 @@ function Library({ item, projects, api, t, reload, select }) {
   const [reader, setReader] = useState(null);
   const [audit, setAudit] = useState(false);
   const [wiki, setWiki] = useState(false);
-  const [settings, setSettings] = useState(false);
+  // Keep the displayed permissions and version together while the list polls.
+  const [settings, setSettings] = useState(null);
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
   useEffect(() => {
@@ -256,6 +259,10 @@ function Library({ item, projects, api, t, reload, select }) {
       await reload();
     } catch (e) {
       setStatus(issue(e.message, t));
+      if (e.message === "knowledgeSettingsConflict") {
+        setSettings(null);
+        await reload();
+      }
     } finally {
       setBusy(false);
     }
@@ -276,8 +283,11 @@ function Library({ item, projects, api, t, reload, select }) {
           try {
             await api(url, options);
           } catch (e) {
-            if (e.message !== "fileExists" || !confirm(t("确认替换 ", "Replace ") + path + "?")) throw e;
-            await api(url + "&replace=1", options);
+            if (e.message !== "fileExists") throw e;
+            const target = await action("replacement-target", { path });
+            const detail = size(target.size) + " · " + new Date(target.modified).toLocaleString();
+            if (!confirm(t("确认替换 ", "Replace ") + path + "?\n" + detail)) throw e;
+            await api(url + "&replace=" + target.token, options);
           }
         } catch (e) {
           failed.push(path + " · " + issue(e.message, t));
@@ -299,7 +309,7 @@ function Library({ item, projects, api, t, reload, select }) {
           onClick={() => {
             setAudit(!audit);
             setWiki(false);
-            setSettings(false);
+            setSettings(null);
           }}
         >
           {audit ? t("原文", "Sources") : t("全库盘点", "Inventory")}
@@ -314,7 +324,7 @@ function Library({ item, projects, api, t, reload, select }) {
           onClick={() => {
             setAudit(false);
             setWiki(!wiki);
-            setSettings(false);
+            setSettings(null);
           }}
         >
           {wiki ? t("原文", "Sources") : "Wiki"}
@@ -323,7 +333,7 @@ function Library({ item, projects, api, t, reload, select }) {
           onClick={() => {
             setWiki(false);
             setAudit(false);
-            setSettings(!settings);
+            setSettings(settings ? null : item);
           }}
         >
           <Settings2 size={15} />
@@ -352,23 +362,24 @@ function Library({ item, projects, api, t, reload, select }) {
             const data = new FormData(e.currentTarget);
             perform(async () => {
               await action("settings", {
+                settingsVersion: settings.settingsVersion,
                 name: data.get("name"),
                 enabled: data.has("enabled"),
                 models: data.getAll("model"),
-                endpoints: Object.fromEntries(data.getAll("model").map((m) => [m, item.destinations[m].hash])),
+                endpoints: Object.fromEntries(data.getAll("model").map((m) => [m, settings.destinations[m].hash])),
                 bindings: data.getAll("project"),
               });
-              setSettings(false);
+              setSettings(null);
               setResults(null);
             });
           }}
         >
           <label>
             {t("名称", "Name")}
-            <input name="name" required maxLength={100} defaultValue={item.name} />
+            <input name="name" required maxLength={100} defaultValue={settings.name} />
           </label>
           <label>
-            <input name="enabled" type="checkbox" defaultChecked={item.enabled} />{" "}
+            <input name="enabled" type="checkbox" defaultChecked={settings.enabled} />{" "}
             {t("允许索引和检索", "Enable indexing and search")}
           </label>
           <fieldset>
@@ -378,10 +389,10 @@ function Library({ item, projects, api, t, reload, select }) {
                 <input
                   type="checkbox"
                   name="model"
-                  defaultChecked={item.models.includes(m) && item.endpoints[m] === item.destinations[m].hash}
+                  defaultChecked={settings.models.includes(m) && settings.endpoints[m] === settings.destinations[m].hash}
                   value={m}
                 />{" "}
-                {item.destinations[m].model} · {item.destinations[m].origin}
+                {settings.destinations[m].model} · {settings.destinations[m].origin}
               </label>
             ))}
           </fieldset>
@@ -390,7 +401,7 @@ function Library({ item, projects, api, t, reload, select }) {
               <legend>{t("允许使用此库的项目", "Allowed projects")}</legend>
               {projects.map((p) => (
                 <label key={p.id}>
-                  <input type="checkbox" name="project" value={p.id} defaultChecked={item.bindings.includes(p.id)} />{" "}
+                  <input type="checkbox" name="project" value={p.id} defaultChecked={settings.bindings.includes(p.id)} />{" "}
                   {p.name}
                 </label>
               ))}
@@ -514,11 +525,13 @@ function Library({ item, projects, api, t, reload, select }) {
                       </small>
                       {!item.project_id && (
                         <button
-                          disabled={busy}
+                          disabled={busy || !d.sourceToken}
                           aria-label={t("删除原件 ", "Delete source ") + d.path}
                           onClick={() => {
                             if (confirm(t("永久删除原件？", "Delete this source permanently?") + " " + d.path))
-                              perform(() => action("delete-file", { path: d.path.slice(item.directory.length + 1) }));
+                              perform(() => action("delete-file", {
+                                path: d.path.slice(item.directory.length + 1), sourceToken: d.sourceToken,
+                              }));
                           }}
                         >
                           <Trash2 size={15} />

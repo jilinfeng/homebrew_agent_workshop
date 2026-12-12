@@ -1,18 +1,20 @@
 import { database } from "../database/client.js";
 import { RequestError, uuid } from "../workbench/request.js";
-import { collection, liveSource, unavailable } from "./catalog.js";
-import { bm25, terms } from "./index.js";
+import { collection, liveSource, sourceToken, unavailable } from "./catalog.js";
+import { bm25, clip, terms } from "./index.js";
 import { validateLocator } from "./local-source.js";
 
 export async function documents(workspace, id) {
   const c = await collection(workspace, id);
   if (!c.enabled) return [];
   const { rows } = await database().query(
-    `SELECT id,revision_id,path,size,state,issue,coverage,updated_at
+    `SELECT id,revision_id,path,size,state,issue,coverage,updated_at,version
     FROM kb_documents WHERE workspace_id=$1 AND collection_id=$2 ORDER BY path`,
     [workspace, id]
   );
-  return rows;
+  return rows.map(({ version, ...doc }) => ({
+    ...doc, sourceToken: c.project_id ? null : sourceToken(id, doc.path, version),
+  }));
 }
 
 // All content leaves this module through a fresh source check. The database
@@ -101,7 +103,7 @@ export async function search(workspace, id, query) {
         path,
         blocks: [b],
       } = await readBlocks(workspace, row);
-      hits.push({ ...row, title, path, heading: b.heading, locator: b.locator, snippet: b.body.slice(0, 320) });
+      hits.push({ ...row, title, path, heading: b.heading, locator: b.locator, snippet: clip(b.body, 320) });
     } catch (error) {
       if (error instanceof RequestError || ["ENOENT", "ENOTDIR", "ELOOP"].includes(error.code))
         invalid.add(row.document_id);

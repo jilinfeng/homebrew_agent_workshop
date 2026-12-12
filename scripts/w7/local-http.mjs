@@ -1,6 +1,20 @@
 import assert from "node:assert/strict";
 import { setTimeout as delay } from "node:timers/promises";
 
+export async function settingsFor(api, id, values) {
+  const row = (await api("knowledge/list")).find((c) => c.id === id);
+  return {
+    ...values,
+    settingsVersion: row.settingsVersion,
+    endpoints: Object.fromEntries(values.models.map((m) => [m, row.destinations[m].hash])),
+  };
+}
+
+export async function replaceSource(api, root, path, bytes) {
+  const { token } = await api(root + "replacement-target", { path });
+  return api(root + "upload?path=" + encodeURIComponent(path) + "&replace=" + token, bytes);
+}
+
 export async function testApi() {
   const base = process.env.BETTER_AUTH_URL;
   assert.equal(base, "http://127.0.0.1:39541");

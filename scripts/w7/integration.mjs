@@ -8,7 +8,7 @@ import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import pg from "pg";
 import { database, rawDatabase, withDatabaseScope } from "../../src/database/client.js";
-import { changeCollection, collections, createCollection, writeSource } from "../../src/knowledge/catalog.js";
+import { changeCollection, collections, createCollection, replacementTarget, writeSource } from "../../src/knowledge/catalog.js";
 import { documents, search, readBlocks } from "../../src/knowledge/query.js";
 import { indexNext } from "../../src/knowledge/worker.js";
 import { createProject, projectFile, projectFileRoot } from "../../src/workbench/projects/projects.js";
@@ -67,7 +67,7 @@ async function verify(owner) {
   const run = randomUUID();
   await withDatabaseScope(a, async () => {
     const { id } = await createCollection(w, { name: "收录测试", directory: run });
-    const put = (file, value, replace) => writeSource(w, id, file, Buffer.from(value), replace);
+    const put = (file, value, token) => writeSource(w, id, file, Buffer.from(value), token);
     await put("docs/制度.md", "# 星桥\n冷链免收两次。");
     await put("空.md", "");
     await put("无效.md", "\0");
@@ -114,11 +114,21 @@ async function verify(owner) {
     for (let i = 0; i < 3; i++) await changeCollection(w, id, "sync", {});
     await Promise.all([worker(), worker()]);
     assert.equal((await search(w, id, "冷链")).hits[0].revision_id, first.revision_id);
-    await put("docs/制度.md", "# 规则\n冷链免收三次", true);
+    const original = list.find((d) => d.id === first.document_id);
+    const target = await replacementTarget(w, id, "docs/制度.md");
+    assert.equal(original.sourceToken, target.token);
+    await assert.rejects(writeSource(w, id, "docs/制度.md", null), /knowledgeSourceConflict/);
+    await put("docs/制度.md", "# 规则\n冷链免收三次", target.token);
+    const staleMutations = async () => {
+      await assert.rejects(writeSource(w, id, "docs/制度.md", null, original.sourceToken), /knowledgeSourceConflict/);
+      await assert.rejects(put("docs/制度.md", "误覆盖", target.token), /knowledgeSourceConflict/);
+    };
+    await staleMutations();
     await assert.rejects(readBlocks(w, first), /knowledgeSourceUnavailable/);
     assert.equal((await search(w, id, "冷链")).hits.length, 0);
     await worker();
     assert.equal((await inspection(w, id)).counts.miss, 1);
+    await staleMutations();
     const second = (await search(w, id, "三次")).hits[0];
     assert.notEqual(first.revision_id, second.revision_id);
     await rename(join(folder, "docs/制度.md"), join(folder, "新制度.md"));
@@ -126,10 +136,35 @@ async function verify(owner) {
     await changeCollection(w, id, "sync", {});
     await worker();
     const moved = (await search(w, id, "冷链")).hits[0];
-    await writeSource(w, id, "新制度.md", null);
+    const movedDoc = (await documents(w, id)).find((d) => d.id === moved.document_id);
+    await writeSource(w, id, "新制度.md", null, movedDoc.sourceToken);
     await assert.rejects(readBlocks(w, moved), /knowledgeSourceUnavailable/);
     await worker();
     assert.equal((await documents(w, id)).length, 3);
+    for (const d of list.filter((doc) => doc.issue)) {
+      assert.ok(d.sourceToken, "failed and oversized uploads must remain deletable");
+      await writeSource(w, id, d.path.slice(run.length + 1), null, d.sourceToken);
+    }
+    await put("a.md", "# " + "a".repeat(179) + "😀\n边界标题");
+    await put("bad.md", "模拟单份文档异常");
+    await put("zz.md", "后续可检索");
+    await owner.query(`
+      CREATE FUNCTION w7_test_bad_block() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        IF NEW.body = '模拟单份文档异常' THEN RAISE EXCEPTION 'invalid JSON' USING ERRCODE='22P02'; END IF;
+        RETURN NEW;
+      END $$;
+      CREATE TRIGGER w7_test_bad_block BEFORE INSERT ON kb_blocks FOR EACH ROW EXECUTE FUNCTION w7_test_bad_block();
+    `);
+    try {
+      await worker();
+      assert.equal((await documents(w, id)).find((d) => d.path.endsWith("/bad.md")).issue, "invalidDocument");
+    } finally {
+      await owner.query("DROP TRIGGER w7_test_bad_block ON kb_blocks; DROP FUNCTION w7_test_bad_block()");
+    }
+    assert.equal((await search(w, id, "后续可检索")).hits.length, 1);
+    assert.equal((await search(w, id, "边界标题")).hits.length, 1);
+    assert.equal((await collections(w)).find((row) => row.id === id).error, null);
     await put("并发.md", "过期条款");
     // Hold the promotion lock and change bytes outside the application while the worker is waiting.
     const blocker = await owner.connect();
@@ -151,7 +186,10 @@ async function verify(owner) {
     assert.equal((await search(w, id, "过期")).hits.length, 0);
     const active = (await search(w, id, "生效")).hits[0];
     assert.equal(active.snippet, "生效条款");
-    await changeCollection(w, id, "settings", { name: run, enabled: false, bindings: [], models: [] });
+    const current = (await collections(w)).find((row) => row.id === id);
+    const disable = { name: run, enabled: false, bindings: [], models: [], settingsVersion: current.settingsVersion };
+    await changeCollection(w, id, "settings", disable);
+    await assert.rejects(changeCollection(w, id, "settings", { ...disable, enabled: true }), /knowledgeSettingsConflict/);
     await assert.rejects(readBlocks(w, active), /knowledgeSourceUnavailable/);
     await changeCollection(w, id, "remove", {});
     await rm(folder, { recursive: true });

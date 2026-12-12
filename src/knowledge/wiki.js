@@ -144,6 +144,7 @@ export async function wikiStatus(workspace, id) {
 
 export async function editWiki(workspace, id, input) {
   return transaction(database(), async (db) => {
+    const limit = input.op === "correct" ? await lockStorage(db, workspace) : null;
     const c = await collection(workspace, id, db, true);
     if (!c.enabled) throw unavailable();
     const {
@@ -205,7 +206,6 @@ export async function editWiki(workspace, id, input) {
         )
           throw invalid();
         const bytes = Buffer.byteLength(JSON.stringify([note, blocked]));
-        const limit = await lockStorage(db, workspace);
         const {
           rows: [old],
         } = await db.query("SELECT bytes FROM kb_annotations WHERE collection_id=$1 AND topic=$2", [id, topic]);

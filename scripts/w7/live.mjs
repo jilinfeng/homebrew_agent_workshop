@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { randomUUID, createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { testApi, until } from "./local-http.mjs";
+import { settingsFor, testApi, until } from "./local-http.mjs";
 
 const [dataset, operation = "prepare", from = "1", to = from] = process.argv.slice(2);
 assert.ok(["vue", "holdout"].includes(dataset));
@@ -17,7 +17,7 @@ if (operation === "prepare") {
   const { id } = await api("knowledge/create", { name });
   await writeFile(path, id, { flag: "wx" });
   const root = "knowledge/" + id + "/";
-  await api(root + "settings", { name, enabled: true, models: ["glm"], bindings: [] });
+  await api(root + "settings", await settingsFor(api, id, { name, enabled: true, models: ["glm"], bindings: [] }));
   const put = (file, data) => api(root + "upload?path=" + encodeURIComponent(file), data);
   if (dataset === "vue") {
     const docs = JSON.parse(

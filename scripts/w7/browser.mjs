@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import assert from "node:assert/strict";
 import { withChrome } from "../chrome-session.mjs";
+import { settingsFor, testApi } from "./local-http.mjs";
 
 assert.equal(process.env.P5_TEST_URL, "http://127.0.0.1:39541");
 await withChrome(process.env.P5_TEST_URL, async ({ evaluate, signIn, wait, call }) => {
@@ -20,6 +21,28 @@ await withChrome(process.env.P5_TEST_URL, async ({ evaluate, signIn, wait, call 
     form.requestSubmit(form.querySelector(".kb-primary"));
   }`);
   await ready(".kb-upload input");
+  const api = await testApi();
+  const name = await evaluate('document.querySelector(".kb-body h2").textContent');
+  const { id } = (await api("knowledge/list")).find((row) => row.name === name);
+  const lookup = async () => (await api("knowledge/list")).find((row) => row.id === id);
+  const settingsButton = ".kb-body > .kb-row button:last-child";
+  const grant = '.kb-create input[name=model][value=qwen]';
+  await click(settingsButton);
+  await click(grant);
+  await click(".kb-create .kb-primary");
+  await ready(".kb-upload input:enabled");
+  await wait(async () => (await lookup()).models.includes("qwen"), "save model grant");
+  await click(settingsButton);
+  await wait(() => evaluate('document.querySelector(".kb-create input[value=qwen]")?.checked'), "existing grant");
+  // A separate client revokes the grant while the original editor is open.
+  const changed = { name: name + "-updated", enabled: true, models: [], bindings: [] };
+  await api("knowledge/" + id + "/settings", await settingsFor(api, id, changed));
+  await wait(() => evaluate('document.querySelector(".kb-body h2").textContent.endsWith("-updated")'), "list poll");
+  await click(".kb-create .kb-primary");
+  await wait(() => evaluate('/核对授权|review permissions/i.test(document.querySelector(".kb-body [role=status]").textContent)'),
+    "stale settings rejected");
+  assert.deepEqual((await lookup()).models, []);
+  await ready(".kb-upload input:enabled");
   const mixed = process.env.W7_MIXED === "1";
   const sample = mixed ? (await readFile(".w7-runs/parsers/corpus/北港-对账.pdf")).toString("base64") : "";
   await evaluate(`{

@@ -7,16 +7,24 @@ import { isDeepStrictEqual } from "node:util";
 import { models } from "../agent-runtime/model-options.js";
 import { database, transaction } from "../database/client.js";
 import { allowGrowth, lockStorage } from "../resources/storage.js";
-import { directoryParts, inDirectory, projectPath } from "../workbench/projects/files.js";
+import { directoryParts, inDirectory, projectPath, readProjectBytes } from "../workbench/projects/files.js";
 import { getProject, mainBlob, mainTree, projectFileRoot } from "../workbench/projects/projects.js";
 import { RequestError, uuid } from "../workbench/request.js";
 import { workspaceUploadBytes } from "../workbench/workspaces/files.js";
-import { snapshotLocalSource } from "./local-source.js";
+import { fileIdentity, snapshotLocalSource } from "./local-source.js";
 import { wake } from "./jobs.js";
 
 export const indexEnabled = () => process.env.W7_INDEX !== "off";
 export const unavailable = () => new RequestError("knowledgeSourceUnavailable", 404);
 const invalid = () => new RequestError("invalidKnowledge", 400);
+const conflict = () => new RequestError("knowledgeSourceConflict", 409);
+const digest = (values) => createHash("sha256").update(JSON.stringify(values)).digest("hex");
+const sorted = (values) => [...new Set(values)].sort();
+// Indexing progress is unrelated to the settings a user opened for editing.
+function settingsVersion(c) {
+  return digest([c.id, c.name, c.enabled, c.access_version, sorted(c.bindings),
+    sorted(c.models).map((m) => [m, c.endpoints[m]])]);
+}
 const blocked = (part) =>
   part.startsWith(".") || part.startsWith("~") || ["node_modules", "dist", "__pycache__"].includes(part);
 const formats = new Set([".md", ".docx", ".doc", ".pptx", ".ppt", ".pdf"]);
@@ -59,7 +67,7 @@ export async function collections(workspace) {
     WHERE c.workspace_id=$1 ORDER BY c.created_at,c.id`,
       [workspace]
     )
-  ).rows.map((item) => ({ ...item, destinations }));
+  ).rows.map((item) => ({ ...item, settingsVersion: settingsVersion(item), destinations }));
 }
 
 async function source(c, client = database()) {
@@ -121,9 +129,11 @@ export async function inventory(c, client = database()) {
         if (child.isDirectory()) await walk(path);
         else if (child.isFile()) {
           const leaf = parts.pop();
-          const info = await inDirectory(root, parts, (dir) => lstat(join(dir, leaf)));
-          const issue = info.isFile() && info.nlink === 1 ? classify(path, info.size) : "fileForbidden";
-          files.push({ path, size: info.size, issue });
+          const info = await inDirectory(root, parts, (dir) => lstat(join(dir, leaf), { bigint: true }));
+          const size = Number(info.size);
+          const issue = info.isFile() && info.nlink === 1n ? classify(path, size) : "fileForbidden";
+          files.push({ path, size, issue,
+            ...(issue && issue !== "fileForbidden" && !project && { identity: fileIdentity(info) }) });
         }
       }
     }
@@ -163,8 +173,10 @@ export async function snapshot(c, doc, client = database()) {
 }
 
 export function sameSource(a, b) {
-  // A new commit on an unrelated file leaves the pinned path and blob unchanged.
-  return a && b && isDeepStrictEqual({ ...a, commit: null }, { ...b, commit: null });
+  // Authorization is checked separately. Changing grants or an unrelated Git
+  // file does not change the parsed contents of this revision.
+  const content = (v) => ({ ...v, commit: null, accessVersion: null });
+  return a && b && isDeepStrictEqual(content(a), content(b));
 }
 
 export async function liveSource(c, doc, client = database()) {
@@ -178,7 +190,8 @@ export async function liveSource(c, doc, client = database()) {
 export async function preview(workspace, { projectId = null, directory = "" }) {
   if (!indexEnabled() || (projectId !== null && !uuid.test(projectId)) || typeof directory !== "string")
     throw invalid();
-  return inventory({ workspace_id: workspace, project_id: projectId, directory });
+  return (await inventory({ workspace_id: workspace, project_id: projectId, directory }))
+    .map(({ path, size, issue }) => ({ path, size, issue }));
 }
 
 export async function createCollection(workspace, { name, projectId = null, directory = "" }) {
@@ -233,24 +246,31 @@ export async function changeCollection(workspace, id, action, input) {
         (c.project_id && bindings.length)
       )
         throw invalid();
-      if (input.endpoints && allowed.some((m) => input.endpoints[m] !== memoryEndpoint(m))) throw unavailable();
-      for (const project of bindings) await getProject(client, workspace, project);
+      const { rows } = await client.query("SELECT project_id FROM kb_bindings WHERE collection_id=$1", [id]);
+      const prior = sorted(rows.map((b) => b.project_id));
+      const next = sorted(bindings);
+      const grants = sorted(allowed);
+      const endpoints = Object.fromEntries(grants.map((m) => [m, memoryEndpoint(m)]));
+      if (input.settingsVersion !== settingsVersion({ ...c, bindings: prior }) ||
+          grants.some((m) => input.endpoints?.[m] !== endpoints[m]))
+        throw new RequestError("knowledgeSettingsConflict", 409);
+      if (enabled === c.enabled && isDeepStrictEqual(grants, sorted(c.models)) &&
+          isDeepStrictEqual(endpoints, c.endpoints) && isDeepStrictEqual(next, prior)) {
+        if (name.trim() !== c.name)
+          await client.query("UPDATE kb_collections SET name=$2 WHERE id=$1", [id, name.trim()]);
+        return { ok: true };
+      }
+      for (const project of next) await getProject(client, workspace, project);
       await client.query("DELETE FROM kb_bindings WHERE collection_id=$1", [id]);
       await client.query(
         `INSERT INTO kb_bindings(workspace_id,collection_id,project_id)
         SELECT $1,$2,unnest($3::uuid[]) ON CONFLICT DO NOTHING`,
-        [workspace, id, bindings]
+        [workspace, id, next]
       );
       await client.query(
         `UPDATE kb_collections SET name=$2, enabled=$3, models=$4, endpoints=$5,
         access_version=access_version+1 WHERE id=$1`,
-        [
-          id,
-          name.trim(),
-          enabled,
-          [...new Set(allowed)],
-          Object.fromEntries(allowed.map((m) => [m, memoryEndpoint(m)])),
-        ]
+        [id, name.trim(), enabled, grants, endpoints]
       );
     } else if (action !== "sync") throw invalid();
     await client.query("UPDATE kb_jobs SET requested=requested+1,due=now(),error=NULL WHERE collection_id=$1", [id]);
@@ -258,8 +278,38 @@ export async function changeCollection(workspace, id, action, input) {
   });
 }
 
-export async function writeSource(workspace, id, path, bytes, replace = false) {
+// Bind confirmation to the actual personal file, even when the index lags.
+// Skipped files (e.g. above the size limit) only have filesystem identity.
+export function sourceToken(id, path, version) {
+  return version?.identity ? digest([id, path, version.identity, version.sha256]) : null;
+}
+
+async function currentToken(id, root, path, target, info) {
+  const identity = fileIdentity(info);
+  if (classify(path, Number(info.size))) return sourceToken(id, path, { identity });
+  const bytes = await readProjectBytes(root, path, workspaceUploadBytes);
+  if (identity !== fileIdentity(await lstat(target, { bigint: true }))) throw conflict();
+  return sourceToken(id, path, { identity, sha256: createHash("sha256").update(bytes).digest("hex") });
+}
+
+export async function replacementTarget(workspace, id, path) {
+  const c = await collection(workspace, id);
+  if (c.project_id || !c.enabled) throw unavailable();
+  if (typeof path !== "string" || !path) throw invalid();
+  const full = c.directory + "/" + path;
+  const parts = validate(full);
+  const leaf = parts.pop();
+  const { root } = await source(c);
+  return inDirectory(root, parts, async (dir) => {
+    const target = join(dir, leaf);
+    const info = await lstat(target, { bigint: true });
+    return { token: await currentToken(id, root, full, target, info), size: Number(info.size), modified: info.mtime };
+  });
+}
+
+export async function writeSource(workspace, id, path, bytes, expected = null) {
   return transaction(database(), async (client) => {
+    const limit = await lockStorage(client, workspace);
     const c = await collection(workspace, id, client, true);
     if (c.project_id || !c.enabled) throw unavailable();
     if (typeof path !== "string" || !path) throw invalid();
@@ -267,28 +317,31 @@ export async function writeSource(workspace, id, path, bytes, replace = false) {
     const leaf = parts.pop();
     if (bytes && classify(leaf, bytes.length)) throw new RequestError(classify(leaf, bytes.length), 400);
     const { root } = await source(c, client);
-    const limit = await lockStorage(client, workspace);
+    const changing = !bytes || expected !== null;
+    if (changing && (typeof expected !== "string" || !/^[a-f0-9]{64}$/u.test(expected))) throw conflict();
     await inDirectory(
       root,
       parts,
       async (dir) => {
         const target = join(dir, leaf);
-        const old = await lstat(target).catch((e) => {
+        const old = await lstat(target, { bigint: true }).catch((e) => {
           if (e.code !== "ENOENT") throw e;
         });
-        if (old && (!old.isFile() || old.nlink !== 1)) throw unavailable();
+        if (old && !changing) throw new RequestError("fileExists", 409);
+        if (changing && (!old || expected !== await currentToken(id, root, c.directory + "/" + path, target, old)))
+          throw conflict();
         if (!bytes) return unlink(target);
-        if (old && !replace) throw new RequestError("fileExists", 409);
-        await allowGrowth(workspace, limit, bytes.length - (old?.size ?? 0));
+        await allowGrowth(workspace, limit, bytes.length - Number(old?.size ?? 0));
         const temporary = join(dir, ".upload-" + randomUUID());
         try {
           await writeFile(temporary, bytes, { flag: "wx", mode: 0o600 });
+          if (old && fileIdentity(await lstat(target, { bigint: true })) !== fileIdentity(old)) throw conflict();
           await rename(temporary, target);
         } finally {
           await rm(temporary, { force: true });
         }
       },
-      Boolean(bytes)
+      !changing
     );
     await wake(client, workspace);
     return { ok: true };

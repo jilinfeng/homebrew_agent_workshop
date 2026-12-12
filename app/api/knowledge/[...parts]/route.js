@@ -4,7 +4,7 @@ import { wikiStatus, editWiki } from "../../../../src/knowledge/wiki.js";
 import { visible } from "../../../../src/knowledge/scope.js";
 import { database } from "../../../../src/database/client.js";
 import { models } from "../../../../src/agent-runtime/model-options.js";
-import { changeCollection, createCollection, preview, writeSource } from "../../../../src/knowledge/catalog.js";
+import { changeCollection, createCollection, preview, replacementTarget, writeSource } from "../../../../src/knowledge/catalog.js";
 import { documents, previewBlock } from "../../../../src/knowledge/query.js";
 import { json, readRequestBody, requestJson, workbenchHandler } from "../../../../src/workbench/http.js";
 import { RequestError, uuid } from "../../../../src/workbench/request.js";
@@ -32,7 +32,7 @@ export const POST = workbenchHandler(
           id,
           params.get("path"),
           await readRequestBody(request, workspaceUploadBytes),
-          params.has("replace")
+          params.get("replace")
         )
       );
     }
@@ -51,8 +51,9 @@ export const POST = workbenchHandler(
     if (action === "wiki") return json(await editWiki(workspace, id, data));
     if (action === "import")
       return json(await writeSource(workspace, id, data.name, await downloadWorkspaceFile(workspace, data.name)));
+    if (action === "replacement-target") return json(await replacementTarget(workspace, id, data.path));
     if (action === "delete-file" && typeof data.path === "string")
-      return json(await writeSource(workspace, id, data.path, null));
+      return json(await writeSource(workspace, id, data.path, null, data.sourceToken));
     if (action === "search") return json(await new LocalKnowledgeProvider(workspace).search(id, data.query));
     if (action === "citation")
       return json(await new LocalKnowledgeProvider(workspace).resolveCitation(id, data.runId, data.id));

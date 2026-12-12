@@ -1,6 +1,6 @@
 import { wikiLoop } from "../knowledge/wiki-worker.js";
 import { randomUUID } from "node:crypto";
-import { checkKnowledge, knowledgeRuntime } from "../knowledge/runtime.js";
+import { guardPublication, knowledgeRuntime } from "../knowledge/runtime.js";
 import { wake as wakeKnowledge } from "../knowledge/jobs.js";
 import { indexLoop } from "../knowledge/worker.js";
 import { runOrganizer } from "../capabilities/memory-organizer.js";
@@ -92,16 +92,12 @@ async function publishReply(client, run, delivery, finish) {
     const { rows: [state] } = await connection.query(`
       SELECT cancel_requested AS stop
       FROM p1_runs WHERE id = $1 FOR UPDATE`, [run.id]);
-    if (!state.stop && run.kb_state) {
+    if (!state.stop && !expired && run.kb_state) {
       try {
-        await checkKnowledge(run,run.kb_state,null,connection);
-        if (delivery.knowledge) {
-          await connection.query("UPDATE p1_runs SET kb_refs=$2 WHERE id=$1",
-            [run.id, JSON.stringify(delivery.knowledge.refs)]);
-        }
+        await guardPublication(connection, run, staged.size > 0);
       } catch (error) {
         if (!(error instanceof RequestError)) throw error;
-        await connection.query("UPDATE p1_runs SET artifact_delivery=NULL WHERE id=$1",[run.id]);
+        await connection.query("UPDATE p1_runs SET artifact_delivery=NULL,kb_refs=NULL WHERE id=$1",[run.id]);
         await connection.query("DELETE FROM p5_chat_artifact_staging WHERE run_id=$1",[run.id]);
         await finish(connection,{ status:"failed",error:"knowledgeSourceUnavailable",usage:delivery.usage });
         return false;
@@ -126,6 +122,10 @@ async function publishReply(client, run, delivery, finish) {
     }
     await connection.query("UPDATE p1_runs SET artifact_delivery = NULL WHERE id = $1", [run.id]);
     await connection.query("DELETE FROM p5_chat_artifact_staging WHERE run_id = $1", [run.id]);
+    if (delivery.knowledge && !delivery.error) {
+      await connection.query("UPDATE p1_runs SET kb_refs=$2 WHERE id=$1",
+        [run.id, JSON.stringify(delivery.knowledge.refs)]);
+    }
     if (delivery.sessionFile) {
       await connection.query("UPDATE p1_sessions SET session_file = $2 WHERE id = $1", [run.session_id, delivery.sessionFile]);
     }

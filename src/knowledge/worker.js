@@ -21,16 +21,16 @@ async function progress(job, total, processed) {
 
 async function publish(job, c, old, doc, blocks = []) {
   await transaction(database(), async (client) => {
+    const limit = await lockStorage(client, c.workspace_id);
     const current = await collection(c.workspace_id, c.id, client, true);
     if (!current.enabled || current.access_version !== c.access_version) throw interrupted();
-    const limit = await lockStorage(client, c.workspace_id);
     const { rowCount } = await client.query(
       `SELECT FROM kb_jobs WHERE collection_id=$1 AND lease=$2
       AND expires>now() FOR UPDATE`,
       [c.id, job.lease]
     );
     if (!rowCount) throw interrupted();
-    if (doc?.version && !sameSource((await snapshot(current, doc, client)).version, doc.version)) throw interrupted();
+    if (doc?.version?.sha256 && !sameSource((await snapshot(current, doc, client)).version, doc.version)) throw interrupted();
     if (old)
       await client.query("DELETE FROM kb_documents WHERE collection_id=$1 AND revision_id=$2", [
         c.id,
@@ -84,7 +84,9 @@ async function indexOne(job, c, old, file, signal) {
     issue: file.issue,
     bytes: 0,
   };
-  if (file.issue && old?.issue === file.issue && Number(old.size) === file.size) return;
+  if (file.issue && old?.issue === file.issue && Number(old.size) === file.size &&
+      file.identity === old.version?.identity) return;
+  if (file.identity) doc.version = { identity: file.identity };
   let blocks = [];
   if (!file.issue) {
     try {
@@ -119,8 +121,13 @@ async function indexOne(job, c, old, file, signal) {
   try {
     await publish(job, c, old, doc, blocks);
   } catch (error) {
-    if (error.message !== "resourceStorageFull") throw error;
-    await publish(job, c, old, { ...doc, state: "failed", bytes: 0, issue: error.message });
+    // Only isolate malformed document text/JSON. Retry infrastructure failures at job level.
+    const malformed = blocks.length && ["22P02", "22021", "22P05"].includes(error.code);
+    if (!malformed && error.message !== "resourceStorageFull") throw error;
+    await publish(job, c, old, {
+      ...doc, state: "failed", bytes: 0, issue: malformed ? "invalidDocument" : error.message,
+      ...(malformed && { title: file.path.split("/").at(-1), coverage: {} }),
+    });
   }
 }
 

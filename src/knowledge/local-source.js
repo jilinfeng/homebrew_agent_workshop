@@ -47,6 +47,11 @@ function unavailable() {
   return new RequestError("knowledgeSourceUnavailable", 404);
 }
 
+export function fileIdentity(stat) {
+  if (!stat.isFile() || stat.nlink !== 1n) throw unavailable();
+  return [stat.dev, stat.ino, stat.ctimeNs].join(":");
+}
+
 // resolve() is a server-side lookup bound to the current actor and document.
 // It returns null on denial. Never build this record from a model or client path.
 async function current(resolve) {
@@ -63,8 +68,7 @@ async function current(resolve) {
   const leaf = parts.pop();
   const identity = await inDirectory(root, parts, async (parent) => {
     const stat = await lstat(join(parent, leaf), { bigint: true });
-    if (!stat.isFile() || stat.nlink !== 1n) throw unavailable();
-    return [stat.dev, stat.ino, stat.ctimeNs].join(":");
+    return fileIdentity(stat);
   });
   return { root, version: { workspaceId, projectId, collectionId, rootId, documentId, revisionId,
     accessVersion, path, identity } };
