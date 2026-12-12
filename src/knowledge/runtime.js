@@ -1,3 +1,4 @@
+import { assisted, wikiHints } from "./wiki.js";
 import { randomUUID } from "node:crypto";
 import Type from "typebox";
 import { RequestError } from "../workbench/request.js";
@@ -16,6 +17,19 @@ export async function checkKnowledge(run, state, signal, client = database()) {
   const visible = await runSources(run, client);
   const allowed = new Set(visible.map((s) => s.id));
   if (state.sources.some((id) => !allowed.has(id))) throw unavailable();
+  for (const page of state.wiki ?? []) {
+    if (
+      !assisted() ||
+      !(
+        await client.query(
+          `SELECT FROM kb_pages p JOIN kb_wiki w USING(workspace_id,collection_id)
+      WHERE p.workspace_id=$1 AND p.version=$2 AND w.consent=$3 AND w.enabled AND w.assist`,
+          [run.workspace_id, page.version, page.consent]
+        )
+      ).rowCount
+    )
+      throw unavailable();
+  }
   for (const ref of recorded(state)) {
     if (!allowed.has(ref.collection_id)) throw unavailable();
     signal?.throwIfAborted();
@@ -96,7 +110,14 @@ export async function knowledgeRuntime(run, client, signal) {
       remember(row);
       return { id: row.document_id, title: row.title, path: row.path, sections: row.headings?.slice(0, 140) };
     });
-    return { queryId: state.queryId, candidates, stale, coverage: sources };
+    const hints = await wikiHints(workspace, ids, query, choices.length < 3).catch(() => []);
+    state.wiki = hints.map(({ version, consent }) => ({ version, consent }));
+    for (const page of hints)
+      for (const doc of page.docs) {
+        remember(doc);
+        if (!state.choices.includes(doc.document_id)) state.choices.push(doc.document_id);
+      }
+    return { queryId: state.queryId, candidates, stale, coverage: sources, wiki: hints.map((h) => h.hint) };
   }
   async function evidence(rows, radius = 0) {
     const result = [];

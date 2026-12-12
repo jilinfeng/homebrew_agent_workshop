@@ -1,3 +1,4 @@
+import { wikiLoop } from "../knowledge/wiki-worker.js";
 import { randomUUID } from "node:crypto";
 import { checkKnowledge, knowledgeRuntime } from "../knowledge/runtime.js";
 import { wake as wakeKnowledge } from "../knowledge/jobs.js";
@@ -638,6 +639,7 @@ async function runJob(lock, run, releaseSession) {
   await cleanHostStaging(run, released);
 }
 
+let wiki;
 let indexing;
 let organizer;
 let stopAutomation;
@@ -649,6 +651,7 @@ try {
   stopOperations = await startWorkerOperations();
   organizer = runOrganizer(stopping.signal);
   indexing = indexLoop(stopping.signal);
+  wiki = wikiLoop(stopping.signal);
   console.log("Workbench Worker ready");
   while (!stopping.signal.aborted) {
     let client;
@@ -690,6 +693,7 @@ try {
 } finally {
   stopping.abort("interrupted");
   await indexing;
+  await wiki;
   await organizer;
   await stopAutomation?.();
   await notifications;

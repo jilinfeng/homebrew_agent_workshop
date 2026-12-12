@@ -1,3 +1,4 @@
+import { wikiStatus, editWiki } from "../../../../src/knowledge/wiki.js";
 import { visible, resolveCitation } from "../../../../src/knowledge/scope.js";
 import { database } from "../../../../src/database/client.js";
 import { models } from "../../../../src/agent-runtime/model-options.js";
@@ -18,6 +19,7 @@ export const runtime = "nodejs";
 export const GET = workbenchHandler(async (request, workspace, { parts }) => {
   const [id, action] = parts;
   if (parts.length === 1 && id === "list") return json(await collections(workspace));
+  if (parts.length === 2 && uuid.test(id) && action === "wiki") return json(await wikiStatus(workspace, id));
   if (parts.length === 2 && uuid.test(id) && action === "documents") return json(await documents(workspace, id));
   throw new RequestError("notFound", 404);
 });
@@ -48,6 +50,7 @@ export const POST = workbenchHandler(
     if (parts.length === 1 && id === "create") return json(await createCollection(workspace, data));
     if (parts.length === 1 && id === "preview") return json(await preview(workspace, data));
     if (parts.length !== 2 || !uuid.test(id)) throw new RequestError("notFound", 404);
+    if (action === "wiki") return json(await editWiki(workspace, id, data));
     if (action === "import")
       return json(await writeSource(workspace, id, data.name, await downloadWorkspaceFile(workspace, data.name)));
     if (action === "delete-file" && typeof data.path === "string")

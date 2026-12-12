@@ -1,5 +1,6 @@
 "use client";
 
+import KnowledgeWiki from "./knowledge-wiki.jsx";
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, BookOpen, FileText, Plus, RefreshCw, Search, Settings2, Trash2, X } from "lucide-react";
 
@@ -11,6 +12,7 @@ const issue = (key, t) =>
     fileTooLarge: t("超过 32 MiB", "Over 32 MiB"),
     unsupported: t("格式不支持", "Unsupported format"),
     knowledgeSourceUnavailable: t("版本已变更或来源不可用", "Source changed or unavailable"),
+    derivedWiki: t("Wiki 导出文件不重复入库", "Wiki export excluded"),
     convertLegacy: t("请先另存为 DOCX 或 PPTX", "Save as DOCX or PPTX first"),
     partialCoverage: t("部分可读，请核对原件", "Partial coverage, check source"),
     parserLimit: t("超出解析资源限制", "Parser limit exceeded"),
@@ -227,6 +229,7 @@ function Library({ item, projects, api, t, reload, select }) {
   const [old, setOld] = useState([]);
   const [results, setResults] = useState(null);
   const [reader, setReader] = useState(null);
+  const [wiki, setWiki] = useState(false);
   const [settings, setSettings] = useState(false);
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
@@ -292,7 +295,22 @@ function Library({ item, projects, api, t, reload, select }) {
           <RefreshCw size={14} />
           {t("重新扫描", "Rescan")}
         </button>
-        <button onClick={() => setSettings(!settings)}>
+        <button
+          aria-pressed={wiki}
+          disabled={!item.enabled}
+          onClick={() => {
+            setWiki(!wiki);
+            setSettings(false);
+          }}
+        >
+          {wiki ? t("原文", "Sources") : "Wiki"}
+        </button>
+        <button
+          onClick={() => {
+            setWiki(false);
+            setSettings(!settings);
+          }}
+        >
           <Settings2 size={15} />
           {t("设置", "Settings")}
         </button>
@@ -307,7 +325,9 @@ function Library({ item, projects, api, t, reload, select }) {
       </small>
       {pending && <progress value={item.processed} max={item.total || 1} />}
       <div role="status">{status || issue(item.error, t)}</div>
-      {settings ? (
+      {wiki && item.enabled ? (
+        <KnowledgeWiki {...{ api, root, t }} read={setReader} />
+      ) : settings ? (
         <form
           className="kb-create"
           onSubmit={(e) => {

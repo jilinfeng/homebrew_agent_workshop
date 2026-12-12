@@ -63,3 +63,8 @@ dialog.kb {
 .composer .composer-context { flex-wrap: wrap; }
 .kb-trigger { white-space: nowrap; }
 .kb-page { width: 100%; height: auto; border-radius: 6px; }
+.kb-wiki details { margin-block: 12px; padding: 12px; border: 1px solid var(--line, #dadedd); border-radius: 10px; }
+.kb-wiki summary { cursor: pointer; font-weight: 550; }
+.kb-wiki form { margin-top: 12px; }
+.kb-wiki :is(textarea,select,input:not([type=checkbox])) { max-width: 100%; min-width: 0; }
+.kb-wiki textarea { width: 100%; color: inherit; background: transparent; font: inherit; }

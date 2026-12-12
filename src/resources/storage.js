@@ -41,7 +41,10 @@ export async function lockStorage(client, workspace) {
   const limit = (await resourcePolicy(client)).storageBytes;
   if (limit == null) return null;
   const { rows: [usage] } = await client.query(
-    "SELECT coalesce(sum(bytes),0) AS indexed FROM kb_documents WHERE workspace_id=$1", [workspace]);
+    `SELECT coalesce(sum(bytes),0) AS indexed FROM (
+      SELECT bytes FROM kb_documents WHERE workspace_id=$1 UNION ALL
+      SELECT bytes FROM kb_pages WHERE workspace_id=$1 UNION ALL
+      SELECT bytes FROM kb_annotations WHERE workspace_id=$1) derived`, [workspace]);
   return limit - Number(usage.indexed);
 }
 

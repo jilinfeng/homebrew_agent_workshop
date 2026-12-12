@@ -34,6 +34,7 @@ export function markdown(bytes, path) {
   } catch {
     throw new RequestError("invalidEncoding", 400);
   }
+  if (text.startsWith("<!-- W7-derived -->")) throw new RequestError("derivedWiki",400);
   if (text.length > 4_000_000) throw new RequestError("tooMuchText", 413);
   const blocks = [];
   const stack = [];

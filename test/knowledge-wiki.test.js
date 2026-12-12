@@ -1,0 +1,20 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { checkPage } from "../src/knowledge/wiki-worker.js";
+import { applyCorrection } from "../src/knowledge/wiki.js";
+import { markdown } from "../src/knowledge/index.js";
+test("wiki pages reject invented and truncated quotations, including wrong source IDs", () => {
+  const samples = [{ id: "S1", body: "免收三次", ref: { ordinal: 0 } }];
+  const choice = (source, quote) => ({
+    finish_reason: "stop",
+    message: {
+      content: JSON.stringify({ title: "政策", aliases: ["ABC"], facts: [{ source, quote, summary: "三次" }] }),
+    },
+  });
+  const good = choice("S1", "免收三次");
+  assert.deepEqual(checkPage(good, samples).facts[0].ref, samples[0].ref);
+  assert.deepEqual(applyCorrection({ content: checkPage(good, samples), blocked: ["ａｂｃ"] }).content.aliases, []);
+  for (const bad of [choice("S2", "免收三次"), choice("S1", "免收五次"), { ...good, finish_reason: "length" }])
+    assert.throws(() => checkPage(bad, samples), /invalid/);
+  assert.throws(() => markdown(Buffer.from("<!-- W7-derived -->\n# Wiki"), "wiki.md"), /derivedWiki/);
+});

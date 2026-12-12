@@ -18,6 +18,16 @@ const server = createServer(async (req, res) => {
   for await (const chunk of req) chunks.push(chunk);
   const payload = JSON.parse(Buffer.concat(chunks));
   const { messages, tools = [], model } = payload;
+  if (payload.stream === false) {
+    const content = JSON.stringify({
+      title: "冷链",
+      aliases: ["冷运别名"],
+      facts: [{ source: "S1", summary: "导航", quote: "冷链" }],
+    });
+    return res.end(
+      JSON.stringify({ choices: [{ finish_reason: "stop", message: { content } }], usage: { total_tokens: 55 } })
+    );
+  }
   const userAt = messages.findLastIndex((m) => m.role === "user");
   const prompt = JSON.stringify(messages[userAt]);
   const toolData = messages
@@ -113,7 +123,21 @@ try {
   const ref = { runId: r.id, id: "K1" };
   assert.match((await api(path + "citation", ref)).blocks[0].body, /温控特例/);
   await api(path + "citation", { ...ref, id: "K2x" }, 404);
+  const wiki = await api(path + "wiki");
+  await api(path + "wiki", {
+    op: "enable",
+    model: "qwen",
+    zone: "Asia/Shanghai",
+    assist: true,
+    endpoint: wiki.models.find((m) => m.id === "qwen").endpoint,
+  });
+  await until(async () => (await api(path + "wiki")).pages.length === 1);
+  const aided = await ask("冷链有哪些例外？", only);
+  assert.match(calls.at(-2).text, /冷运别名/);
+  assert.equal(aided.knowledgeRefs[0].cited, true);
+  await api(path + "wiki", { op: "pause" });
   const fake = await ask("伪造冷链", only);
+  assert.doesNotMatch(calls.at(-1).text, /冷运别名/);
   assert.match(fake.answer, /资料不足/);
   assert.ok(fake.knowledgeRefs.every((item) => !item.cited));
   const automatic = await ask("请查冷链", { mode: "auto" });
