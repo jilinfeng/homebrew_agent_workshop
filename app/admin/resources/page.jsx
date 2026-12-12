@@ -5,7 +5,7 @@ import { Search } from "lucide-react";
 import { adminSession } from "../../../src/admin/auth.js";
 import { listWorkspaces } from "../../../src/admin/operations.js";
 import { resourceQuotas } from "../../../src/admin/resources.js";
-import { AdminShell, BackLink, InvalidFilters, PageHeader, Timestamp, pageFilters, url } from "../components.jsx";
+import { AdminShell, InvalidFilters, PageHeader, Timestamp, pageFilters, url } from "../components.jsx";
 import { QuotaForm } from "./quota-form.jsx";
 
 const path = "/admin/resources";
@@ -54,14 +54,13 @@ export default async function ResourcesPage({ searchParams }) {
   const space = workspace && (await listWorkspaces(session, { workspace })).items[0];
   if (workspace && !space) notFound();
   const policy = await resourceQuotas(session, workspace);
-  return <AdminShell email={session.email} current="resources">
-    {workspace && <BackLink href={path}>返回平台资源配额</BackLink>}
-    <PageHeader title="资源配额" description={space ? space.email : "全局用量和各工作区的默认限制"} />
+  return <AdminShell email={session.email} current="resources" space={space} query={filters.q}>
+    {!space && <PageHeader title="平台资源配额" description="查看全局用量，设置全局上限和工作区默认限制。" />}
     <section className="admin-panel" aria-label="当前资源用量">
-      <form className="admin-filters" action={path}>
-        <label>工作区 ID<input name="workspace" maxLength={36} defaultValue={workspace ?? ""} placeholder="输入工作区 ID" /></label>
-        <button className="admin-primary" type="submit"><Search size={16} />查询</button>
-      </form>
+      {!space && <form className="admin-filters" action={path}>
+        <label>工作区 ID<input name="workspace" maxLength={36} placeholder="输入工作区 ID" /></label>
+        <button className="admin-primary" type="submit"><Search size={16} />查看工作区配额</button>
+      </form>}
       <Occupancy workspace={workspace} policy={policy} />
     </section>
     <QuotaForm key={`${workspace}/${policy.version}/${policy.platformVersion}`} workspace={workspace} policy={policy} />

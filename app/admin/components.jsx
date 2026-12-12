@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Activity, ArrowLeft, ChartNoAxesColumn, ChevronLeft, ChevronRight, ClipboardList, Gauge, Settings2, Shield, ListChecks, ListRestart, HeartPulse } from "lucide-react";
+import { Layers, ArrowLeft, ArrowLeftRight, ChartNoAxesColumn, ChevronLeft, ChevronRight, ClipboardList, Gauge, Settings2, Shield, ListChecks, ListRestart, HeartPulse } from "lucide-react";
 import { adminFilters } from "../../src/admin/operations.js";
 import { RequestError } from "../../src/workbench/request.js";
 import { SignOut } from "./forms.jsx";
@@ -21,23 +21,67 @@ export function pageFilters(searchParams) {
   }
 }
 
-export function AdminShell({ email, current, children }) {
+const menuGroups = [
+  ["工作区", [
+    ["workspaces", "/admin", "工作区管理", Layers],
+  ]],
+  ["平台设置", [
+    ["configuration", "/admin/configuration", "模型与能力", Settings2],
+    ["usage", "/admin/usage", "用量与默认预算", ChartNoAxesColumn],
+    ["resources", "/admin/resources", "资源配额", Gauge],
+  ]],
+  ["运营与审计", [
+    ["health", "/admin/health", "概览", HeartPulse],
+    ["runs", "/admin/runs", "运行中心", ListRestart],
+    ["evaluations", "/admin/evaluations", "评测", ListChecks],
+    ["audit", "/admin/audit", "平台审计", ClipboardList],
+  ]],
+];
+
+export const workspaceSections = [
+  { id: "workspaces", path: "/admin", label: "运行记录" },
+  { id: "configuration", path: "/admin/configuration", label: "模型与能力" },
+  { id: "usage", path: "/admin/usage", label: "用量与预算" },
+  { id: "resources", path: "/admin/resources", label: "资源配额" },
+  { id: "audit", path: "/admin/audit", label: "审计记录" },
+];
+
+function WorkspaceHeader({ space, current, query }) {
+  return <>
+    <BackLink href={url("/admin", { q: query })}>工作区管理</BackLink>
+    <PageHeader title={space.email} description={`工作区 ID　${space.id}`}>
+      <Link className="admin-secondary" href={url("/admin", { section: current })}>
+        <ArrowLeftRight size={15} />切换工作区
+      </Link>
+    </PageHeader>
+    <nav className="admin-workspace-nav" aria-label="工作区导航">
+      {workspaceSections.map(({ id, path, label }) => <Link key={id}
+        href={url(path, { workspace: space.id, q: query })} aria-current={id === current ? "page" : undefined}>
+        {label}
+      </Link>)}
+    </nav>
+  </>;
+}
+
+export function AdminShell({ email, current, space, query, children }) {
+  const active = space ? "workspaces" : current;
   return <div className="admin-shell">
     <aside className="admin-sidebar">
       <div className="admin-brand"><span className="admin-mark"><Shield size={20} /></span>Agent 管理端</div>
       <nav aria-label="管理端导航">
-        <Link href="/admin/health" aria-current={current === "health" ? "page" : undefined}><HeartPulse size={17} />概览</Link>
-        <Link href="/admin/runs" aria-current={current === "runs" ? "page" : undefined}><ListRestart size={17} />运行中心</Link>
-        <Link href="/admin" aria-current={current === "workspaces" ? "page" : undefined}><Activity size={17} />工作区诊断</Link>
-        <Link href="/admin/configuration" aria-current={current === "configuration" ? "page" : undefined}><Settings2 size={17} />模型与能力</Link>
-        <Link href="/admin/usage" aria-current={current === "usage" ? "page" : undefined}><ChartNoAxesColumn size={17} />用量与预算</Link>
-        <Link href="/admin/resources" aria-current={current === "resources" ? "page" : undefined}><Gauge size={17} />资源配额</Link>
-        <Link href="/admin/evaluations" aria-current={current === "evaluations" ? "page" : undefined}><ListChecks size={17} />评测</Link>
-        <Link href="/admin/audit" aria-current={current === "audit" ? "page" : undefined}><ClipboardList size={17} />平台审计</Link>
+        {menuGroups.map(([group, links]) => <section key={group} aria-label={group}>
+          <h2>{group}</h2>
+          {links.map(([id, path, label, Icon]) => <Link key={id} href={path} aria-current={id === active ? "page" : undefined}>
+            <Icon size={17} />{label}
+          </Link>)}
+        </section>)}
       </nav>
       <div className="admin-account"><span title={email}>{email}</span><SignOut /></div>
     </aside>
-    <main className="admin-main">{children}</main>
+    <main className="admin-main">
+      {space && <WorkspaceHeader space={space} current={current} query={query} />}
+      {children}
+    </main>
   </div>;
 }
 

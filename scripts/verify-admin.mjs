@@ -21,7 +21,29 @@ export async function testAdmin({ http, json, chat, sessions, a, b }) {
   await http(`${root}/workspaces`, { expect: 401 });
   await http(`${root}/audit`, { account: "owner-a", expect: 401 });
   assert.match(await (await http("/admin", { account: "owner-a" })).text(), /使用独立的管理员账号登录/);
-  assert.match(await (await http("/admin", operator)).text(), /工作区诊断/);
+  const page = async (path) => (await (await http(path, operator)).text()).split("</main>")[0];
+  const directory = await page("/admin");
+  for (const group of ["工作区", "平台设置", "运营与审计"]) assert.ok(directory.includes(`<h2>${group}</h2>`));
+  assert.ok(directory.includes(`href="/admin/configuration?workspace=${a.workspaceId}"`));
+  const sections = [
+    ["/admin", "运行记录"], ["/admin/configuration", "模型与能力"], ["/admin/usage", "用量与预算"],
+    ["/admin/resources", "资源配额"], ["/admin/audit", "审计记录"],
+  ];
+  for (const [path, label] of sections) {
+    const html = await page(`${path}?workspace=${a.workspaceId}`);
+    assert.match(html, /<h1>owner-a@example\.test<\/h1>/);
+    const sidebar = html.split("</aside>")[0];
+    assert.match(sidebar, /<a (?=[^>]*href="\/admin")(?=[^>]*aria-current="page")/);
+    const nav = html.match(/<nav [^>]*aria-label="工作区导航"[^>]*>(.*?)<\/nav>/s)?.[1];
+    assert.ok(nav);
+    for (const [section] of sections) assert.ok(nav.includes(`href="${section}?workspace=${a.workspaceId}"`));
+    assert.deepEqual([...nav.matchAll(/<a [^>]*aria-current="page"[^>]*>(.*?)<\/a>/g)].map((match) => match[1]), [label]);
+  }
+  const switcher = await page("/admin?section=resources&q=owner-b");
+  assert.ok(switcher.includes(`href="/admin/resources?workspace=${b.workspaceId}&amp;q=owner-b"`));
+  const platform = await page("/admin/configuration");
+  assert.match(platform, /<h1>平台模型与能力<\/h1>/);
+  assert.ok(!platform.includes('aria-label="工作区导航"'));
   assert.deepEqual((await json(`${root}/workspaces?q=owner-a`, operator)).items,
     [{ id: a.workspaceId, email: "owner-a@example.test" }]);
   assert.deepEqual((await json(`${root}/workspaces?q=${b.workspaceId}`, operator)).items,

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Search } from "lucide-react";
 import { adminSession } from "../../../src/admin/auth.js";
-import { listAudit } from "../../../src/admin/operations.js";
+import { listAudit, listWorkspaces } from "../../../src/admin/operations.js";
 import { AdminShell, InvalidFilters, PageHeader, Pagination, Timestamp, pageFilters, url } from "../components.jsx";
 
 const actions = {
@@ -31,7 +31,9 @@ function AuditTable({ items }) {
         {entry.changeSummary.before?.status === "queued" && entry.changeSummary.after?.status === "cancelled" &&
           <span className="admin-cell-note">排队中 → 已取消</span>}</td>
       <td>{entry.workspaceId ? <Link href={url("/admin", { workspace: entry.workspaceId })} className="admin-id">{entry.workspaceId}</Link>
-        : <Link href="/admin/configuration">平台默认配置</Link>}
+        : entry.action === "usage_budget" ? <Link href="/admin/usage">平台默认预算</Link>
+        : entry.action === "resource_policy" ? <Link href="/admin/resources">平台资源配额</Link>
+        : <Link href="/admin/configuration">平台模型与能力</Link>}
         {entry.runId && <Link href={url("/admin", { workspace: entry.workspaceId, run: entry.runId })} className="admin-id admin-cell-note">{entry.runId}</Link>}</td>
       <td className="admin-reason">{entry.reason}</td>
     </tr>)}</tbody>
@@ -42,18 +44,25 @@ export default async function AuditPage({ searchParams }) {
   const session = await adminSession(await headers());
   if (!session) redirect("/admin");
   const filters = pageFilters(await searchParams);
-  const result = filters && await listAudit(session, filters);
-  return <AdminShell email={session.email} current="audit">
-    <PageHeader title="平台审计" description="按工作区或运行 ID 查询运维操作。" />
+  const workspace = filters?.workspace;
+  const [result, space] = await Promise.all([
+    filters && listAudit(session, filters),
+    workspace && listWorkspaces(session, { workspace }).then(({ items }) => items[0]),
+  ]);
+  return <AdminShell email={session.email} current="audit" space={space} query={filters?.q}>
+    {!space && <PageHeader title="平台审计" description="按工作区或运行 ID 查询运维操作。" />}
     {filters ? <section className="admin-panel" aria-label="审计记录">
       <form className="admin-filters" action="/admin/audit">
-        <label>工作区 ID<input name="workspace" defaultValue={filters.workspace ?? ""} maxLength={36} placeholder="输入工作区 ID" /></label>
+        {space ? <input type="hidden" name="workspace" value={workspace} />
+          : <label>工作区 ID<input name="workspace" defaultValue={workspace ?? ""} maxLength={36} placeholder="输入工作区 ID" /></label>}
+        {filters.q && <input type="hidden" name="q" value={filters.q} />}
         <label>运行 ID<input name="run" defaultValue={filters.run ?? ""} maxLength={36} placeholder="输入运行 ID" /></label>
         <button className="admin-primary" type="submit"><Search size={16} />查询</button>
-        {(filters.workspace || filters.run) && <Link className="admin-secondary" href="/admin/audit">清除筛选</Link>}
+        {(filters.run || (workspace && !space)) &&
+          <Link className="admin-secondary" href={url("/admin/audit", { workspace: space?.id, q: filters.q })}>清除筛选</Link>}
       </form>
       <AuditTable items={result.items} />
-      <Pagination path="/admin/audit" filters={{ workspace: filters.workspace, run: filters.run, page: filters.page }} hasMore={result.hasMore} />
+      <Pagination path="/admin/audit" filters={filters} hasMore={result.hasMore} />
     </section> : <InvalidFilters path="/admin/audit" />}
   </AdminShell>;
 }
