@@ -11,6 +11,10 @@ const issue = (key, t) =>
     fileTooLarge: t("超过 32 MiB", "Over 32 MiB"),
     unsupported: t("格式不支持", "Unsupported format"),
     knowledgeSourceUnavailable: t("版本已变更或来源不可用", "Source changed or unavailable"),
+    convertLegacy: t("请先另存为 DOCX 或 PPTX", "Save as DOCX or PPTX first"),
+    partialCoverage: t("部分可读，请核对原件", "Partial coverage, check source"),
+    parserLimit: t("超出解析资源限制", "Parser limit exceeded"),
+    invalidDocument: t("文件损坏、加密或含不支持的内容", "Damaged, protected or unsupported content"),
     parserUnavailable: t("等待解析器", "Parser unavailable"),
     invalidEncoding: t("编码无效", "Invalid encoding"),
     resourceStorageFull: t("工作区空间不足", "Storage full"),
@@ -21,22 +25,30 @@ const issue = (key, t) =>
   })[key] ?? key;
 
 export function locationLabel(l, t) {
-  return l.kind === "lines"
-    ? t("行 ", "Lines ") + l.start + "–" + l.end
-    : l.kind + " " + (l.page ?? l.slide ?? l.paragraph ?? l.table);
+  if (l.kind === "lines") return t("行 ", "Lines ") + l.start + "–" + l.end;
+  if (l.kind === "page") return t("第 " + l.page + " 页", "Page " + l.page);
+  if (l.kind === "cell") return t("表 " + l.table + " · 第 " + l.row + " 行", "Table " + l.table + " · Row " + l.row);
+  if (l.kind === "paragraph") return t("段落 ", "Paragraph ") + l.paragraph;
+  return (
+    t("幻灯片 ", "Slide ") +
+    l.slide +
+    (l.kind === "notes" ? t(" · 备注", " · Notes") : l.object ? t(" · 对象 ", " · Object ") + l.object : "")
+  );
 }
 
 export function KnowledgeReader({ api, reference, t, back }) {
   const [data, setData] = useState(null);
+  const [target, setTarget] = useState(reference);
   useEffect(() => {
     const ctrl = new AbortController();
-    api(base + reference.collection_id + (reference.runId ? "/citation" : "/read"), { data: reference, signal: ctrl.signal })
+    setData(null);
+    api(base + target.collection_id + (target.runId ? "/citation" : "/read"), { data: target, signal: ctrl.signal })
       .then(setData)
       .catch(() => {
         if (!ctrl.signal.aborted) setData({ error: true });
       });
     return () => ctrl.abort();
-  }, [reference, api]);
+  }, [target, api]);
   return (
     <section className="kb-reader">
       <button onClick={back}>
@@ -53,8 +65,39 @@ export function KnowledgeReader({ api, reference, t, back }) {
           <small>
             {data.commit && "main · " + data.commit.slice(0, 8) + " · "}SHA-256 {data.sha256.slice(0, 12)}
           </small>
+          {data.issue && (
+            <p role="status">
+              {issue(data.issue, t)} {t("缺失页", "Missing pages")} {data.coverage.missing?.join(", ")} ·{" "}
+              {t("需核对", "Check")} {data.coverage.uncertain?.join(", ")}
+            </p>
+          )}
+          {!!data.coverage.ocr?.length && (
+            <p>
+              {t("本地 OCR，请核对原图。页序 ", "Local OCR, verify against the image. Pages ")}
+              {data.coverage.ocr.join(", ")}
+            </p>
+          )}
+          {data.jpeg && (
+            <details open>
+              <summary>{t("查看页图", "Page preview")}</summary>
+              <img className="kb-page" alt={data.path} src={"data:image/jpeg;base64," + data.jpeg} />
+            </details>
+          )}
+          {!reference.runId && (
+            <div className="kb-row">
+              {[-1, 1].map((delta) => (
+                <button
+                  key={delta}
+                  disabled={!data.blocks.some((b) => b.ordinal === data.ordinal + delta)}
+                  onClick={() => setTarget({ ...reference, ordinal: data.ordinal + delta })}
+                >
+                  {delta < 0 ? t("上一段", "Previous") : t("下一段", "Next")}
+                </button>
+              ))}
+            </div>
+          )}
           {data.blocks.map((b) => (
-            <article key={b.ordinal} className={b.ordinal === reference.ordinal ? "kb-focus" : ""}>
+            <article key={b.ordinal} className={b.ordinal === data.ordinal ? "kb-focus" : ""}>
               <small>
                 {b.heading} · {locationLabel(b.locator, t)}
               </small>

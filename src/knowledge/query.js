@@ -110,3 +110,22 @@ export async function search(workspace, id, query) {
   }
   return { hits, stale: invalid.size };
 }
+
+// Only the interactive reader may access images. Pi and Wiki receive text.
+export async function previewBlock(workspace, ref) {
+  const result = await readBlocks(workspace, ref, 1);
+  const target = result.blocks.find((b) => b.ordinal === ref.ordinal);
+  const page = target.locator.page ?? target.locator.slide;
+  if (page) {
+    const {
+      rows: [image],
+    } = await database().query(
+      `SELECT jpeg FROM kb_images
+      WHERE workspace_id=$1 AND collection_id=$2 AND document_id=$3 AND revision_id=$4 AND page=$5`,
+      [workspace, ref.collection_id, ref.document_id, ref.revision_id, page]
+    );
+    if (!image) throw unavailable();
+    result.jpeg = image.jpeg.toString("base64");
+  }
+  return { ...result, ordinal: ref.ordinal };
+}

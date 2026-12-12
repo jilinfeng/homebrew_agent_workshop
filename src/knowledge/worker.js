@@ -1,13 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { extname } from "node:path";
+import { parseFile, parserVersion } from "./parser.js";
 import { setTimeout as delay } from "node:timers/promises";
 import { database, rawDatabase, transaction, withDatabaseScope } from "../database/client.js";
 import { allowGrowth, lockStorage } from "../resources/storage.js";
 import { RequestError } from "../workbench/request.js";
 import { collection, indexEnabled, inventory, sameSource, snapshot } from "./catalog.js";
-import { markdown, postings } from "./index.js";
+import { postings } from "./index.js";
 
-const parser = "md-1";
 const interrupted = () => new RequestError("knowledgeInterrupted", 409);
 
 async function progress(job, total, processed) {
@@ -48,13 +47,19 @@ async function publish(job, c, old, doc, blocks = []) {
           doc.size,
           doc.title,
           doc.version,
-          parser,
+          parserVersion(doc.path),
           doc.state,
           doc.issue,
           doc.bytes,
           doc.coverage ?? {},
         ]
       );
+      if (blocks.length && doc.images?.length)
+        await client.query(
+          `INSERT INTO kb_images SELECT $1,$2,$3,$4,page,decode(jpeg,'base64')
+          FROM jsonb_to_recordset($5::jsonb) AS t(page integer,jpeg text)`,
+          [...key, JSON.stringify(doc.images)]
+        );
       if (blocks.length)
         await client.query(
           `INSERT INTO kb_blocks
@@ -67,7 +72,7 @@ async function publish(job, c, old, doc, blocks = []) {
   });
 }
 
-async function indexOne(job, c, old, file) {
+async function indexOne(job, c, old, file, signal) {
   const doc = {
     id: old?.id ?? randomUUID(),
     revision_id: old?.revision_id ?? randomUUID(),
@@ -83,22 +88,31 @@ async function indexOne(job, c, old, file) {
   if (!file.issue) {
     try {
       const { bytes, version } = await snapshot(c, doc);
-      if (old?.parser === parser && sameSource(old.version, version) && old.state === "ready") return;
+      if (
+        old?.parser === parserVersion(doc.path) &&
+        sameSource(old.version, version) &&
+        (["ready", "partial"].includes(old.state) ||
+          ["convertLegacy", "invalidDocument", "emptyDocument"].includes(old.issue))
+      )
+        return;
       doc.version = version;
       doc.size = bytes.length;
-      if (extname(doc.path).toLowerCase() !== ".md") throw new RequestError("parserUnavailable", 400);
-      const parsed = markdown(bytes, doc.path);
+      const parsed = await parseFile(bytes, doc.path, signal);
       const result = postings(parsed, doc.path);
       doc.title = parsed.title;
       blocks = result.blocks;
-      doc.bytes = result.bytes;
-      doc.state = "ready";
+      doc.bytes = result.bytes + (parsed.imageBytes ?? 0);
+      doc.images = parsed.images;
+      doc.coverage = parsed.coverage;
+      doc.issue = parsed.issue;
+      doc.state = doc.issue ? "partial" : "ready";
     } catch (error) {
       if (!(error instanceof RequestError)) throw error;
       doc.issue = error.message;
       doc.state = "failed";
     }
   }
+  if (signal.aborted) throw interrupted();
   doc.revision_id = randomUUID();
   if (doc.version) doc.version.revisionId = doc.revision_id;
   try {
@@ -123,7 +137,7 @@ async function scan(job, signal) {
   }
   for (const [i, file] of files.entries()) {
     if (signal.aborted || !indexEnabled()) throw interrupted();
-    await indexOne(job, c, existing.get(file.path), file);
+    await indexOne(job, c, existing.get(file.path), file, signal);
     await progress(job, files.length, i + 1);
   }
 }

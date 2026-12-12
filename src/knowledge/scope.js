@@ -11,7 +11,7 @@ export async function visible(client, workspace, project, model) {
     await client.query(
       `SELECT c.id,c.name,c.access_version AS access,j.total,j.processed,j.error,
       (j.requested<>j.completed OR j.lease IS NOT NULL) AS indexing,
-      (SELECT count(*)::int FROM kb_documents d WHERE d.collection_id=c.id AND d.state='ready') AS ready
+      (SELECT count(*)::int FROM kb_documents d WHERE d.collection_id=c.id AND d.state IN ('ready','partial')) AS ready
     FROM kb_collections c JOIN kb_jobs j ON j.collection_id=c.id
     WHERE c.workspace_id=$1 AND c.enabled AND $3=ANY(c.models) AND c.endpoints->>$3=$4
       AND (c.project_id IS NOT DISTINCT FROM $2 OR (c.project_id IS NULL AND EXISTS

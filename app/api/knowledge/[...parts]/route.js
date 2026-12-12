@@ -8,7 +8,7 @@ import {
   preview,
   writeSource,
 } from "../../../../src/knowledge/catalog.js";
-import { documents, readBlocks, search } from "../../../../src/knowledge/query.js";
+import { documents, previewBlock, search } from "../../../../src/knowledge/query.js";
 import { json, readRequestBody, requestJson, workbenchHandler } from "../../../../src/workbench/http.js";
 import { RequestError, uuid } from "../../../../src/workbench/request.js";
 import { downloadWorkspaceFile, workspaceUploadBytes } from "../../../../src/workbench/workspaces/files.js";
@@ -54,8 +54,8 @@ export const POST = workbenchHandler(
       return json(await writeSource(workspace, id, data.path, null));
     if (action === "search") return json(await search(workspace, id, data.query));
     if (action === "citation")
-      return json(await readBlocks(workspace, await resolveCitation(workspace, id, data.runId, data.id), 1));
-    if (action === "read") return json(await readBlocks(workspace, { ...data, collection_id: id }, 1));
+      return json(await previewBlock(workspace, await resolveCitation(workspace, id, data.runId, data.id)));
+    if (action === "read") return json(await previewBlock(workspace, { ...data, collection_id: id }));
     return json(await changeCollection(workspace, id, action, data));
   },
   { mutation: true }

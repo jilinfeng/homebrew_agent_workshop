@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import assert from "node:assert/strict";
 import { withChrome } from "../chrome-session.mjs";
 
@@ -19,22 +20,28 @@ await withChrome(process.env.P5_TEST_URL, async ({ evaluate, signIn, wait, call 
     form.requestSubmit(form.querySelector(".kb-primary"));
   }`);
   await ready(".kb-upload input");
+  const mixed = process.env.W7_MIXED === "1";
+  const sample = mixed ? (await readFile(".w7-runs/parsers/corpus/北港-对账.pdf")).toString("base64") : "";
   await evaluate(`{
     const input=document.querySelector(".kb-upload input");
     const transfer=new DataTransfer();
-    transfer.items.add(new File(["# 客户权益\\n冷链件免收服务费。"],"客户权益.md"));
+    transfer.items.add(${mixed ? `new File([Uint8Array.from(atob("${sample}"),c=>c.charCodeAt(0))],"对账.pdf")` : "null"}??new File(["# 客户权益\\n冷链件免收服务费。"],"客户权益.md"));
     input.files=transfer.files;
     input.dispatchEvent(new Event("change",{bubbles:true}));
   }`);
   await ready(".kb-files button:enabled:first-child");
   await evaluate(`{
     const form=document.querySelector(".kb-query");
-    form.elements.query.value="服务费";
+    form.elements.query.value="${mixed ? "退件凭证" : "服务费"}";
     form.requestSubmit();
   }`);
   await click(".kb-hit");
   await ready(".kb-reader .kb-focus");
-  assert.match(await evaluate('document.querySelector(".kb-focus pre").textContent'), /冷链件免收/);
+  assert.match(
+    await evaluate('document.querySelector(".kb-focus pre").textContent'),
+    mixed ? /退件凭证/ : /冷链件免收/
+  );
+  if (mixed) await wait(() => evaluate('document.querySelector(".kb-page")?.naturalWidth>400'), "scanned page");
   for (const [width, height] of [
     [390, 780],
     [1280, 800],
