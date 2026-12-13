@@ -6,13 +6,17 @@ import { database, withDatabaseScope } from "../../src/database/client.js";
 import { appendRunEvent } from "../../src/workbench/chat/chats.js";
 import { listMemories, saveMemory, saveLearnedMemory } from "../../src/capabilities/memory.js";
 import { prepareMemory } from "../../src/capabilities/memory-runtime.js";
-import { semanticGroups, semanticRequest } from "../../src/capabilities/memory-semantic.js";
+import {
+  rankedSemanticRequest,
+  semanticGroups,
+  semanticRequest,
+} from "../../src/capabilities/memory-semantic.js";
 import { samples } from "./samples.mjs";
 
-export async function capacity(sql, workspace, project) {
+export async function capacity(sql, workspace, project, dataset = samples) {
   const scope = (fn) => withDatabaseScope({ workspaceId: workspace }, fn);
   const size = project ? 100 : 40;
-  const probes = samples.filter((s) => s.group === "REINFORCE");
+  const probes = dataset.filter((s) => s.group === "REINFORCE");
   const kind = project ? "decision" : "preference";
   const session = async () => {
     const id = randomUUID();
@@ -65,10 +69,13 @@ export async function capacity(sql, workspace, project) {
   for (const [i, s] of probes.entries()) {
     const prompt = s.prompts[0];
     const items = semanticGroups([{ prompt, created_at: new Date() }], project);
-    const plan = semanticRequest("deepseek", "deepseek-flash", items, notes);
+    const args = ["deepseek", "deepseek-flash", items];
+    const key = [workspace, project, "directory"];
+    const baseline = semanticRequest(...args, notes);
+    const plan = await rankedSemanticRequest(...args, notes, false, key);
     const full = plan?.catalog.filter((n) => n.full && !n.readonly) ?? [];
     // Sensitivity check only. Do not change production retrieval order.
-    const reversed = semanticRequest("deepseek", "deepseek-flash", items, [...notes].reverse());
+    const reversed = await rankedSemanticRequest(...args, [...notes].reverse(), false, key);
     const reverseVisible = !!reversed?.catalog.some((n) => n.note.id === ids[i] && n.full && !n.readonly);
     const run = {
       workspace_id: workspace,
@@ -97,23 +104,65 @@ export async function capacity(sql, workspace, project) {
     }
     rows.push({
       id: s.id,
-      number: samples.indexOf(s) + 1,
+      number: dataset.indexOf(s) + 1,
       noOverlap: s.noOverlap,
       ms,
       injected,
+      extra: notes.filter((n) => n.id !== ids[i] && req?.systemPrompt?.includes(n.id)).map((n) => n.title),
       found,
       unavailable: !memory.bind,
+      reranked: !!plan?.reranked,
+      lexicalVisible: !!baseline?.catalog.some((n) => n.note.id === ids[i] && n.full && !n.readonly),
       reverseVisible,
       full: full.length,
       visible: full.some((m) => m.note.id === ids[i]),
     });
+  }
+  const controls = [];
+  for (const prompt of [
+    "今天下雨吗",
+    "求三角形面积",
+    "蚂蚁为什么搬家",
+    "演奏大提琴有哪些技巧",
+    "如何挑选显示器",
+    "讲个关于恐龙的故事",
+    "帮我解释潮汐",
+    "诗歌怎么押韵",
+    "晚霞为什么是红的",
+    "介绍一下峡谷地貌",
+  ]) {
+    const memory = await scope(() =>
+      prepareMemory(
+        {
+          workspace_id: workspace,
+          project_id: project,
+          model: "deepseek",
+          session_id: randomUUID(),
+          id: randomUUID(),
+        },
+        prompt,
+        true
+      )
+    );
+    assert.ok(memory.bind);
+    const profile = {};
+    memory.bind(profile);
+    const request = await profile.prepareContext(
+      { messages: [{ role: "user", content: prompt }] },
+      { contextWindow: 32000 }
+    );
+    const hits = notes.filter((n) => request.systemPrompt?.includes(n.id)).map((n) => n.title);
+    controls.push({ prompt, hits });
   }
   const times = rows.map((r) => r.ms).sort((a, b) => a - b);
   const count = (key) => rows.filter((r) => r[key]).length;
   return {
     size,
     probes: rows.length,
+    unrelatedHits: controls.filter((c) => c.hits.length).length,
+    controls,
     injected: count("injected"),
+    additionalNotes: rows.reduce((n, r) => n + r.extra.length, 0),
     noOverlapInjected: rows.filter((r) => r.noOverlap && r.injected).length,
     foundByTestSearch: count("found"),
     unavailable: count("unavailable"),
@@ -122,6 +171,8 @@ export async function capacity(sql, workspace, project) {
     total: rows.length * size,
     visible: count("visible"),
     reverseVisible: count("reverseVisible"),
+    reranked: count("reranked"),
+    lexicalVisible: count("lexicalVisible"),
     rows,
   };
 }

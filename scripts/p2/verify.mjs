@@ -15,9 +15,10 @@ import { prepareBasic, prepareSemantic, checkMemories } from "../../src/capabili
 import { modelProfile } from "../../src/agent-runtime/pi-session.js";
 import { cases } from "../memory-cases.mjs";
 import { samples, fingerprint } from "./samples.mjs";
+import { holdout, holdoutFingerprint } from "./holdout.mjs";
 import { capacity } from "./capacity.mjs";
 import { rank } from "./rank.mjs";
-import { parseClaim, compareClaims } from "../../src/capabilities/memory-claims.js";
+import { aliasTitles, parseClaim, compareClaims } from "../../src/capabilities/memory-claims.js";
 import { judge, summarize } from "./results.mjs";
 
 assert.equal(process.env.W6_TEST_P2, "1");
@@ -26,6 +27,7 @@ assert.equal(process.env.PGHOST, "127.0.0.1");
 assert.equal(process.env.P5_TEST_FIXTURE, join(process.env.P1_DATA_DIR, "../fixture.json"));
 const fixture = JSON.parse(await readFile(process.env.P5_TEST_FIXTURE, "utf8"));
 const frozen = process.env.W6_P2_FROZEN;
+const p25 = process.env.W6_TEST_P25 === "1";
 if (frozen) execFileSync(process.execPath, ["scripts/compare-memory.mjs", "score", "full", frozen]);
 const model = "deepseek";
 process.env.MEMORY_ORGANIZER_MODEL = model;
@@ -201,20 +203,25 @@ async function run(arm, account, set, predictions) {
     const after = await list();
     assert.ok(after.every((n) => n.projectId === project));
     assert.equal((await sql("SELECT FROM p3_memories WHERE workspace_id=$1", w)).rowCount, after.length);
+    const expectation = arm === "wrong" ? { ...s, group: "IGNORE" } : s;
     const row = {
-      number: s.id ? samples.indexOf(s) + 1 : index + 1,
+      number: s.id ? (holdout.includes(s) ? holdout : samples).indexOf(s) + 1 : index + 1,
       id: s.id,
       group: s.group,
       noOverlap: s.noOverlap,
-      matched: arm === "ideal" || arm === "basic" ? null : matched,
+      matched: predictions || arm === "semantic" ? matched : null,
       sent,
-      ...judge(s, before, after, runs),
+      ...judge(expectation, before, after, runs),
     };
     if (predictions) row.selected = predictions[s.id];
     if (s.group === "REINFORCE" && !row.correct) {
       const prior = before[s.target];
       const old = parseClaim(prior.content);
       const comparison = compareClaims(old, parseClaim(s.prompts[0]));
+      const aliases = aliasTitles(prior.title, prior.content);
+      const ambiguous = before.some(
+        (n) => n.id !== prior.id && aliasTitles(n.title, n.content).some((name) => aliases.includes(name))
+      );
       row.diagnostic =
         predictions && !matched
           ? "wrongTarget"
@@ -224,7 +231,9 @@ async function run(arm, account, set, predictions) {
               ? comparison
               : !old.titles.includes(prior.title)
                 ? "titleMismatch"
-                : "other";
+                : ambiguous
+                  ? "ambiguousTarget"
+                  : "other";
     }
     if (row.correct) {
       const note = after.find((n) => n.sourceRun === runs[0]);
@@ -296,6 +305,13 @@ try {
     );
   }
   await run("ideal", "a", samples);
+  if (p25) {
+    await run("holdout", "a", holdout);
+    const targets = holdout.filter((s) => s.group === "REINFORCE");
+    await run("wrong", "a", targets, Object.fromEntries(targets.map((s) => [s.id, s.near])));
+    assert.equal(groups.wrong.rows.filter((r) => r.sent && !r.matched).length, targets.length);
+    assert.equal(groups.wrong.summary.writes, 0, "an incorrect target received a vote");
+  }
   if (process.env.W6_P2_NLI) {
     const targets = samples.filter((s) => s.group === "REINFORCE");
     const ranked = rank(
@@ -316,12 +332,29 @@ try {
     project,
     fixture.b.workspaceId
   );
+  // The historical "basic" arm turned off semantic recall in workspace A.
+  await sql(
+    "UPDATE memory_settings SET semantic=true,version=gen_random_uuid() WHERE workspace_id=$1",
+    fixture.a.workspaceId
+  );
   const load = [
     await capacity(sql, fixture.a.workspaceId, null),
     await capacity(sql, fixture.b.workspaceId, project),
   ];
   const result = { fingerprint, labelSource: "AI", groups, rankStats, load };
-  for (const { rows, ...stats } of load) console.log("capacity", JSON.stringify(stats));
+  if (p25) {
+    // All notes are owned by this disposable test. Reset between full libraries.
+    for (const { workspaceId } of Object.values(fixture))
+      await sql("DELETE FROM p3_memories WHERE workspace_id=$1", workspaceId);
+    result.holdoutFingerprint = holdoutFingerprint;
+    result.holdoutLoad = [
+      await capacity(sql, fixture.a.workspaceId, null, holdout),
+      await capacity(sql, fixture.b.workspaceId, project, holdout),
+    ];
+    for (const { rows, controls, ...stats } of result.holdoutLoad)
+      console.log("fresh", JSON.stringify(stats));
+  }
+  for (const { rows, controls, ...stats } of load) console.log("capacity", JSON.stringify(stats));
   if (process.env.W6_P2_REPORT)
     await writeFile(process.env.W6_P2_REPORT, JSON.stringify(result, null, 2) + "\n", {
       flag: "wx",

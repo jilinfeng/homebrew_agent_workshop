@@ -1,10 +1,15 @@
 // Join the frozen key with independently observed database effects for review.
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { fingerprint, samples } from "./samples.mjs";
+import { fingerprint, samples as original } from "./samples.mjs";
+import { holdout, holdoutFingerprint } from "./holdout.mjs";
 
 const report = JSON.parse(await readFile(process.argv[2], "utf8"));
 assert.equal(report.fingerprint, fingerprint);
+const fresh = process.argv.includes("--p25");
+if (fresh) assert.equal(report.holdoutFingerprint, holdoutFingerprint);
+const samples = fresh ? holdout : original;
+const library = fresh ? report.holdoutLoad : report.load;
 const actions = {
   ADD: "新增",
   REINFORCE: "强化",
@@ -14,6 +19,7 @@ const actions = {
   CONFLICT: "冲突",
 };
 const reasons = {
+  ambiguousTarget: "同一主题存在多个旧目标",
   titleMismatch: "标题不匹配",
   unknown: "整句未解析",
   wrongTarget: "选错目标",
@@ -38,9 +44,9 @@ const table = [
     "复用问题",
     "新会话自动注入",
     "删除来源后验证通过",
-    "本地 NLI 首选",
-    "本地 NLI 选对",
-    "按首选目标补证的结果",
+    fresh ? "强制错误目标" : "本地 NLI 首选",
+    fresh ? "错误目标误写" : "本地 NLI 选对",
+    fresh ? "强制选错后的结果" : "按首选目标补证的结果",
     "40 条库自动注入",
     "40 条库换词搜索找回",
     "100 条库自动注入",
@@ -48,10 +54,10 @@ const table = [
   ],
 ];
 for (const [i, s] of samples.entries()) {
-  const record = report.groups.ideal.rows[i];
+  const record = (fresh ? report.groups.holdout : report.groups.ideal).rows[i];
   assert.equal(record.id, s.id);
-  const rank = report.groups.rank?.rows.find((row) => row.id === s.id);
-  const load = report.load.flatMap((group) => {
+  const rank = (fresh ? report.groups.wrong : report.groups.rank)?.rows.find((row) => row.id === s.id);
+  const load = library.flatMap((group) => {
     const row = group.rows.find((item) => item.id === s.id);
     return [flag(row?.injected), row && !row.injected ? flag(row.found) : ""];
   });
@@ -70,8 +76,8 @@ for (const [i, s] of samples.entries()) {
     flag(record.injected),
     flag(record.removed),
     rank ? "M" + (rank.selected + 1) : "",
-    flag(rank?.matched),
-    rank ? outcome(rank) : "",
+    flag(fresh && rank ? !!rank.writes : rank?.matched),
+    rank ? (fresh && !rank.writes ? "已拦截" : outcome(rank)) : "",
     ...load,
   ]);
 }

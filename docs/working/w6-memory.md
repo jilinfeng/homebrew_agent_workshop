@@ -14,7 +14,7 @@
 
 1. 在「能力中心 → 记忆」保存个人偏好或项目约定。长文建议填写短摘要。展开「记忆设置」，在「查看模型 ID 和服务地址」中核对接收方，再勾选允许接收记忆的模型。初始没有授权模型，服务端按提供商、实际模型 ID 和端点绑定，配置变更后需要重新授权。Web 和 Worker 须使用一致的模型配置。
 2. 新建聊天。一般聊天只访问个人范围，项目聊天额外访问本项目。可展开回答下的「本轮注入的记忆」查看范围和版本。项目内关闭使用记忆也会禁用该项目内的个人记忆。临时会话须在首条消息前选择，整个会话不读取、不写入记忆，聊天记录仍会保存。
-3. 提示中只加入相关条目的摘要或完整短文。优先项目约定和锁定偏好。每轮至多 6 条，预算上限为含包装的 800 个 UTF-8 估算单位及剩余上下文的 5% 中较小值。超限整条跳过，首次查找超时 80 毫秒或文件校验失败时该轮不使用记忆。检索不额外调用模型。后台整理需要另外启用，详见下文。
+3. 提示中只加入相关条目的摘要或完整短文。优先项目约定和锁定偏好。每轮至多 6 条，预算上限为含包装的 800 个 UTF-8 估算单位及剩余上下文的 5% 中较小值。超限整条跳过，首次查找超时 80 毫秒或文件校验失败时该轮不使用记忆。默认仅用关键词检索，可另行启用[P2.5 本地混合召回](#p25-本地混合召回)。后台整理需要另外启用，详见下文。
 4. Agent 可通过 memory_search、memory_read 检索和读取，memory_edit 只接受明确范围与版本，新增条目使用版本 0。修改前显示原内容和拟写入内容，即使聊天选择自动审批也需要人工确认。定时模型任务只读，纯脚本任务不接入记忆。
 5. 撤销授权、修改或删除条目后，旧运行在下一次校验时停止访问。无法验证旧上下文时，新轮次不重放旧模型会话，待恢复的审批失效。删除持久记忆不会清除既有对话、审批记录、产物或已发送到模型的数据。
 
@@ -88,7 +88,7 @@
 
 基础整理和语义整理都会在候选提取和请求构造时筛查凭证。命中助记词（含 seed phrase、recovery phrase、mnemonic）、门禁码、门锁码、PIN、OTP、CVV 等标识，或去掉空格、逗号、顿号和连字符后出现连续三位及以上数字（含常见中文数字）时跳过。历史记忆的标题、摘要或正文任一字段命中，整条记录不进入模型目录。此规则也可能跳过年份等普通数值，仍不能识别所有无标识或混淆过的凭证。
 
-**v0.7.2 开发版的语义强化。** 当模型提出强化时，旧内容不变，只补充来源。回复语言、回答风格、天气温标、距离单位、消费币种和超时时长支持有限的整句等价校验。例如，同一读取超时的 1 分钟与 60 秒可以相互补证。连接超时与读取超时、通用规则与仅限高速的规则不能互相补证。已识别的标题别名一起检查冲突和禁学。新证据可能改变记忆的有效期，删除来源后会重新计算。未新增模型调用，也不会扫描历史对话补写。
+**v0.7.2 开发版的语义强化。** 当模型提出强化时，旧内容不变，只补充来源。回复语言、回答风格、天气温标、距离单位、消费币种和超时时长支持有限的整句等价校验。例如，同一读取超时的 1 分钟与 60 秒可以相互补证。连接超时与读取超时、通用规则与仅限高速的规则不能互相补证。已识别的标题别名一起检查冲突和禁学。新证据可能改变记忆的有效期，删除来源后会重新计算。补证校验不额外调用云端模型，也不会扫描历史对话补写。
 
 **结构化强化（P1.5）。** 另支持有限句式的保留期、打印方式、重量限制、排序、交通方式、座位偏好和版本编号。程序逐项检查主体、属性、值、适用条件和强制程度。例如「备份必须保留八天」可以由「今后备份文件一定要保存8日」补证。换成日志、仅限本地、尽量保留或至少八天，都不能给原句补证。「低于」和「不超过」也分开处理。新规则保留旧标题和正文，不授权覆盖。仅凭主体相同或本地模型分数高不能补证。
 
@@ -167,3 +167,45 @@ node scripts/p2/export.mjs "$run/acceptance.json" > "$run/逐题验收.csv"
 - 同时提供 `W6_P2_NLI=.w7-runs/v072/nli/model` 和 `W6_P2_PYTHON=/path/to/python` 后，在 40 条强化题上固定动作，改由[本地模型](#开放式改述离线对照)选择目标。模型只看三份旧正文分别和原始新句组成的句对，取两个方向中较低的蕴含概率，按最高分选一条，不按阈值拒答。此项只测目标选择及后续落库，不代表生成式整理器的端到端效果。
 
 [逐题验收](../../scripts/p2/verify.mjs)给旧目标准备两个独立会话的隐式证据，验收实际正文、版本、来源和长期状态。写入成功后建立新会话，检查最终上下文中是否含正确 ID 和正文，再删除新证据并验证恢复原期限状态或停止召回。满载测试分别使用 40 条个人和 100 条项目旧记忆，各另有一条长手工记忆。只有未自动注入时，测试脚本才用预先写好的复用问题调用一次搜索工具。该数字不代表 Agent 自主搜索或最终答对。
+
+### P2.5 本地混合召回
+
+仅启用语义整理时，[后台](../../src/capabilities/memory-semantic.js)为每条新陈述单独排候选，按名次轮流取旧档正文。相同模板只改数字的条目让出后续位置。目录编号、全部标题、请求字节上限、只读约束不变。正文未装入的旧档不能作为写入目标。若所有正文都能装入，后台跳过向量计算。
+
+[补证](../../src/capabilities/memory-structure.js)增加时长、周期、层级、图像格式与比例、排版、顺序和事件动作等受限表达。例子包括「每四周洗一次鞋」与「以后每隔28天清洁1回鞋子」。标题可省略部分范围或使用属性别名，原文与新句仍须满足整句校验。国内和国际、之前和之后、最多和至少不能互证。多个旧目标撞到同一主题时维持拒写。向量分数不进入写入判定。
+
+[本地向量服务](../../memory-vectors/server.py)为可选组件。未配置时前台保留关键词和同义词搜索。需同时满足服务端允许语义整理、用户授权且端点一致、Worker 配置本机 Unix 套接字。临时会话、未授权模型、已排除项目和识别出的一次性覆盖不使用向量。仅传入当前可见的短文本，筛掉疑似凭证，服务不接收条目 ID。查询不缓存。内存按工作区、项目及授权版本的摘要隔离，最多 2048 个向量，约 5 分钟淘汰。删除或撤权后，缓存无法单独参与检索。可重启服务清空缓存。
+
+- 前台将整句匹配与向量分数用于关键词结果排序。纯向量新增候选只取领先第二名至少 0.06 且余弦分数至少 0.68 的第一名，仅一项时要求 0.75。阈值依据原 P2 回归组设定，仅适用于当前模型。前台等待最多 24 ms，并给 80 ms 总时限预留余量。显式搜索等待最多 100 ms，后台最多 1200 ms。服务缺失、超时、数据越界或返回异常时走无向量路径。
+- 使用 [Xenova/bge-small-zh-v1.5 指定版本](https://huggingface.co/Xenova/bge-small-zh-v1.5/tree/75c43b069aac4d136ba6bc1122f995fedcfd2781) 的 `tokenizer.json` 和 `onnx/model_int8.onnx`。两个文件置于同一目录，服务启动校验 SHA-256。推理使用 CPU、CLS 池化与归一化，不在运行时下载模型。
+- Docker 使用[可选叠加配置](../../compose.memory-vectors.yaml)，设置 `MEMORY_VECTOR_MODEL_DIR` 为模型目录绝对路径，确保 UID 1000 能进入目录并读取两个公开文件。沿用原 Web、Worker 的语义整理设置。可用 `docker compose --profile web -f compose.yaml -f compose.memory-vectors.yaml config --quiet` 校验配置。仅 Worker 挂载只读套接字卷，服务不接网络。撤掉叠加配置并重建 Worker 即可退回关键词路径，语义整理的目录排序与补证规则仍生效。
+
+#### 本机复现
+
+在仓库根目录执行，需 Node、Docker 和 Python 3.13。模型和导出文件留在本地忽略目录。下例使用新建目录，重复验证可复用已校验的模型文件。套接字绝对路径应尽量短。
+
+```bash
+set -eu
+mkdir -p .w7-runs
+run=$(mktemp -d "$PWD/.w7-runs/p25.XXXXXX")
+base=https://huggingface.co/Xenova/bge-small-zh-v1.5/resolve/75c43b069aac4d136ba6bc1122f995fedcfd2781
+mkdir "$run/model"
+curl -fL "$base/tokenizer.json" -o "$run/model/tokenizer.json"
+curl -fL "$base/onnx/model_int8.onnx" -o "$run/model/model_int8.onnx"
+python3.13 -m venv "$run/venv"
+"$run/venv/bin/python" -m pip install numpy==2.5.3 onnxruntime==1.27.0 tokenizers==0.23.1
+export W6_TEST_P2=1 W6_TEST_P25=1
+unset MEMORY_VECTOR_SOCKET
+W6_P2_REPORT="$run/lexical.json" bash scripts/verify-workbench.sh
+export MEMORY_VECTOR_SOCKET="$run/v.sock"
+TOKENIZERS_PARALLELISM=false OPENBLAS_NUM_THREADS=1 "$run/venv/bin/python" -I memory-vectors/server.py "$run/model" "$MEMORY_VECTOR_SOCKET" &
+pid=$!
+trap 'kill "$pid" 2>/dev/null || true' EXIT
+while ! test -S "$MEMORY_VECTOR_SOCKET"; do kill -0 "$pid"; sleep 0.2; done
+W6_P2_REPORT="$run/verified.json" bash scripts/verify-workbench.sh
+node scripts/p2/export.mjs "$run/verified.json" --p25 > "$run/新题逐题验收.csv"
+node scripts/review-memory.mjs --p25 export > "$run/新题盲审.jsonl"
+node scripts/review-memory.mjs --p25 labels > "$run/AI标注.jsonl"
+```
+
+[新题](../../scripts/p2/holdout.mjs)的验收结果见 `groups.holdout`，强制选错见 `groups.wrong`。两组均运行真实落库流程，模型动作由测试程序给定。查看 `holdoutLoad` 中项目组的 `reranked` 判断后台向量是否实际运行，个人组全量装得下时为零。`lexicalVisible` 包含新版目录排序，不使用向量。`additionalNotes` 统计一并注入的非目标条目数，不直接计为误写。新题导出省略 `--p25` 可查看原 P2 回归组。人工复核后使用 `node scripts/review-memory.mjs --p25 audit <盲审副本>` 统计分歧。

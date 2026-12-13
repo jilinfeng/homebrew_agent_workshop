@@ -4,12 +4,14 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { cases } from "./memory-cases.mjs";
 import { samples as p2 } from "./p2/samples.mjs";
+import { holdout } from "./p2/holdout.mjs";
 
-const [mode = "export", file] = process.argv.slice(2).filter((arg) => arg !== "--p2");
-const isP2 = process.argv.includes("--p2");
+const [mode = "export", file] = process.argv.slice(2).filter((arg) => !["--p2", "--p25"].includes(arg));
+const isP25 = process.argv.includes("--p25");
+const isP2 = isP25 || process.argv.includes("--p2");
 const actions = ["ADD", "UPDATE", "REINFORCE", "IGNORE", "CONFLICT", "UNCERTAIN"];
 const hash = (value) => createHash("sha256").update(JSON.stringify(value)).digest("hex").slice(0, 16);
-const samples = (isP2 ? p2 : cases)
+const samples = (isP25 ? holdout : isP2 ? p2 : cases)
   .map(({ project, prompts, notes, group, target: expected, reason, query, noOverlap }, index) => {
     const data = {
       scope: project ? "project" : "personal",
