@@ -6,3 +6,6 @@ node_modules/
 .p1-data/
 .next/
 /keys/
+
+.w7-runs/
+scripts/w7/__pycache__/

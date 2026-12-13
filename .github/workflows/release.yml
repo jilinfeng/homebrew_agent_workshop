@@ -49,7 +49,8 @@ jobs:
           docker build --platform linux/amd64 --target workbench-worker --label "$revision" --label "$source" -t "$prefix-workbench:$version" .
           docker build --platform linux/amd64 --target web --label "$revision" --label "$source" -t "$prefix-web:$version" .
           docker build --platform linux/amd64 --label "$revision" --label "$source" -t "$prefix-sandbox:$version" sandbox
-          images=("$prefix-worker:$version" "$prefix-workbench:$version" "$prefix-web:$version" "$prefix-sandbox:$version")
+          docker build --platform linux/amd64 --label "$revision" --label "$source" -t "$prefix-parser:$version" parser
+          images=("$prefix-parser:$version" "$prefix-worker:$version" "$prefix-workbench:$version" "$prefix-web:$version" "$prefix-sandbox:$version")
           mkdir release
           docker image inspect --format '{{index .RepoTags 0}} {{.Id}} {{.Architecture}}' "${images[@]}" > release/images.txt
           printf '%s\n' "$RELEASE_REVISION" > release/revision.txt

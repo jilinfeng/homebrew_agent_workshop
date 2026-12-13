@@ -3,6 +3,6 @@ export default {
   devIndicators: false,
   serverExternalPackages: ["@earendil-works/pi-coding-agent"],
   outputFileTracingExcludes: {
-    "/*": ["./keys/**/*", "./.p0-runs/**/*", "./.p1-data/**/*"],
+    "/*": ["./.w7-runs/**/*", "./keys/**/*", "./.p0-runs/**/*", "./.p1-data/**/*"],
   },
 };

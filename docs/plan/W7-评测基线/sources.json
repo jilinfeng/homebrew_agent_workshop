@@ -1,0 +1,919 @@
+{
+ "V01": {
+  "file": "api/application.md",
+  "title": "应用实例 API",
+  "chars": 12194,
+  "sha": "9bff622b3b3707cd4f2c8c6004c43f8918782a474b307960ea9c069cb099d3fe",
+  "url": "https://github.com/vuejs-translations/docs-zh-cn/blob/bde5cf17d6a8f6b05af91a14d4f1834e82446d89/src/api/application.md"
+ },
+ "V02": {
+  "file": "api/built-in-components.md",
+  "title": "内置组件",
+  "chars": 6610,
+  "sha": "98dc93d25eff713616829e113d865abda6602e3482706dd4e4ee888ab51f0e8e",
+  "url": "https://github.com/vuejs-translations/docs-zh-cn/blob/bde5cf17d6a8f6b05af91a14d4f1834e82446d89/src/api/built-in-components.md"
+ },
+ "V03": {
+  "file": "api/built-in-directives.md",
+  "title": "内置指令",
+  "chars": 11535,
+  "sha": "97ff3c84f5f863989508c6c183e0e34c43caf8cf3c2f6beacdff69b90644766a",
+  "url": "https://github.com/vuejs-translations/docs-zh-cn/blob/bde5cf17d6a8f6b05af91a14d4f1834e82446d89/src/api/built-in-directives.md"
+ },
+ "V04": {
+  "file": "api/built-in-special-attributes.md",
+  "title": "内置的特殊 Attributes",
+  "chars": 2514,
+  "sha": "3cfa2bdf8af28af19c6dac749d97cfc92ef22ef2e29a5b66715a8ce7ee61bf26",
+  "url": "https://github.com/vuejs-translations/docs-zh-cn/blob/bde5cf17d6a8f6b05af91a14d4f1834e82446d89/src/api/built-in-special-attributes.md"
+ },
+ "V05": {
+  "file": "api/built-in-special-elements.md",
+  "title": "内置特殊元素",
+  "chars": 3426,
+  "sha": "27116de813af467427f28768982afd48a1b16352e5a5d55e2eb32129ae97d184",
+  "url": "https://github.com/vuejs-translations/docs-zh-cn/blob/bde5cf17d6a8f6b05af91a14d4f1834e82446d89/src/api/built-in-special-elements.md"
+ },
+ "V06": {
+  "file": "api/compile-time-flags.md",
+  "title": "编译时标志",
+  "chars": 2310,
+  "sha": "f437bb995ce8e7f7b99f6e86782d29517950ab57ba936089a9300d50253d8d51",
+  "url": "https://github.com/vuejs-translations/docs-zh-cn/blob/bde5cf17d6a8f6b05af91a14d4f1834e82446d89/src/api/compile-time-flags.md"
+ },
+ "V07": {
+  "file": "api/component-instance.md",
+  "title": "组件实例",
+  "chars": 5982,
+  "sha": "6fa81225d15eb941957f8686d92acf2600d2c86ab82cd7e6ec9d4ac12bff39d4",
+  "url": "https://github.com/vuejs-translations/docs-zh-cn/blob/bde5cf17d6a8f6b05af91a14d4f1834e82446d89/src/api/component-instance.md"
+ },
+ "V08": {
+  "file": "api/composition-api-dependency-injection.md",
+  "title": "组合式 API：依赖注入",
+  "chars": 2844,
+  "sha": "866e9776a0d91cf4e1f408a1b893df9f08e352ce5aad4218608f8706035c9ea4",
+  "url": "https://github.com/vuejs-translations/docs-zh-cn/blob/bde5cf17d6a8f6b05af91a14d4f1834e82446d89/src/api/composition-api-dependency-injection.md"
+ },
+ "V09": {
+  "file": "api/composition-api-helpers.md",
+  "title": "组合式 API：辅助",
+  "chars": 3200,
+  "sha": "6347759d7e1a0f1ae525f2afe5a027833679c897d30e77147f412083ecf9d803",
+  "url": "https://github.com/vuejs-translations/docs-zh-cn/blob/bde5cf17d6a8f6b05af91a14d4f1834e82446d89/src/api/composition-api-helpers.md"
+ },
+ "V10": {
+  "file": "api/composition-api-lifecycle.md",
+  "title": "组合式 API：生命周期钩子",
+  "chars": 6821,
+  "sha": "839390893b262077c49e382d006d37921ce8b35147b75fd40b33296ad0891d92",
+  "url": "https://github.com/vuejs-translations/docs-zh-cn/blob/bde5cf17d6a8f6b05af91a14d4f1834e82446d89/src/api/composition-api-lifecycle.md"
+ },
+ "V11": {
+  "file": "api/composition-api-setup.md",
+  "title": "组合式 API：setup()",
+  "chars": 3693,
+  "sha": "2f7899c9ffa009c1545549c829390be2aaa220f7c14ee760779eb4a13cea9b5e",
+  "url": "https://github.com/vuejs-translations/docs-zh-cn/blob/bde5cf17d6a8f6b05af91a14d4f1834e82446d89/src/api/composition-api-setup.md"
+ },
+ "V12": {
+  "file": "api/custom-elements.md",
+  "title": "自定义元素 API",
+  "chars": 2252,
+  "sha": "4529ac9086cf667c8c0cc9cc4a651ebf2976c8cf09e19beee04ab82ec6b752e3",
+  "url": "https://github.com/vuejs-translations/docs-zh-cn/blob/bde5cf17d6a8f6b05af91a14d4f1834e82446d89/src/api/custom-elements.md"
+ },
+ "V13": {
+  "file": "api/custom-renderer.md",
+  "title": "自定义渲染器 API",
+  "chars": 2261,
+  "sha": "d2ab943f620f2fc08e90379447afa0e3cf07008c075bb1e20f4464e4f5bea98c",
+  "url": "https://github.com/vuejs-translations/docs-zh-cn/blob/bde5cf17d6a8f6b05af91a14d4f1834e82446d89/src/api/custom-renderer.md"
+ },
+ "V14": {
+  "file": "api/general.md",
+  "title": "全局 API：常规",
+  "chars": 4664,
+  "sha": "f5bead39b7876a0b4026828a2efbc11def44e0bce52821a7c61c3739884660cd",
+  "url": "https://github.com/vuejs-translations/docs-zh-cn/blob/bde5cf17d6a8f6b05af91a14d4f1834e82446d89/src/api/general.md"
+ },
+ "V15": {
+  "file": "api/options-composition.md",
+  "title": "组合选项",
+  "chars": 4282,
+  "sha": "2b38745661f47a89a54b048888609741b6d5d6d4c5c002e87fce7880e687caa5",
+  "url": "https://github.com/vuejs-translations/docs-zh-cn/blob/bde5cf17d6a8f6b05af91a14d4f1834e82446d89/src/api/options-composition.md"
+ },
+ "V16": {
+  "file": "api/options-lifecycle.md",
+  "title": "生命周期选项",
+  "chars": 6714,
+  "sha": "e7e17f899482e1375bd12a415f3d3e24188030bf8e3b1d9484f1a3ab7d4b94f1",
+  "url": "https://github.com/vuejs-translations/docs-zh-cn/blob/bde5cf17d6a8f6b05af91a14d4f1834e82446d89/src/api/options-lifecycle.md"
+ },
+ "V17": {
+  "file": "api/options-misc.md",
+  "title": "其他杂项选项",
+  "chars": 3087,
+  "sha": "73a1e068ce4cb60b3772d882afbf9f6fb77a0cd8efd733d47f54c49b5605ad5f",
+  "url": "https://github.com/vuejs-translations/docs-zh-cn/blob/bde5cf17d6a8f6b05af91a14d4f1834e82446d89/src/api/options-misc.md"
+ },
+ "V18": {
+  "file": "api/options-rendering.md",
+  "title": "渲染选项",
+  "chars": 2655,
+  "sha": "5e0a565e40278564611ded8164de406ececf0b15e9b28313e7fc400abaeb76fd",
+  "url": "https://github.com/vuejs-translations/docs-zh-cn/blob/bde5cf17d6a8f6b05af91a14d4f1834e82446d89/src/api/options-rendering.md"
+ },
+ "V19": {
+  "file": "api/options-state.md",
+  "title": "状态选项",
+  "chars": 9838,
+  "sha": "d0f861371cb030bac78ce042e52de79e979a02f0254da26d8b0c2804fb07d81a",
+  "url": "https://github.com/vuejs-translations/docs-zh-cn/blob/bde5cf17d6a8f6b05af91a14d4f1834e82446d89/src/api/options-state.md"
+ },
+ "V20": {
+  "file": "api/reactivity-advanced.md",
+  "title": "响应式 API：进阶",
+  "chars": 8262,
+  "sha": "0f4fed022ea39fc17ce741fcb1bf79ce4d36591cad4a703c5e09034ddaaacc78",
+  "url": "https://github.com/vuejs-translations/docs-zh-cn/blob/bde5cf17d6a8f6b05af91a14d4f1834e82446d89/src/api/reactivity-advanced.md"
+ },
+ "V21": {
+  "file": "api/reactivity-core.md",
+  "title": "响应式 API：核心",
+  "chars": 11624,
+  "sha": "0f5deede8321d03f8698294749351a97e76c29183a6ece815501f197d6f61bae",
+  "url": "https://github.com/vuejs-translations/docs-zh-cn/blob/bde5cf17d6a8f6b05af91a14d4f1834e82446d89/src/api/reactivity-core.md"
+ },
+ "V22": {
+  "file": "api/reactivity-utilities.md",
+  "title": "响应式 API：工具函数",
+  "chars": 5326,
+  "sha": "19972d992b42332209ac183213595a76fe6b47f059be8ba6276bd062dd3f8126",
+  "url": "https://github.com/vuejs-translations/docs-zh-cn/blob/bde5cf17d6a8f6b05af91a14d4f1834e82446d89/src/api/reactivity-utilities.md"
+ },
+ "V23": {
+  "file": "api/render-function.md",
+  "title": "渲染函数 API",
+  "chars": 5763,
+  "sha": "b56a357065ed9f5d2e5c768603dac3e7b72b00ba91e81099ba988a87fd23d3b4",
+  "url": "https://github.com/vuejs-translations/docs-zh-cn/blob/bde5cf17d6a8f6b05af91a14d4f1834e82446d89/src/api/render-function.md"
+ },
+ "V24": {
+  "file": "api/sfc-css-features.md",
+  "title": "单文件组件 CSS 功能",
+  "chars": 3887,
+  "sha": "9c0dbbeb2878ed0df24fb23a7bbf26dc2f013e647817f1b8bf29066d383a7920",
+  "url": "https://github.com/vuejs-translations/docs-zh-cn/blob/bde5cf17d6a8f6b05af91a14d4f1834e82446d89/src/api/sfc-css-features.md"
+ },
+ "V25": {
+  "file": "api/sfc-script-setup.md",
+  "title": "\\<script setup>",
+  "chars": 13100,
+  "sha": "05c3b500d9f34f71656440e72927a76712b221ccfff32161124d9769897f8053",
+  "url": "https://github.com/vuejs-translations/docs-zh-cn/blob/bde5cf17d6a8f6b05af91a14d4f1834e82446d89/src/api/sfc-script-setup.md"
+ },
+ "V26": {
+  "file": "api/sfc-spec.md",
+  "title": "单文件组件语法定义",
+  "chars": 3678,
+  "sha": "7345fe131b5a9d2633575fe0387d28f248f531d29b882cd2cab466f7ad477b34",
+  "url": "https://github.com/vuejs-translations/docs-zh-cn/blob/bde5cf17d6a8f6b05af91a14d4f1834e82446d89/src/api/sfc-spec.md"
+ },
+ "V27": {
+  "file": "api/ssr.md",
+  "title": "服务端渲染 API",
+  "chars": 4684,
+  "sha": "8c1ab5847e19dcac40e626731011aa4616763c70e21680cb031f8ee4b02b4bb1",
+  "url": "https://github.com/vuejs-translations/docs-zh-cn/blob/bde5cf17d6a8f6b05af91a14d4f1834e82446d89/src/api/ssr.md"
+ },
+ "V28": {
+  "file": "api/utility-types.md",
+  "title": "TypeScript 工具类型",
+  "chars": 4062,
+  "sha": "3ca6ea283e1e8d2c70408852b33bdfb4c8f31a908e087a764bbfc8c427ab0ad0",
+  "url": "https://github.com/vuejs-translations/docs-zh-cn/blob/bde5cf17d6a8f6b05af91a14d4f1834e82446d89/src/api/utility-types.md"
+ },
+ "V29": {
+  "file": "guide/best-practices/accessibility.md",
+  "title": "无障碍访问",
+  "chars": 15346,
+  "sha": "4bea58da6d92929c125c35990b497ce77dd6e600d5b18198568d08732c57084b",
+  "url": "https://github.com/vuejs-translations/docs-zh-cn/blob/bde5cf17d6a8f6b05af91a14d4f1834e82446d89/src/guide/best-practices/accessibility.md"
+ },
+ "V30": {
+  "file": "guide/best-practices/performance.md",
+  "title": "性能优化",
+  "chars": 7886,
+  "sha": "26cf5eb3516c509c9107c1872198d7f135832b70d1bb9544f26bde3e6b7408c0",
+  "url": "https://github.com/vuejs-translations/docs-zh-cn/blob/bde5cf17d6a8f6b05af91a14d4f1834e82446d89/src/guide/best-practices/performance.md"
+ },
+ "V31": {
+  "file": "guide/best-practices/production-deployment.md",
+  "title": "生产部署",
+  "chars": 1566,
+  "sha": "79d28abcebbb80b735867ee9df89ea3d7d4f7a1c1d8d47d1c84cc76107c634f7",
+  "url": "https://github.com/vuejs-translations/docs-zh-cn/blob/bde5cf17d6a8f6b05af91a14d4f1834e82446d89/src/guide/best-practices/production-deployment.md"
+ },
+ "V32": {
+  "file": "guide/best-practices/security.md",
+  "title": "安全",
+  "chars": 4880,
+  "sha": "891cc4b703c586d45345f0409bc6c534f6f5a36db678c6ba28cf1eb23a29da83",
+  "url": "https://github.com/vuejs-translations/docs-zh-cn/blob/bde5cf17d6a8f6b05af91a14d4f1834e82446d89/src/guide/best-practices/security.md"
+ },
+ "V33": {
+  "file": "guide/built-ins/keep-alive.md",
+  "title": "KeepAlive",
+  "chars": 4319,
+  "sha": "8c839c0fcdd0461cb2189f052b91c38435455ec9c6e7ccbb72b5b35c945a0b20",
+  "url": "https://github.com/vuejs-translations/docs-zh-cn/blob/bde5cf17d6a8f6b05af91a14d4f1834e82446d89/src/guide/built-ins/keep-alive.md"
+ },
+ "V34": {
+  "file": "guide/built-ins/suspense.md",
+  "title": "Suspense",
+  "chars": 4517,
+  "sha": "42ea3bb1b0bf671226bd71b7dde196fe034f455f4d0b4675d15b38d857315bb7",
+  "url": "https://github.com/vuejs-translations/docs-zh-cn/blob/bde5cf17d6a8f6b05af91a14d4f1834e82446d89/src/guide/built-ins/suspense.md"
+ },
+ "V35": {
+  "file": "guide/built-ins/teleport.md",
+  "title": "Teleport",
+  "chars": 4681,
+  "sha": "72e16ba53e1e2abcc2d10d5bb4f5b2323a1c6b59b92d62a552fafa7e3bc8e42c",
+  "url": "https://github.com/vuejs-translations/docs-zh-cn/blob/bde5cf17d6a8f6b05af91a14d4f1834e82446d89/src/guide/built-ins/teleport.md"
+ },
+ "V36": {
+  "file": "guide/built-ins/transition-group.md",
+  "title": "TransitionGroup",
+  "chars": 4419,
+  "sha": "af4b514bf4f6e6c46c5c37d7d529b9411eaef8338a8f98182400d7b3c2aa213b",
+  "url": "https://github.com/vuejs-translations/docs-zh-cn/blob/bde5cf17d6a8f6b05af91a14d4f1834e82446d89/src/guide/built-ins/transition-group.md"
+ },
+ "V37": {
+  "file": "guide/built-ins/transition.md",
+  "title": "Transition",
+  "chars": 21899,
+  "sha": "7c337d5e11f577c6e7064219f6de51cf96a2a11207ff1c95b30bd8ff6cae6187",
+  "url": "https://github.com/vuejs-translations/docs-zh-cn/blob/bde5cf17d6a8f6b05af91a14d4f1834e82446d89/src/guide/built-ins/transition.md"
+ },
+ "V38": {
+  "file": "guide/components/async.md",
+  "title": "异步组件",
+  "chars": 4663,
+  "sha": "8d81e7518d0905b50f4407781d46571665d1fb5cc5f32c1502ea5dde94d82f8f",
+  "url": "https://github.com/vuejs-translations/docs-zh-cn/blob/bde5cf17d6a8f6b05af91a14d4f1834e82446d89/src/guide/components/async.md"
+ },
+ "V39": {
+  "file": "guide/components/attrs.md",
+  "title": "透传 Attributes",
+  "chars": 4472,
+  "sha": "d3390610a928529f245d24989a6987c62b43224785bc8f16b90b8e9cd64c9600",
+  "url": "https://github.com/vuejs-translations/docs-zh-cn/blob/bde5cf17d6a8f6b05af91a14d4f1834e82446d89/src/guide/components/attrs.md"
+ },
+ "V40": {
+  "file": "guide/components/events.md",
+  "title": "组件事件",
+  "chars": 5604,
+  "sha": "f80528b40e8a6d910a6eba6f5302d1e20a4166f65137e8d62aa65e24bd537993",
+  "url": "https://github.com/vuejs-translations/docs-zh-cn/blob/bde5cf17d6a8f6b05af91a14d4f1834e82446d89/src/guide/components/events.md"
+ },
+ "V41": {
+  "file": "guide/components/props.md",
+  "title": "Props",
+  "chars": 14742,
+  "sha": "761b1efcbbe84975510b88b0f53dec64b3e0d9d2f034987e89c4a670e60f414b",
+  "url": "https://github.com/vuejs-translations/docs-zh-cn/blob/bde5cf17d6a8f6b05af91a14d4f1834e82446d89/src/guide/components/props.md"
+ },
+ "V42": {
+  "file": "guide/components/provide-inject.md",
+  "title": "依赖注入",
+  "chars": 8630,
+  "sha": "2e3981f4685f0906461182e18bf5a281e8e7738185bbc8fcf041845218e29908",
+  "url": "https://github.com/vuejs-translations/docs-zh-cn/blob/bde5cf17d6a8f6b05af91a14d4f1834e82446d89/src/guide/components/provide-inject.md"
+ },
+ "V43": {
+  "file": "guide/components/registration.md",
+  "title": "组件注册",
+  "chars": 2817,
+  "sha": "3ade4f5eecaf1206c0b9d1df2dba7e7e4c4d918f4b1e3be2c4fc7153a2c74114",
+  "url": "https://github.com/vuejs-translations/docs-zh-cn/blob/bde5cf17d6a8f6b05af91a14d4f1834e82446d89/src/guide/components/registration.md"
+ },
+ "V44": {
+  "file": "guide/components/slots.md",
+  "title": "插槽 Slots",
+  "chars": 18233,
+  "sha": "78c4ee1ef3f145753ef72c04021bb981e708e95062714f3fb4cb0be9288dd39a",
+  "url": "https://github.com/vuejs-translations/docs-zh-cn/blob/bde5cf17d6a8f6b05af91a14d4f1834e82446d89/src/guide/components/slots.md"
+ },
+ "V45": {
+  "file": "guide/components/v-model.md",
+  "title": "组件 v-model",
+  "chars": 16479,
+  "sha": "d2948333f1ea797face148baacac67763492afb1ef46cf0f3dd994a60cd11d8c",
+  "url": "https://github.com/vuejs-translations/docs-zh-cn/blob/bde5cf17d6a8f6b05af91a14d4f1834e82446d89/src/guide/components/v-model.md"
+ },
+ "V46": {
+  "file": "guide/essentials/application.md",
+  "title": "创建一个 Vue 应用",
+  "chars": 2365,
+  "sha": "b5cb98323dc6c74d8e35f89922f57078b88e7903935291855e1ee24b2e4c5161",
+  "url": "https://github.com/vuejs-translations/docs-zh-cn/blob/bde5cf17d6a8f6b05af91a14d4f1834e82446d89/src/guide/essentials/application.md"
+ },
+ "V47": {
+  "file": "guide/essentials/class-and-style.md",
+  "title": "Class 与 Style 绑定",
+  "chars": 5764,
+  "sha": "347f2fbc43774386187772e332591839a6e5e52ef76a0fccb151ecf596e8cbf7",
+  "url": "https://github.com/vuejs-translations/docs-zh-cn/blob/bde5cf17d6a8f6b05af91a14d4f1834e82446d89/src/guide/essentials/class-and-style.md"
+ },
+ "V48": {
+  "file": "guide/essentials/component-basics.md",
+  "title": "组件基础",
+  "chars": 17538,
+  "sha": "13955a7bc2d554426d0eff61ab2847b9d5cd925df6b122dfad8f49886b41a63d",
+  "url": "https://github.com/vuejs-translations/docs-zh-cn/blob/bde5cf17d6a8f6b05af91a14d4f1834e82446d89/src/guide/essentials/component-basics.md"
+ },
+ "V49": {
+  "file": "guide/essentials/computed.md",
+  "title": "计算属性",
+  "chars": 8177,
+  "sha": "52a4897eadde66867ba3618821b7b0bb3cf3b3aca3a233b9c58602c58624f861",
+  "url": "https://github.com/vuejs-translations/docs-zh-cn/blob/bde5cf17d6a8f6b05af91a14d4f1834e82446d89/src/guide/essentials/computed.md"
+ },
+ "V50": {
+  "file": "guide/essentials/conditional.md",
+  "title": "条件渲染",
+  "chars": 2766,
+  "sha": "973f3d7ed061582a2adcf2783c4c49c02a069f9eb304fabb34d44e3beb162ddd",
+  "url": "https://github.com/vuejs-translations/docs-zh-cn/blob/bde5cf17d6a8f6b05af91a14d4f1834e82446d89/src/guide/essentials/conditional.md"
+ },
+ "V51": {
+  "file": "guide/essentials/event-handling.md",
+  "title": "事件处理",
+  "chars": 8454,
+  "sha": "3a83f45b7a3f3fc351221ccf68560c3e6b2a776f91fffb24008e16b134b701b7",
+  "url": "https://github.com/vuejs-translations/docs-zh-cn/blob/bde5cf17d6a8f6b05af91a14d4f1834e82446d89/src/guide/essentials/event-handling.md"
+ },
+ "V52": {
+  "file": "guide/essentials/forms.md",
+  "title": "表单输入绑定",
+  "chars": 14482,
+  "sha": "70dbf762d7ac67b59366ee997343cfa00907b8b5e8aba3bc49693e80a833e832",
+  "url": "https://github.com/vuejs-translations/docs-zh-cn/blob/bde5cf17d6a8f6b05af91a14d4f1834e82446d89/src/guide/essentials/forms.md"
+ },
+ "V53": {
+  "file": "guide/essentials/lifecycle.md",
+  "title": "生命周期钩子",
+  "chars": 2097,
+  "sha": "3ef373bfc168a564dfc3f86f3e106ad04f23bf5449da57518c7043636053d893",
+  "url": "https://github.com/vuejs-translations/docs-zh-cn/blob/bde5cf17d6a8f6b05af91a14d4f1834e82446d89/src/guide/essentials/lifecycle.md"
+ },
+ "V54": {
+  "file": "guide/essentials/list.md",
+  "title": "列表渲染",
+  "chars": 10601,
+  "sha": "11fa9beb6216617d5221253337403ae91d3df58bdd572435b75f188cefeeeb36",
+  "url": "https://github.com/vuejs-translations/docs-zh-cn/blob/bde5cf17d6a8f6b05af91a14d4f1834e82446d89/src/guide/essentials/list.md"
+ },
+ "V55": {
+  "file": "guide/essentials/reactivity-fundamentals.md",
+  "title": "响应式基础",
+  "chars": 12812,
+  "sha": "34ad3944ca8584ac9f82adf96607139b57b7817652e24bf44c1098c18db3cb3b",
+  "url": "https://github.com/vuejs-translations/docs-zh-cn/blob/bde5cf17d6a8f6b05af91a14d4f1834e82446d89/src/guide/essentials/reactivity-fundamentals.md"
+ },
+ "V56": {
+  "file": "guide/essentials/template-refs.md",
+  "title": "模板引用",
+  "chars": 6765,
+  "sha": "cdc0ade4b597774e38e462eb9cb7444569ff219a6c146ddc231eedad8519094c",
+  "url": "https://github.com/vuejs-translations/docs-zh-cn/blob/bde5cf17d6a8f6b05af91a14d4f1834e82446d89/src/guide/essentials/template-refs.md"
+ },
+ "V57": {
+  "file": "guide/essentials/template-syntax.md",
+  "title": "模板语法",
+  "chars": 7590,
+  "sha": "f94a097f522df854790e2233dde7968a17835cf458b452fb00279530af3ae64f",
+  "url": "https://github.com/vuejs-translations/docs-zh-cn/blob/bde5cf17d6a8f6b05af91a14d4f1834e82446d89/src/guide/essentials/template-syntax.md"
+ },
+ "V58": {
+  "file": "guide/essentials/watchers.md",
+  "title": "侦听器",
+  "chars": 13144,
+  "sha": "eab14092fddb328d11cf94587422e8973410a2bbae42565202275c4428c89818",
+  "url": "https://github.com/vuejs-translations/docs-zh-cn/blob/bde5cf17d6a8f6b05af91a14d4f1834e82446d89/src/guide/essentials/watchers.md"
+ },
+ "V59": {
+  "file": "guide/extras/animation.md",
+  "title": "动画技巧",
+  "chars": 4474,
+  "sha": "a925d62c3314e105a291b31bfa855a9b22844076d117604ca6baa1b3f7f9fe49",
+  "url": "https://github.com/vuejs-translations/docs-zh-cn/blob/bde5cf17d6a8f6b05af91a14d4f1834e82446d89/src/guide/extras/animation.md"
+ },
+ "V60": {
+  "file": "guide/extras/composition-api-faq.md",
+  "title": "组合式 API 常见问答",
+  "chars": 6961,
+  "sha": "d2d0d83bec89d6c4f4f07aaadba14452a917664fde1abe4c046042aa380aec68",
+  "url": "https://github.com/vuejs-translations/docs-zh-cn/blob/bde5cf17d6a8f6b05af91a14d4f1834e82446d89/src/guide/extras/composition-api-faq.md"
+ },
+ "V61": {
+  "file": "guide/extras/reactivity-in-depth.md",
+  "title": "深入响应式系统",
+  "chars": 15510,
+  "sha": "9c0e9b1db7827a7c16d7cc2ee7c7d61c6cb6035be7c24806c2c79aaece1ce49a",
+  "url": "https://github.com/vuejs-translations/docs-zh-cn/blob/bde5cf17d6a8f6b05af91a14d4f1834e82446d89/src/guide/extras/reactivity-in-depth.md"
+ },
+ "V62": {
+  "file": "guide/extras/reactivity-transform.md",
+  "title": "响应性语法糖",
+  "chars": 6744,
+  "sha": "1e7a481ebb6346e8bd2c5daa46d2480340cea120b16b15644fb6032bba742c78",
+  "url": "https://github.com/vuejs-translations/docs-zh-cn/blob/bde5cf17d6a8f6b05af91a14d4f1834e82446d89/src/guide/extras/reactivity-transform.md"
+ },
+ "V63": {
+  "file": "guide/extras/render-function.md",
+  "title": "渲染函数 & JSX",
+  "chars": 15630,
+  "sha": "086cd0be32655793034eee1e0f50aa94c51c103c565af7310293393841da5e86",
+  "url": "https://github.com/vuejs-translations/docs-zh-cn/blob/bde5cf17d6a8f6b05af91a14d4f1834e82446d89/src/guide/extras/render-function.md"
+ },
+ "V64": {
+  "file": "guide/extras/rendering-mechanism.md",
+  "title": "渲染机制",
+  "chars": 5861,
+  "sha": "208589acf278eb9b0b7e45068646cca4e26ece9b6ea73ba7e8dbb3c2d85afedc",
+  "url": "https://github.com/vuejs-translations/docs-zh-cn/blob/bde5cf17d6a8f6b05af91a14d4f1834e82446d89/src/guide/extras/rendering-mechanism.md"
+ },
+ "V65": {
+  "file": "guide/extras/ways-of-using-vue.md",
+  "title": "使用 Vue 的多种方式",
+  "chars": 2805,
+  "sha": "0a5ee28862a144ce19a97e66f79394fe4f47aea7bbd280aee2589228c8aa05d1",
+  "url": "https://github.com/vuejs-translations/docs-zh-cn/blob/bde5cf17d6a8f6b05af91a14d4f1834e82446d89/src/guide/extras/ways-of-using-vue.md"
+ },
+ "V66": {
+  "file": "guide/extras/web-components.md",
+  "title": "Vue 与 Web Components",
+  "chars": 14353,
+  "sha": "edcec57e8488dc4e8ddf034c04f5c8b8602a9cf87e1f87c9c764cb84273f7c92",
+  "url": "https://github.com/vuejs-translations/docs-zh-cn/blob/bde5cf17d6a8f6b05af91a14d4f1834e82446d89/src/guide/extras/web-components.md"
+ },
+ "V67": {
+  "file": "guide/introduction.md",
+  "title": "简介",
+  "chars": 7559,
+  "sha": "c59e3ea93ab52ba04b0017ff72d700eafd7f521d98601c1fdea861ce74eac918",
+  "url": "https://github.com/vuejs-translations/docs-zh-cn/blob/bde5cf17d6a8f6b05af91a14d4f1834e82446d89/src/guide/introduction.md"
+ },
+ "V68": {
+  "file": "guide/quick-start.md",
+  "title": "快速上手",
+  "chars": 12035,
+  "sha": "a8c189bc1b2d53852080c3687a8fa5a65873feb70df9308621d3a8a9acce4aab",
+  "url": "https://github.com/vuejs-translations/docs-zh-cn/blob/bde5cf17d6a8f6b05af91a14d4f1834e82446d89/src/guide/quick-start.md"
+ },
+ "V69": {
+  "file": "guide/reusability/composables.md",
+  "title": "组合式函数",
+  "chars": 11837,
+  "sha": "a14814d559a6623ace77f5ed3d7660cef7914adf43ec5cb5196b85aa360bd8bd",
+  "url": "https://github.com/vuejs-translations/docs-zh-cn/blob/bde5cf17d6a8f6b05af91a14d4f1834e82446d89/src/guide/reusability/composables.md"
+ },
+ "V70": {
+  "file": "guide/reusability/custom-directives.md",
+  "title": "自定义指令",
+  "chars": 5254,
+  "sha": "f381496adfa50f81900de6f3e17a008cd47eadf6739ed4ea41964a949a7532e5",
+  "url": "https://github.com/vuejs-translations/docs-zh-cn/blob/bde5cf17d6a8f6b05af91a14d4f1834e82446d89/src/guide/reusability/custom-directives.md"
+ },
+ "V71": {
+  "file": "guide/reusability/plugins.md",
+  "title": "插件",
+  "chars": 2970,
+  "sha": "e820dc07e029186e8418fbe76cb972167f6ffc80023509d574049a84656269d4",
+  "url": "https://github.com/vuejs-translations/docs-zh-cn/blob/bde5cf17d6a8f6b05af91a14d4f1834e82446d89/src/guide/reusability/plugins.md"
+ },
+ "V72": {
+  "file": "guide/scaling-up/routing.md",
+  "title": "路由",
+  "chars": 3797,
+  "sha": "c148e2316d71ec31cb96d0522327fcdabc765b99177b6402a2763befdb32dc39",
+  "url": "https://github.com/vuejs-translations/docs-zh-cn/blob/bde5cf17d6a8f6b05af91a14d4f1834e82446d89/src/guide/scaling-up/routing.md"
+ },
+ "V73": {
+  "file": "guide/scaling-up/sfc.md",
+  "title": "单文件组件",
+  "chars": 2809,
+  "sha": "1410b6f361c484cabe5384f5937736c9146b037403716c614bd1f09c4bc2e442",
+  "url": "https://github.com/vuejs-translations/docs-zh-cn/blob/bde5cf17d6a8f6b05af91a14d4f1834e82446d89/src/guide/scaling-up/sfc.md"
+ },
+ "V74": {
+  "file": "guide/scaling-up/ssr.md",
+  "title": "服务端渲染 (SSR)",
+  "chars": 11108,
+  "sha": "49a843f826e0dcbe1b8520b61c507c8898e6e24ff47b9aa2a8f70fcccf28ba48",
+  "url": "https://github.com/vuejs-translations/docs-zh-cn/blob/bde5cf17d6a8f6b05af91a14d4f1834e82446d89/src/guide/scaling-up/ssr.md"
+ },
+ "V75": {
+  "file": "guide/scaling-up/state-management.md",
+  "title": "状态管理",
+  "chars": 5230,
+  "sha": "f7caddcabd3cc50a7eb7834614926136ff2234043fff72a158581fd9d4a54880",
+  "url": "https://github.com/vuejs-translations/docs-zh-cn/blob/bde5cf17d6a8f6b05af91a14d4f1834e82446d89/src/guide/scaling-up/state-management.md"
+ },
+ "V76": {
+  "file": "guide/scaling-up/testing.md",
+  "title": "测试",
+  "chars": 12219,
+  "sha": "97f79a12d56c982daa4610f6a2376c9c0d20cfdae3e75f6981843a1d779bef99",
+  "url": "https://github.com/vuejs-translations/docs-zh-cn/blob/bde5cf17d6a8f6b05af91a14d4f1834e82446d89/src/guide/scaling-up/testing.md"
+ },
+ "V77": {
+  "file": "guide/scaling-up/tooling.md",
+  "title": "工具链",
+  "chars": 7041,
+  "sha": "c86d0255d0ea64ebaa18edf2e4349b1b90b43910fe8cda1c98043fa1355bc559",
+  "url": "https://github.com/vuejs-translations/docs-zh-cn/blob/bde5cf17d6a8f6b05af91a14d4f1834e82446d89/src/guide/scaling-up/tooling.md"
+ },
+ "V78": {
+  "file": "guide/typescript/composition-api.md",
+  "title": "TypeScript 与组合式 API",
+  "chars": 11108,
+  "sha": "0b726902d23e442882542cb85067c02cd00bb7b20191de3892bf2f47864a130b",
+  "url": "https://github.com/vuejs-translations/docs-zh-cn/blob/bde5cf17d6a8f6b05af91a14d4f1834e82446d89/src/guide/typescript/composition-api.md"
+ },
+ "V79": {
+  "file": "guide/typescript/options-api.md",
+  "title": "TypeScript 与选项式 API",
+  "chars": 6743,
+  "sha": "558a274bc4519eff37a2b8b5323748a2fad5dd2532886f52e42a1f2f8a1afc77",
+  "url": "https://github.com/vuejs-translations/docs-zh-cn/blob/bde5cf17d6a8f6b05af91a14d4f1834e82446d89/src/guide/typescript/options-api.md"
+ },
+ "V80": {
+  "file": "guide/typescript/overview.md",
+  "title": "搭配 TypeScript 使用 Vue",
+  "chars": 6704,
+  "sha": "4a2799e128c42927c99301c5291e5451df2a64b39b9048b249a814f035899087",
+  "url": "https://github.com/vuejs-translations/docs-zh-cn/blob/bde5cf17d6a8f6b05af91a14d4f1834e82446d89/src/guide/typescript/overview.md"
+ },
+ "R01": {
+  "file": "file-based-routing/configuration.md",
+  "title": "配置",
+  "chars": 1297,
+  "sha": "16087b9d542b1b0b835d53c8c21a430af839761761637db7c4aef52e4e263350",
+  "url": "https://github.com/vuejs/router/blob/8639d4c16624c85072dd2a358082e17159eacbbc/packages/docs/zh/file-based-routing/configuration.md"
+ },
+ "R02": {
+  "file": "file-based-routing/eslint.md",
+  "title": "ESLint",
+  "chars": 337,
+  "sha": "4e4b7ccd7beed2b98d1022321b35f057f7e02b85e8561177d3ec0f2e40b2dffc",
+  "url": "https://github.com/vuejs/router/blob/8639d4c16624c85072dd2a358082e17159eacbbc/packages/docs/zh/file-based-routing/eslint.md"
+ },
+ "R03": {
+  "file": "file-based-routing/extending-routes.md",
+  "title": "扩展路由",
+  "chars": 2962,
+  "sha": "d79b92086a0b8d2e82423813939488ea2bf0d817f85d7c23309a0dc444a60b21",
+  "url": "https://github.com/vuejs/router/blob/8639d4c16624c85072dd2a358082e17159eacbbc/packages/docs/zh/file-based-routing/extending-routes.md"
+ },
+ "R04": {
+  "file": "file-based-routing/file-based-routing.md",
+  "title": "文件约定",
+  "chars": 5632,
+  "sha": "efc36859dfc421535a4c8e1a429c87780312d083df2545c765e2c08bf9008bd5",
+  "url": "https://github.com/vuejs/router/blob/8639d4c16624c85072dd2a358082e17159eacbbc/packages/docs/zh/file-based-routing/file-based-routing.md"
+ },
+ "R05": {
+  "file": "file-based-routing/hmr.md",
+  "title": "热更新",
+  "chars": 1138,
+  "sha": "63cc5eb565eddf334144912cb2b0a8438ecc513a67f476c1e2a9de51828a88af",
+  "url": "https://github.com/vuejs/router/blob/8639d4c16624c85072dd2a358082e17159eacbbc/packages/docs/zh/file-based-routing/hmr.md"
+ },
+ "R06": {
+  "file": "file-based-routing/index.md",
+  "title": "入门",
+  "chars": 6198,
+  "sha": "96bd692e0af6d186906a042f21b5225890f0de656619b683c4801980d753244d",
+  "url": "https://github.com/vuejs/router/blob/8639d4c16624c85072dd2a358082e17159eacbbc/packages/docs/zh/file-based-routing/index.md"
+ },
+ "R07": {
+  "file": "guide/advanced/composition-api.md",
+  "title": "Vue Router 和 组合式 API",
+  "chars": 2626,
+  "sha": "b8d17843ecaf205149a86c25ef5d1073969f5d26df536b0c389b16ef3cd9f1c5",
+  "url": "https://github.com/vuejs/router/blob/8639d4c16624c85072dd2a358082e17159eacbbc/packages/docs/zh/guide/advanced/composition-api.md"
+ },
+ "R08": {
+  "file": "guide/advanced/data-fetching.md",
+  "title": "数据获取",
+  "chars": 3185,
+  "sha": "10050547baaa702bed666f6b95226cc981541a2b94082509a2e9a516a2709267",
+  "url": "https://github.com/vuejs/router/blob/8639d4c16624c85072dd2a358082e17159eacbbc/packages/docs/zh/guide/advanced/data-fetching.md"
+ },
+ "R09": {
+  "file": "guide/advanced/dynamic-routing.md",
+  "title": "动态路由",
+  "chars": 2874,
+  "sha": "ad5f24ce44a046d70a962d6d06c8eeb0dcbb268ff2b2f22a684696191b42dd94",
+  "url": "https://github.com/vuejs/router/blob/8639d4c16624c85072dd2a358082e17159eacbbc/packages/docs/zh/guide/advanced/dynamic-routing.md"
+ },
+ "R10": {
+  "file": "guide/advanced/extending-router-link.md",
+  "title": "扩展 RouterLink",
+  "chars": 3221,
+  "sha": "c5b0e03709a95347946250be49915049a618a51a7dcceb164c3eeebc09eff70c",
+  "url": "https://github.com/vuejs/router/blob/8639d4c16624c85072dd2a358082e17159eacbbc/packages/docs/zh/guide/advanced/extending-router-link.md"
+ },
+ "R11": {
+  "file": "guide/advanced/lazy-loading.md",
+  "title": "路由懒加载",
+  "chars": 2305,
+  "sha": "5e20eb78c4c071634c54aef7b5daaa30626261f33bcc24e08b3b697ddf1c62bb",
+  "url": "https://github.com/vuejs/router/blob/8639d4c16624c85072dd2a358082e17159eacbbc/packages/docs/zh/guide/advanced/lazy-loading.md"
+ },
+ "R12": {
+  "file": "guide/advanced/meta.md",
+  "title": "路由元信息",
+  "chars": 1855,
+  "sha": "50db3078f7920cd143ffad05669ca985c58fd9c9e3deae636462e05518242582",
+  "url": "https://github.com/vuejs/router/blob/8639d4c16624c85072dd2a358082e17159eacbbc/packages/docs/zh/guide/advanced/meta.md"
+ },
+ "R13": {
+  "file": "guide/advanced/navigation-failures.md",
+  "title": "等待导航结果",
+  "chars": 2809,
+  "sha": "c054d2fd8a98b5924c800b913eb469b3f815ed6861cfd7b3810a64cfd3c31f29",
+  "url": "https://github.com/vuejs/router/blob/8639d4c16624c85072dd2a358082e17159eacbbc/packages/docs/zh/guide/advanced/navigation-failures.md"
+ },
+ "R14": {
+  "file": "guide/advanced/navigation-guards.md",
+  "title": "导航守卫",
+  "chars": 7149,
+  "sha": "0f9d5e0d7d6220ecf980f74d57a35e912063fe32aaa47b60784c0bea5d372e85",
+  "url": "https://github.com/vuejs/router/blob/8639d4c16624c85072dd2a358082e17159eacbbc/packages/docs/zh/guide/advanced/navigation-guards.md"
+ },
+ "R15": {
+  "file": "guide/advanced/router-view-slot.md",
+  "title": "RouterView 插槽",
+  "chars": 1665,
+  "sha": "1c1594b3a32f911fa5d933def898c68a06c720f23e1fe3ebd6b9f016ef962a69",
+  "url": "https://github.com/vuejs/router/blob/8639d4c16624c85072dd2a358082e17159eacbbc/packages/docs/zh/guide/advanced/router-view-slot.md"
+ },
+ "R16": {
+  "file": "guide/advanced/scroll-behavior.md",
+  "title": "滚动行为",
+  "chars": 3075,
+  "sha": "f6a86f9aeed60748adbafa928ad1c8f206802dbc218e7eb183b728d1e9579fa5",
+  "url": "https://github.com/vuejs/router/blob/8639d4c16624c85072dd2a358082e17159eacbbc/packages/docs/zh/guide/advanced/scroll-behavior.md"
+ },
+ "R17": {
+  "file": "guide/advanced/transitions.md",
+  "title": "过渡动效",
+  "chars": 2040,
+  "sha": "d651bd129ff9f8394e741ae2898606335f6c11dcc10e69b1d950a61be7c222e8",
+  "url": "https://github.com/vuejs/router/blob/8639d4c16624c85072dd2a358082e17159eacbbc/packages/docs/zh/guide/advanced/transitions.md"
+ },
+ "R18": {
+  "file": "guide/advanced/typed-routes.md",
+  "title": "类型化路由 <Badge type=\"tip\" text=\"v4.4.0+\" />",
+  "chars": 1743,
+  "sha": "29e51138c58736dfb85ecdf06735d7e87b18effc7e9d68d7c15793a9c554de5c",
+  "url": "https://github.com/vuejs/router/blob/8639d4c16624c85072dd2a358082e17159eacbbc/packages/docs/zh/guide/advanced/typed-routes.md"
+ },
+ "R19": {
+  "file": "guide/essentials/active-links.md",
+  "title": "匹配当前路由的链接",
+  "chars": 1716,
+  "sha": "bda0e45bc9ae04af5b0a754f26601e34109809cf40d1f0d113f499fe6871d352",
+  "url": "https://github.com/vuejs/router/blob/8639d4c16624c85072dd2a358082e17159eacbbc/packages/docs/zh/guide/essentials/active-links.md"
+ },
+ "R20": {
+  "file": "guide/essentials/dynamic-matching.md",
+  "title": "带参数的动态路由匹配",
+  "chars": 4555,
+  "sha": "817e662d707f4cc09189acb3030cd78eaa402ad1f35d8e98d1a9fc5437f48a5e",
+  "url": "https://github.com/vuejs/router/blob/8639d4c16624c85072dd2a358082e17159eacbbc/packages/docs/zh/guide/essentials/dynamic-matching.md"
+ },
+ "R21": {
+  "file": "guide/essentials/history-mode.md",
+  "title": "不同的历史模式",
+  "chars": 5025,
+  "sha": "2c4b14f7407ba13efea9afe7277e5149c4484e0edbfd2c34890ba4372eb314ee",
+  "url": "https://github.com/vuejs/router/blob/8639d4c16624c85072dd2a358082e17159eacbbc/packages/docs/zh/guide/essentials/history-mode.md"
+ },
+ "R22": {
+  "file": "guide/essentials/named-routes.md",
+  "title": "命名路由",
+  "chars": 1933,
+  "sha": "e618c2ca1f56c975e22abd2d996643aee7ba3cecfece0ed67ef9cc60d439484d",
+  "url": "https://github.com/vuejs/router/blob/8639d4c16624c85072dd2a358082e17159eacbbc/packages/docs/zh/guide/essentials/named-routes.md"
+ },
+ "R23": {
+  "file": "guide/essentials/named-views.md",
+  "title": "命名视图",
+  "chars": 2612,
+  "sha": "072e0612dacd1387b9439a6bdbe98fb9219223c26aa72fa54cf0c64d04da590c",
+  "url": "https://github.com/vuejs/router/blob/8639d4c16624c85072dd2a358082e17159eacbbc/packages/docs/zh/guide/essentials/named-views.md"
+ },
+ "R24": {
+  "file": "guide/essentials/navigation.md",
+  "title": "编程式导航",
+  "chars": 3928,
+  "sha": "71f8861e2526a9e5cf9d0262cf6d15b17c9f3ea21c243fb0fde76e09e2f306e4",
+  "url": "https://github.com/vuejs/router/blob/8639d4c16624c85072dd2a358082e17159eacbbc/packages/docs/zh/guide/essentials/navigation.md"
+ },
+ "R25": {
+  "file": "guide/essentials/nested-routes.md",
+  "title": "嵌套路由",
+  "chars": 3437,
+  "sha": "931504de4da57cf785d36c6dfe00eb6487d027dc77605c3a3a1cebd761d6e5d8",
+  "url": "https://github.com/vuejs/router/blob/8639d4c16624c85072dd2a358082e17159eacbbc/packages/docs/zh/guide/essentials/nested-routes.md"
+ },
+ "R26": {
+  "file": "guide/essentials/passing-props.md",
+  "title": "将 props 传递给路由组件",
+  "chars": 2224,
+  "sha": "64d76cdf63dee7a7194fb45299c7ee1c0a10677001626d2198ae88916c25d336",
+  "url": "https://github.com/vuejs/router/blob/8639d4c16624c85072dd2a358082e17159eacbbc/packages/docs/zh/guide/essentials/passing-props.md"
+ },
+ "R27": {
+  "file": "guide/essentials/redirect-and-alias.md",
+  "title": "重定向和别名",
+  "chars": 2274,
+  "sha": "dc7cc7cd5a16ccb62f5f509f7701ff00c7ccf05e5bfc0daf667b21ced80f522a",
+  "url": "https://github.com/vuejs/router/blob/8639d4c16624c85072dd2a358082e17159eacbbc/packages/docs/zh/guide/essentials/redirect-and-alias.md"
+ },
+ "R28": {
+  "file": "guide/essentials/route-matching-syntax.md",
+  "title": "路由的匹配语法",
+  "chars": 2973,
+  "sha": "53305687a877e407b787033d42a56cbe7057b244406266dac50624beb33c760f",
+  "url": "https://github.com/vuejs/router/blob/8639d4c16624c85072dd2a358082e17159eacbbc/packages/docs/zh/guide/essentials/route-matching-syntax.md"
+ },
+ "R29": {
+  "file": "guide/index.md",
+  "title": "入门",
+  "chars": 6869,
+  "sha": "34e2c8a35e15dac883e08147fbee734da3aee3623247894d31a57af07f2cd534",
+  "url": "https://github.com/vuejs/router/blob/8639d4c16624c85072dd2a358082e17159eacbbc/packages/docs/zh/guide/index.md"
+ },
+ "R30": {
+  "file": "guide/migration/index.md",
+  "title": "从 Vue2 迁移",
+  "chars": 12581,
+  "sha": "11c6c9fcf9c6dcc4323ef097fd542b0e01d8a4d78eef8bb98c49d210fb28ff43",
+  "url": "https://github.com/vuejs/router/blob/8639d4c16624c85072dd2a358082e17159eacbbc/packages/docs/zh/guide/migration/index.md"
+ },
+ "R31": {
+  "file": "installation.md",
+  "title": "安装",
+  "chars": 2485,
+  "sha": "e86125a5315a0d17cc7951b9b6b3f7e3630e7bd26b8fb20c6348a3b8ceeaaf3a",
+  "url": "https://github.com/vuejs/router/blob/8639d4c16624c85072dd2a358082e17159eacbbc/packages/docs/zh/installation.md"
+ },
+ "R32": {
+  "file": "introduction.md",
+  "title": "介绍",
+  "chars": 732,
+  "sha": "ff570509a6807b80283a50acb850286bf8883baa361a6dc4e5ec8660859d23d2",
+  "url": "https://github.com/vuejs/router/blob/8639d4c16624c85072dd2a358082e17159eacbbc/packages/docs/zh/introduction.md"
+ },
+ "P01": {
+  "file": "cookbook/composables.md",
+  "title": "处理组合式函数",
+  "chars": 3393,
+  "sha": "58f7db36fe5815cf20b2d0c8b7829f60afc4b80d683c0a7bf6a55476b604575c",
+  "url": "https://github.com/vuejs/pinia/blob/f57ca4c4dc2423eb394da15ca688b89312b42ea0/packages/docs/zh/cookbook/composables.md"
+ },
+ "P02": {
+  "file": "cookbook/composing-stores.md",
+  "title": "组合式 Store",
+  "chars": 2215,
+  "sha": "ab89b7f9204690f5cd19a45cda1044a9e1b17495b35760fcccf19be4508fe590",
+  "url": "https://github.com/vuejs/pinia/blob/f57ca4c4dc2423eb394da15ca688b89312b42ea0/packages/docs/zh/cookbook/composing-stores.md"
+ },
+ "P03": {
+  "file": "cookbook/hot-module-replacement.md",
+  "title": "HMR (Hot Module Replacement)",
+  "chars": 791,
+  "sha": "ce2a00368703194b45c514d7ed9c0efec5d783fe7045916cabb6f30a5e685fbf",
+  "url": "https://github.com/vuejs/pinia/blob/f57ca4c4dc2423eb394da15ca688b89312b42ea0/packages/docs/zh/cookbook/hot-module-replacement.md"
+ },
+ "P04": {
+  "file": "cookbook/migration-0-0-7.md",
+  "title": "Migrating from 0.0.7",
+  "chars": 3393,
+  "sha": "4b5bc97d2037d00593645da9d42eca612c6eb587cbfd47f64fb83128d799b9bc",
+  "url": "https://github.com/vuejs/pinia/blob/f57ca4c4dc2423eb394da15ca688b89312b42ea0/packages/docs/zh/cookbook/migration-0-0-7.md"
+ },
+ "P05": {
+  "file": "cookbook/migration-v1-v2.md",
+  "title": "从 0.x (v1) 迁移至 v2",
+  "chars": 4457,
+  "sha": "5718fbd4c4f61ea4645730bda2c97fcf77af6d1303e3ff2b69b13db8d4491240",
+  "url": "https://github.com/vuejs/pinia/blob/f57ca4c4dc2423eb394da15ca688b89312b42ea0/packages/docs/zh/cookbook/migration-v1-v2.md"
+ },
+ "P06": {
+  "file": "cookbook/migration-vuex.md",
+  "title": "从 Vuex ≤4 迁移",
+  "chars": 7992,
+  "sha": "c0322d6559593e464c95ab74e0fbad4210188311f5fcd196402cdde3789630c9",
+  "url": "https://github.com/vuejs/pinia/blob/f57ca4c4dc2423eb394da15ca688b89312b42ea0/packages/docs/zh/cookbook/migration-vuex.md"
+ },
+ "P07": {
+  "file": "cookbook/options-api.md",
+  "title": "不使用 `setup()` 的用法",
+  "chars": 2060,
+  "sha": "4c569df6e02e62a9fed736f8532bb37abd0e3721cc97ac6b58e78a79f6444707",
+  "url": "https://github.com/vuejs/pinia/blob/f57ca4c4dc2423eb394da15ca688b89312b42ea0/packages/docs/zh/cookbook/options-api.md"
+ },
+ "P08": {
+  "file": "cookbook/testing.md",
+  "title": "store 测试",
+  "chars": 8801,
+  "sha": "63faf58e17dfa683f4b60fb12f7c46f93ba9c54038a0e04f1e88f455a5738397",
+  "url": "https://github.com/vuejs/pinia/blob/f57ca4c4dc2423eb394da15ca688b89312b42ea0/packages/docs/zh/cookbook/testing.md"
+ },
+ "P09": {
+  "file": "cookbook/vscode-snippets.md",
+  "title": "VS Code 代码片段",
+  "chars": 1553,
+  "sha": "373bc6e1b052f37fd9af39f75f721737c8aad0e6735f68120c4bcc6b4fb3d416",
+  "url": "https://github.com/vuejs/pinia/blob/f57ca4c4dc2423eb394da15ca688b89312b42ea0/packages/docs/zh/cookbook/vscode-snippets.md"
+ },
+ "P10": {
+  "file": "core-concepts/actions.md",
+  "title": "Action",
+  "chars": 5215,
+  "sha": "a28e0ef4aa4daecd20b0e7c3f69d11aecedec2ccb946f96dd2ec697b624251fe",
+  "url": "https://github.com/vuejs/pinia/blob/f57ca4c4dc2423eb394da15ca688b89312b42ea0/packages/docs/zh/core-concepts/actions.md"
+ },
+ "P11": {
+  "file": "core-concepts/getters.md",
+  "title": "Getter",
+  "chars": 5499,
+  "sha": "24f6454fd6eb11abcb7c7ccd35cf186a9edb369c6bf759043b501cd50cacc993",
+  "url": "https://github.com/vuejs/pinia/blob/f57ca4c4dc2423eb394da15ca688b89312b42ea0/packages/docs/zh/core-concepts/getters.md"
+ },
+ "P12": {
+  "file": "core-concepts/index.md",
+  "title": "定义 Store",
+  "chars": 5069,
+  "sha": "0acc67f6796ece2697808a038bd766b2bc79fa13eaedce5c13dd43fbf3becb3c",
+  "url": "https://github.com/vuejs/pinia/blob/f57ca4c4dc2423eb394da15ca688b89312b42ea0/packages/docs/zh/core-concepts/index.md"
+ },
+ "P13": {
+  "file": "core-concepts/outside-component-usage.md",
+  "title": "在组件外使用 store",
+  "chars": 1697,
+  "sha": "2b997bdb0a18b315fa01953b86a8d55df7eb033954d652443e224cecf8ae5c52",
+  "url": "https://github.com/vuejs/pinia/blob/f57ca4c4dc2423eb394da15ca688b89312b42ea0/packages/docs/zh/core-concepts/outside-component-usage.md"
+ },
+ "P14": {
+  "file": "core-concepts/plugins.md",
+  "title": "插件",
+  "chars": 9908,
+  "sha": "e87c171588740cbccd12a15cc0199c3bccfd1c2aa8df7b520e22a45df54c0eaf",
+  "url": "https://github.com/vuejs/pinia/blob/f57ca4c4dc2423eb394da15ca688b89312b42ea0/packages/docs/zh/core-concepts/plugins.md"
+ },
+ "P15": {
+  "file": "core-concepts/state.md",
+  "title": "State",
+  "chars": 6863,
+  "sha": "b932cc1e8cb6c77520c9c6bd86093fd559e20dc08f82993aaacc30e37e78094b",
+  "url": "https://github.com/vuejs/pinia/blob/f57ca4c4dc2423eb394da15ca688b89312b42ea0/packages/docs/zh/core-concepts/state.md"
+ },
+ "P16": {
+  "file": "getting-started.md",
+  "title": "开始",
+  "chars": 1893,
+  "sha": "99b0a0bed06c934e4766a741c13f0faa7590c1c4aa1c59e7592c3360378368b1",
+  "url": "https://github.com/vuejs/pinia/blob/f57ca4c4dc2423eb394da15ca688b89312b42ea0/packages/docs/zh/getting-started.md"
+ },
+ "P17": {
+  "file": "introduction.md",
+  "title": "简介",
+  "chars": 10413,
+  "sha": "8c84f0de873c40383dbf1e9db212228260a804ed9d0a3d52ab462ecbf120e90e",
+  "url": "https://github.com/vuejs/pinia/blob/f57ca4c4dc2423eb394da15ca688b89312b42ea0/packages/docs/zh/introduction.md"
+ },
+ "P18": {
+  "file": "ssr/index.md",
+  "title": "服务端渲染 (SSR)",
+  "chars": 2765,
+  "sha": "dcdf4672967d1f51514496e0bf36cfddda29d7983740f8c04cba565229eeeb7c",
+  "url": "https://github.com/vuejs/pinia/blob/f57ca4c4dc2423eb394da15ca688b89312b42ea0/packages/docs/zh/ssr/index.md"
+ },
+ "P19": {
+  "file": "ssr/nuxt.md",
+  "title": "Nuxt",
+  "chars": 3009,
+  "sha": "3a7aa3c39a8a0a88128dc7bee990c1e9aa318328b4fd334360c431f92f727178",
+  "url": "https://github.com/vuejs/pinia/blob/f57ca4c4dc2423eb394da15ca688b89312b42ea0/packages/docs/zh/ssr/nuxt.md"
+ }
+}

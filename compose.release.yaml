@@ -3,6 +3,10 @@ services:
     build: !reset null
     image: ${WORKBENCH_RELEASE_IMAGE:?Set the release image prefix}-worker:${WORKBENCH_RELEASE_TAG:?Set the release tag}
     pull_policy: never
+  parser:
+    build: !reset null
+    image: ${WORKBENCH_RELEASE_IMAGE:?Set the release image prefix}-parser:${WORKBENCH_RELEASE_TAG:?Set the release tag}
+    pull_policy: never
   migrate:
     build: !reset null
     image: ${WORKBENCH_RELEASE_IMAGE:?Set the release image prefix}-workbench:${WORKBENCH_RELEASE_TAG:?Set the release tag}

@@ -201,6 +201,27 @@ try {
       if (!applied.has("memory-semantic.sql")) {
         await applyMigration(client, "memory-semantic.sql", "./migrations/memory-semantic.sql");
       }
+      if (!applied.has("knowledge.sql")) {
+        await applyMigration(client, "knowledge.sql", "./migrations/knowledge.sql");
+      }
+      if (!applied.has("knowledge-runs.sql")) {
+        await applyMigration(client, "knowledge-runs.sql", "./migrations/knowledge-runs.sql");
+      }
+      if (!applied.has("knowledge-images.sql")) {
+        await applyMigration(client, "knowledge-images.sql", "./migrations/knowledge-images.sql");
+      }
+      if (!applied.has("knowledge-wiki.sql")) {
+        await applyMigration(client, "knowledge-wiki.sql", "./migrations/knowledge-wiki.sql");
+      }
+      if (!applied.has("knowledge-audit.sql")) {
+        await applyMigration(client, "knowledge-audit.sql", "./migrations/knowledge-audit.sql");
+      }
+      if (!applied.has("knowledge-tasks.sql")) {
+        await applyMigration(client, "knowledge-tasks.sql", "./migrations/knowledge-tasks.sql");
+      }
+      if (!applied.has("knowledge-inventory.sql")) {
+        await applyMigration(client, "knowledge-inventory.sql", "./migrations/knowledge-inventory.sql");
+      }
       // PgBoss keeps queue metadata separate from tenant data. Only Worker consumes jobs.
       await client.query(`
         GRANT USAGE ON SCHEMA pgboss TO workbench_web, workbench_worker;
