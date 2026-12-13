@@ -88,6 +88,7 @@ async function capture(plan, file) {
 
 const scores = {};
 const latencies = { basic: [], semantic: [] };
+const misses = { basic: {}, semantic: {} };
 for (const { id, arm, sample, local, plan } of tasks) {
   const { group, notes } = sample;
   const positive = !["IGNORE", "CONFLICT"].includes(group);
@@ -106,6 +107,7 @@ for (const { id, arm, sample, local, plan } of tasks) {
   });
   s.n++;
   const writes = [...local];
+  let reason = "filteredBeforeModel";
   if (plan) {
     const result = await capture(plan, arm + "-" + id + ".json");
     if (!Number.isSafeInteger(result.tokens) || result.tokens < 1) throw Error("unknown token usage");
@@ -114,10 +116,12 @@ for (const { id, arm, sample, local, plan } of tasks) {
     latencies[arm].push(result.ms);
     s.tokens += result.tokens;
     s.calls++;
-    const diagnostics = {};
+    const diagnostics = { reasons: new Set() };
+    reason = "notSelected";
     try {
       if (arm === "semantic") {
         const accepted = semanticActions(result.choice, plan, diagnostics);
+        reason = "differentActionOrTarget";
         const actions = JSON.parse(result.choice.message.content).actions;
         const target = plan.catalog.findIndex((m) => m.note.id === "expected") + 1;
         if (
@@ -127,11 +131,19 @@ for (const { id, arm, sample, local, plan } of tasks) {
           actions[0].target === "M" + target &&
           JSON.stringify(actions[0].refs) === '["S1"]' &&
           result.choice.finish_reason === "stop"
-        )
+        ) {
           s.target++;
+          reason = "rejectedByValidator";
+        }
+        const shown = plan.catalog[target - 1];
+        if (["REINFORCE", "UPDATE"].includes(expected) && (!shown?.full || shown.readonly))
+          reason = "targetUnavailable";
+        else if (reason === "rejectedByValidator" && diagnostics.reasons.size)
+          reason = [...diagnostics.reasons][0];
         writes.push(...accepted);
       } else writes.push(...selectedEvidence(result.choice.message.content, plan.batch));
     } catch {
+      reason = "invalidResponse";
       s.invalid++;
     }
     s.skipped += diagnostics.skipped ?? 0;
@@ -147,7 +159,11 @@ for (const { id, arm, sample, local, plan } of tasks) {
   if (ok) s.correct++;
   else {
     s.wrong += writes.length;
-    if (positive) s.missed++;
+    if (positive) {
+      s.missed++;
+      if (writes.length) reason = "wrongCandidate";
+      (misses[arm][reason] ??= []).push(id + 1);
+    }
   }
 }
 console.table(scores);
@@ -174,6 +190,7 @@ for (const [arm, times] of Object.entries(latencies)) {
       recall: correct / positives,
       matched: reinforce?.target,
       validatedMatches: reinforce?.correct,
+      missedCases: misses[arm],
       targets: reinforce?.n,
       p95ms: times[Math.ceil(times.length * 0.95) - 1],
     })

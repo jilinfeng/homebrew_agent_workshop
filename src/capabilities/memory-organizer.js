@@ -5,7 +5,8 @@ import { requireModel, runtimeConfig } from "../config/runtime.js";
 import { modelBinding } from "../agent-runtime/model-credentials.js";
 import { modelProfile } from "../agent-runtime/pi-session.js";
 import { decryptCredential } from "./credentials.js";
-import { conflictingTopics, semanticActions, semanticGroups, semanticRequest, topicTitle } from "./memory-semantic.js";
+import { aliasTitles } from "./memory-claims.js";
+import { conflictingTopics, semanticActions, semanticGroups, semanticRequest, signalFor, topicTitle } from "./memory-semantic.js";
 import { candidate, extractionBody, selectedEvidence } from "./memory-extraction.js";
 import { maintainScope, listMemories, memoryTopic, saveLearnedMemory } from "./memory.js";
 import { memorySettings, organizerModel } from "./memory-settings.js";
@@ -40,10 +41,21 @@ async function barriers(client) {
   return new Map(rows.map((row) => [row.topic, row]));
 }
 
-function forbidden(blocks, project, item, created) {
+function forbidden(blocks, project, item, created, semantic = false) {
+  if (!blocks.size) return false;
   const scope = blocks.get(memoryTopic(project, ""));
-  const topic = blocks.get(memoryTopic(project, topicTitle(item)));
-  return (scope && created <= scope.cutoff) || (topic && (topic.permanent || !item.explicit || created <= topic.cutoff));
+  if (scope && created <= scope.cutoff) return true;
+  const title = topicTitle(item);
+  const names = semantic ? aliasTitles(title, item.content) : [title];
+  return names.some(name => {
+    const topic = blocks.get(memoryTopic(project, name));
+    return topic && (topic.permanent || !item.explicit || created <= topic.cutoff);
+  });
+}
+
+function permanentlyBlocked(blocks, project, note) {
+  return blocks.size && aliasTitles(note.title, note.content).some(name =>
+    blocks.get(memoryTopic(project, name))?.permanent);
 }
 
 export async function prepareBasic(db, project, rows, notes, blocked, apply, model, profile) {
@@ -117,13 +129,14 @@ export async function prepareSemantic(db, project, rows, notes, blocked, apply, 
   const entries = [];
   const retained = new Set();
   const items = semanticGroups(rows, project).filter((item) => {
-    item.sources = item.sources.filter((r) => !forbidden(blocked, project, item, r.created_at));
+    item.sources = item.sources.filter((r) => !forbidden(blocked, project, item, r.created_at, true));
     return item.sources.length;
   });
   const conflicts = conflictingTopics(items);
   for (const item of items) {
     // Include exact repeats in conflict detection before reinforcing anything.
-    if (conflicts.has(topicTitle(item).normalize("NFKC").trim().toLowerCase())) continue;
+    if (aliasTitles(topicTitle(item), item.content).some(name =>
+      conflicts.has(name.normalize("NFKC").trim().toLowerCase()))) continue;
     const sessions = new Map();
     for (const source of item.sources) {
       const prior = sessions.get(source.session_id);
@@ -149,7 +162,7 @@ export async function prepareSemantic(db, project, rows, notes, blocked, apply, 
   if (weak.length) await db.query("UPDATE memory_pending SET candidate=true WHERE run_id=ANY($1) AND NOT candidate", [weak]);
   if (!entries.some((m) => m.explicit) && !entries.some((m) => m.sources.some((r) => r.aged)) && retained.size < 4) return;
   if (!entries.some((m) => m.explicit) && new Set(entries.flatMap((m) => m.sources.map((r) => r.session_id))).size < 2) return;
-  const eligible = notes.filter((m) => !blocked.get(memoryTopic(project, m.title))?.permanent);
+  const eligible = notes.filter((m) => !permanentlyBlocked(blocked, project, m));
   // Do not keep spending a batch on older singletons when no new signal fits.
   const first = entries.findIndex((m) => m.sources.some((r) => !r.awaiting));
   entries.unshift(...entries.splice(first, 1));
@@ -181,9 +194,19 @@ async function organize({ workspace, project }, signal) {
         entry.sources ? !entry.sources.some((v) => v.run_id === r.id && v.prompt === r.prompt) :
           candidate(r.prompt, project)?.content !== entry.content)) return false;
       const limits = await barriers(client);
-      if (source.rows.some((r) => forbidden(limits, project, entry, r.created_at))) return false;
-      const topic = memoryTopic(project, entry.title);
-      if (current.some((m) => m.id !== entry.id && (memoryTopic(project, m.title) === topic || m.content === entry.content))) return false;
+      // Check both the target and each original source: the two may have
+      // different titles, and a block could have arrived during inference.
+      for (const row of source.rows) {
+        if (forbidden(limits, project, entry, row.created_at, semantic)) return false;
+        if (semantic && limits.size) {
+          const original = signalFor(row.prompt, project);
+          if (!original || forbidden(limits, project, original, row.created_at, true)) return false;
+        }
+      }
+      const titles = m => semantic ? aliasTitles(m.title, m.content) : [m.title];
+      const topics = new Set(titles(entry).map(name => memoryTopic(project, name)));
+      if (current.some(m => m.id !== entry.id && (m.content === entry.content ||
+          titles(m).some(name => topics.has(memoryTopic(project, name)))))) return false;
     });
   }
   const profile = modelProfile(model, process.env, "off");
@@ -202,12 +225,12 @@ async function organize({ workspace, project }, signal) {
     if (semantic) {
       // Recheck all outgoing references under the same lock as edits and clears.
       if (batch.some((m) => m.sources.some((src) => !current.some((r) =>
-        r.run_id === src.run_id && r.prompt === src.prompt && !forbidden(limits, project, m, r.created_at))))) return;
+        r.run_id === src.run_id && r.prompt === src.prompt && !forbidden(limits, project, m, r.created_at, true))))) return;
       const active = await client.query(`SELECT id,revision FROM p3_memories
         WHERE workspace_id=$1 AND project_id IS NOT DISTINCT FROM $2 AND stage<>'archived'
         AND (deadline IS NULL OR deadline>now())`, [workspace,project]);
       if (plan.catalog.some(({note}) => !active.rows.some((r) => r.id === note.id && r.revision === note.revision) ||
-          limits.get(memoryTopic(project, note.title))?.permanent)) return;
+          permanentlyBlocked(limits, project, note))) return;
     } else if (batch.some((entry) => !current.some((r) => r.run_id === entry.run &&
         candidate(r.prompt, project)?.text === entry.text && !forbidden(limits, project, entry, r.created_at)))) return;
     const { rows: [key] } = await client.query(`SELECT ciphertext,revision FROM p5_model_credentials

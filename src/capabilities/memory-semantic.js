@@ -1,4 +1,5 @@
 import { candidate, extractionBody, hasCredential } from "./memory-extraction.js";
+import { aliasTitles, parseClaim, sameVerifiedClaim, supportsClaim } from "./memory-claims.js";
 import { searchMemories } from "./memory.js";
 
 // Screen every field independently, including historical Markdown. A claim is
@@ -71,7 +72,8 @@ function directory(notes) {
 export function semanticRequest(model, id, entries, notes, expand = false) {
   const expanded = expand && entries.length > 15;
   const limit = expanded ? 8000 : 5200;
-  const batch = entries.filter((entry) => safe(entry.text)).slice(0, expanded ? 30 : 15);
+  const eligible = entries.filter((entry) => safe(entry.text));
+  const batch = eligible.slice(0, expanded ? 30 : 15);
   const catalog = directory(notes);
   const packet = JSON.parse(extractionBody(model, id, []));
   packet.max_tokens = expanded ? 2000 : 1600;
@@ -121,7 +123,7 @@ export function semanticRequest(model, id, entries, notes, expand = false) {
       catalog[i].full = true;
     } else rows[i] = prior;
   }
-  return { body, batch, catalog, expanded };
+  return { body, batch, catalog, expanded, conflicts: conflictingTopics(eligible) };
 }
 
 function check(ok) {
@@ -140,15 +142,19 @@ export function conflictingTopics(entries) {
   const conflicts = new Set();
   const seen = new Map();
   for (const m of entries) {
-    const topic = key(topicTitle(m));
-    const prior = seen.get(topic);
-    if (prior) {
-      const direct = prior.title || m.title || prior.assignment || m.assignment;
-      const compatible = direct ? sameClaim(prior.content, m.content, topicTitle(m))
-        : qualifiers(prior.content) === qualifiers(m.content);
-      if (!compatible) conflicts.add(topic);
+    const title = topicTitle(m);
+    for (const name of aliasTitles(title, m.content)) {
+      const topic = key(name);
+      const prior = seen.get(topic);
+      if (prior) {
+        const direct = prior.title || m.title || prior.assignment || m.assignment;
+        const compatible = key(topicTitle(prior)) === key(title) && (direct
+          ? sameClaim(prior.content, m.content, title)
+          : qualifiers(prior.content) === qualifiers(m.content));
+        if (!compatible && !sameVerifiedClaim(prior.content, m.content)) conflicts.add(topic);
+      }
+      seen.set(topic, m);
     }
-    seen.set(topic,m);
   }
   return conflicts;
 }
@@ -192,38 +198,57 @@ function canReplace(old, next) {
 
 // Called only after the response shape and references have been validated.
 // An unverifiable suggestion is a normal no-write outcome.
-function resolveWrite(op, items, old) {
+function resolveWrite(op, items, old, catalog, reasons) {
   const first = [...items].sort((a,b) => Number(b.explicit) - Number(a.explicit) ||
     a.sources[0].created_at - b.sources[0].created_at)[0];
-  const title = old?.title ?? topicTitle(first);
+  // Existing titles and their deletion fences remain intact. A newly learned
+  // closed claim gets a stable subject when the heuristic retained the value.
+  const derived = topicTitle(first);
+  const claim = parseClaim(first.content);
+  const title = old?.title ?? (claim && !claim.titles.includes(derived) ? claim.titles[0] : derived);
   if (op === "ADD" && !safe(title)) return;
   if (op === "UPDATE" && !(items.length === 1 && first.explicit && change.test(first.text) &&
       canReplace(old, first))) return;
   const content = op === "REINFORCE" ? old.content : first.content;
-  if (!items.every((m) => (!m.title || m.title === title) && sameClaim(m.content, content, title))) return;
+  const direct = items.every((m) => (!m.title || m.title === title) && sameClaim(m.content, content, title));
+  if (!direct) {
+    if (op !== "REINFORCE") return;
+    const priorTitle = subject(clean(old.content)).slice(0, 100);
+    if (!supportsClaim(items, old, priorTitle)) {
+      reasons?.add("unverifiedClaim");
+      return;
+    }
+    const aliases = aliasTitles(title, content);
+    if (catalog.some(({note}) => note.id !== old.id &&
+        aliasTitles(note.title, note.content).some(name => aliases.includes(name)))) {
+      reasons?.add("ambiguousTarget");
+      return;
+    }
+  }
   const sources = items.flatMap((m) => m.sources);
   return { id: old?.id, revision: old?.revision, title, content, summary: content,
     kind: old?.kind ?? first.kind, sources, explicit: first.explicit,
     runs: sources.map((r) => r.run_id), explicitRuns: items.filter((m) => m.explicit).flatMap((m) => m.sources.map((r) => r.run_id)) };
 }
 
-export function semanticActions(choice, { batch, catalog }, diagnostics = {}) {
+export function semanticActions(choice, { batch, catalog, conflicts }, diagnostics = {}) {
   check(choice?.finish_reason === "stop");
   const result = JSON.parse(choice.message.content);
   check(Object.keys(result).length === 1 && Array.isArray(result.actions) && result.actions.length <= 2 * batch.length);
   const inputs = new Map(batch.map((m,i) => ["S"+(i+1),m]));
   const targets = new Map(catalog.map((m,i) => ["M"+(i+1),m]));
   const seen = new Set();
-  const blocked = conflictingTopics(batch);
+  const blocked = new Set(conflicts ?? conflictingTopics(batch));
   const proposals = new Map();
+  const { reasons } = diagnostics; // Optional set of reason codes for offline scoring.
   let invalid = 0;
   let skipped = 0;
   for (const action of result.actions) {
     const refs = Array.isArray(action?.refs) ? action.refs : [];
     const items = refs.map((ref) => inputs.get(ref)).filter(Boolean);
     const matched = targets.get(action?.target);
-    const topics = new Set(items.map((m) => key(topicTitle(m))));
-    if (matched) topics.add(key(matched.title));
+    const topics = new Set(items.flatMap(m => aliasTitles(topicTitle(m), m.content).map(key)));
+    if (matched) for (const name of aliasTitles(matched.title, matched.text)) topics.add(key(name));
     for (const ref of refs) {
       if (seen.has(ref) && inputs.has(ref)) {
         blocked.add(key(topicTitle(inputs.get(ref))));
@@ -246,13 +271,14 @@ export function semanticActions(choice, { batch, catalog }, diagnostics = {}) {
       for (const topic of topics) blocked.add(topic);
       continue;
     }
-    const entry = resolveWrite(op,items,matched?.note);
-    if (!entry || (!entry.id && catalog.some((m) => key(m.title) === key(entry.title) || m.text === entry.content))) {
+    const entry = resolveWrite(op, items, matched?.note, catalog, reasons);
+    if (!entry || (!entry.id && catalog.some(m => m.text === entry.content ||
+        aliasTitles(m.title, m.text).some(name => topics.has(key(name)))))) {
       skipped++;
       for (const topic of topics) blocked.add(topic);
       continue;
     }
-    const topic = key(entry.title);
+    const topic = key(parseClaim(entry.content)?.titles[0] ?? entry.title);
     const prior = proposals.get(topic);
     if (!prior) {
       proposals.set(topic, {op,entry,items,topics});
@@ -262,7 +288,7 @@ export function semanticActions(choice, { batch, catalog }, diagnostics = {}) {
     // group before joining, never combine corrections or different targets.
     const combined = [...prior.items, ...items];
     const merged = op === prior.op && op !== "UPDATE" && prior.entry.id === entry.id &&
-      prior.entry.title === entry.title && resolveWrite(op,combined,matched?.note);
+      prior.entry.title === entry.title && resolveWrite(op, combined, matched?.note, catalog, reasons);
     if (!merged) {
       blocked.add(topic);
       continue;
@@ -276,6 +302,7 @@ export function semanticActions(choice, { batch, catalog }, diagnostics = {}) {
     }
   }
   const writes = [...proposals.values()].filter(({topics}) => ![...topics].some((topic) => blocked.has(topic)));
+  if (writes.length < proposals.size) reasons?.add("conflict");
   diagnostics.rejected = invalid;
   diagnostics.skipped = skipped;
   check(!invalid || writes.length);
