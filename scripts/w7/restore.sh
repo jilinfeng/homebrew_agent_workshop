@@ -53,7 +53,7 @@ base=$(snapshot postgres)
 test "$(migrations postgres)" = 0
 node src/database/setup.js migrate
 node src/database/setup.js migrate
-test "$(migrations postgres)" = 7
+test "$(migrations postgres)" = 8
 test "$(snapshot postgres)" = "$base"
 docker exec "$db" createdb -U postgres rollback
 restore_test_backup rollback "$work/seed.dump"

@@ -169,6 +169,20 @@ try {
     [id]
   );
   assert.deepEqual(totals, { n: calls.length, unknown: 1 });
+  // Replacing a revision kept the note above. Adding a different document to
+  // the very same topic slot must not inherit that note or its alias filter.
+  await put("Refund-extra", "另一个文件");
+  await edit("refresh");
+  const changed = await run();
+  assert.equal(changed.pages[0].topic, page.topic);
+  assert.equal(changed.pages[0].note, null);
+  assert.equal(changed.detached[0].note, "人工批注");
+  await edit("correct", { topic: page.topic, version: changed.pages[0].version, note: "新组", blocked: [] });
+  const other = await wiki();
+  assert.equal(other.pages[0].note, "新组");
+  await api(root + "wiki", { op: "dismiss", annotationId: other.pages[0].annotation_id }, 404);
+  await edit("dismiss", { annotationId: other.detached[0].annotation_id });
+  assert.equal((await wiki()).detached.length, 0);
   console.log("Wiki integration passed", totals);
 } finally {
   server.close();
