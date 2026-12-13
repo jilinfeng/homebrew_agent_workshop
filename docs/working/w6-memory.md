@@ -116,5 +116,6 @@ FROM memory_pending WHERE due<=now();
 ### 离线验证
 
 - `node scripts/verify-semantic-load.mjs` 用 1000 个会话、10000 轮模拟单范围装批。假设起始已积压一天，资源空闲且预算充足。100 条进入候选，合并同句后剩 80 个。40 条和 100 条旧记忆两组均能完整提供精简目录。普通档 24 小时提交 30 个，积压 50 个。扩容档三批提交 80 个。这里只计算提交能力，未模拟推理质量或实际写入率。
+- `node scripts/compare-memory.mjs plan full` 仅规划两组请求。使用 `score full <实验目录>` 可离线复算真实模型候选，区分模型选中旧目标和本地校验通过。[v0.7.2 评测记录](../plan/0.7.2实施与验收.md#本轮执行结果)说明抽样、用量和局限。
 - `node scripts/evaluate-memory.mjs` 检查 100 组合成样本。加 `export` 输出 JSONL 测试请求，模型名 offline 需由测试运行器替换。用 `node scripts/evaluate-memory.mjs score responses.json` 对按样本 id 索引的首个 choice 对象评分。仅比较受约束动作和目标匹配，不替代人工标注、真实模型对照和前台使用评测。脚本本身不访问外部端点。
 - `W6_TEST_ORGANIZER=1 bash scripts/verify-workbench.sh` 验证受限 Worker 和模拟模型。`MEMORY_SEMANTIC=1 MEMORY_ORGANIZER_MODEL=qwen bash scripts/verify-workbench.sh` 验证 Web 授权、召回和计量。试用前先执行 `npm run build:web`。

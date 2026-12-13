@@ -2,7 +2,7 @@
 
 自托管的个人 AI 助手。每个普通账号有一个私有工作区，可以跨设备继续聊天、处理项目文件、让定时任务交付结果。管理员用独立账号配置模型、控制用量和排查运行问题。
 
-**当前基线为 `v0.7.1`（2026-12-13）。** [查看管理端与用户端待办](plan/README.md) · [本地启动](working/p1-workbench.md#compose-启动) · [生产部署与恢复](working/gitflow-and-deploy.md)
+**当前基线为 `v0.7.1`（2026-12-13）。** [查看管理端与用户端待办](plan/README.md) · [v0.7.2 开发进度与评测](plan/0.7.2实施与验收.md#本轮执行结果) · [本地启动](working/p1-workbench.md#compose-启动) · [生产部署与恢复](working/gitflow-and-deploy.md)
 
 ## 用户端
 
