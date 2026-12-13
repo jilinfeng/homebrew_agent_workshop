@@ -8,6 +8,7 @@ import {
   Mail, Menu, MessageCircle, PanelRightOpen, Plus, Search, ShieldCheck, Sparkles, Square, X,
 } from "lucide-react";
 import { brandName, defaultLocale, isLocale, translations } from "./i18n.js";
+import SidebarHistory, { recentTime } from "./sidebar-history.jsx";
 import { KnowledgePicker, KnowledgeRefs } from "./knowledge-picker.jsx";
 import Knowledge from "./knowledge.jsx";
 import AutomationPanel from "./automations.jsx";
@@ -36,17 +37,8 @@ const modelLabels = [
 ];
 const starterIcons = [ListTodo, CalendarDays, Mail];
 
-function recentTime(value, locale, copy) {
-  const date = new Date(value);
-  const today = new Date();
-  if (date.toDateString() === today.toDateString()) return new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" }).format(date);
-  today.setDate(today.getDate() - 1);
-  if (date.toDateString() === today.toDateString()) return copy.yesterday;
-  return new Intl.DateTimeFormat(locale, { month: "numeric", day: "numeric" }).format(date);
-}
-
 function Sidebar({ onKnowledge, onSignOut, chats, activeId, open, onClose, onNew, onSearch, onSelect, onAutomation, automation, onCapabilities,
-  capabilities, locale, copy, onProjects, projects, notifications, onNotifications }) {
+  capabilities, locale, copy, onProjects, projects, directory, activeProjectId, notifications, onNotifications }) {
   return (
     <>
       {open && <button className="nav-backdrop" aria-label={copy.closeNavigation} onClick={onClose} />}
@@ -57,15 +49,14 @@ function Sidebar({ onKnowledge, onSignOut, chats, activeId, open, onClose, onNew
           <button type="button" className="icon-button close-nav" aria-label={copy.closeNavigation} onClick={onClose}><X size={19} /></button>
         </div>
 
-        <button type="button" className="new-task" onClick={onNew}><Plus size={18} />{copy.newTask}</button>
-        <button type="button" className="search-entry" onClick={onSearch}>
-          <Search size={16} /><span>{copy.search}</span><kbd>⌘ K</kbd>
-        </button>
+        <div className="sidebar-actions">
+          <button type="button" className="new-task" onClick={() => onNew()}><Plus size={18} />{copy.newTask}</button>
+          <button type="button" className="search-entry" aria-label={copy.search} title={copy.search} onClick={onSearch}>
+            <Search size={16} /><span>{copy.search}</span><kbd>⌘ K</kbd>
+          </button>
+        </div>
 
         <nav className="feature-links" aria-label={copy.features}>
-          {onProjects && <button type="button" className="feature-link projects-entry" aria-current={projects ? "page" : undefined} onClick={onProjects}>
-            <FolderOpen size={17} strokeWidth={1.7} /><span>{projectCopy[locale].title}</span>
-          </button>}
           <button type="button" className="feature-link automation-entry" aria-current={automation ? "page" : undefined} onClick={onAutomation}>
             <CalendarDays size={17} strokeWidth={1.7} /><span>{copy.links[0]}</span>
           </button>
@@ -80,18 +71,8 @@ function Sidebar({ onKnowledge, onSignOut, chats, activeId, open, onClose, onNew
           </button>
         </nav>
 
-        <section className="recents" aria-label={copy.recent}>
-          <div className="section-label recents-label"><span>{copy.recent}</span><button type="button" className="icon-button" onClick={onSearch} aria-label={copy.findRecent} title={copy.findRecent}><Search size={15} /></button></div>
-          <div className="recents-list">
-            {chats.length ? chats.map((chat) => (
-              <button type="button" key={chat.id} className={"recent-item" + (chat.id === activeId ? " is-selected" : "")} aria-current={chat.id === activeId ? "page" : undefined} onClick={() => onSelect(chat.id)}>
-                <MessageCircle size={15} strokeWidth={1.7} />
-                <span title={chat.title}>{chat.title}</span>
-                <time dateTime={chat.updatedAt}>{recentTime(chat.updatedAt, locale, copy)}</time>
-              </button>
-            )) : <p className="empty-recents">{copy.recentEmpty}</p>}
-          </div>
-        </section>
+        <SidebarHistory api={requestApi} {...{ chats, locale, activeId, activeProjectId, onSelect, onNew, onSearch,
+          directory, projects, onProjects }} />
 
         <div className="sidebar-footer">
           <button type="button" className="sidebar-sign-out" onClick={onSignOut}>
@@ -961,7 +942,8 @@ function PersonalWorkbench({ workspaceId, chatSandbox, locale, toggleLanguage, e
   return (
     <div className={`workbench${drawer.open ? " with-files-drawer" : ""}`}>
       <Sidebar onKnowledge={() => { setNavOpen(false); setKnowledge({}); }} onSignOut={signOut} chats={chats} activeId={chatScreen ? activeId : null} automation={automationOpen} capabilities={capabilitiesOpen} open={navOpen} onClose={() => setNavOpen(false)}
-        onNew={() => startNew()} onSearch={() => setSearchOpen(true)} onSelect={selectChat} onAutomation={() => showAutomation()} onCapabilities={showCapabilities} locale={locale} copy={copy}
+        onNew={startNew} directory={projectDirectory} activeProjectId={chatScreen ? project?.id : null}
+        onSearch={() => setSearchOpen(true)} onSelect={selectChat} onAutomation={() => showAutomation()} onCapabilities={showCapabilities} locale={locale} copy={copy}
         projects={projectsOpen} onProjects={chatSandbox ? showProjects : null} notifications={notificationsOpen} onNotifications={showNotifications} />
       <main className="main-panel"
         onDragOver={(event) => {
