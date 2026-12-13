@@ -235,3 +235,42 @@ test("structured aliases respect vetoes across the ready window, topic bans and 
   const added = decide(p, ...["S1", "S2"].map((id) => ({ op: "ADD", refs: [id] })));
   assert.deepEqual(added.map((entry) => entry.title), ["合同保留期", "合同打印方式"]);
 });
+
+test("attribute titles allow complete matches only and stay subject to forgetting", async () => {
+  for (const [title, content, right, wrong] of [
+    ["重量上限", "包裹重量必须低于六公斤", "以后包裹一定要轻于6千克", "以后包裹一定要不超过6千克"],
+    ["座位偏好", "国际订票首选靠窗座位", "以后国际买票优先选窗边位子", "以后国内买票优先选窗边位子"],
+    ["打印约定", "报告必须单面打印", "以后报告务必印在纸的单面", "以后报告尽量印在纸的单面"],
+    ["合同保留期", "本地合同保留二周", "以后本地合约保存14日", "以后云端合约保存14日"],
+  ]) {
+    const old = { ...note, title, content };
+    assert.equal(decide(plan([right], [old]), vote("S1"))[0]?.title, title);
+    assert.deepEqual(decide(plan([wrong], [old]), vote("S1")), []);
+    assert.deepEqual(decide(plan([right], [{ ...old, title: "未核对的主题" }]), vote("S1")), []);
+    assert.equal(await prepare([right], [], new Map([[memoryTopic(null, title), { permanent: true }]])), undefined);
+  }
+});
+
+test("whole predicates preserve bounds, counts, units, directions and subjects", async () => {
+  for (const [title, content, right, wrong] of [
+    ["校验", "校验失败立即终止", "以后校验不成功就马上停止", "以后校验不成功就马上重试"],
+    ["出门", "出门前关灯", "以后离家之前熄灯", "以后离家之后熄灯"],
+    ["日期", "日期先日再月最后年", "以后日历标注遵循DMY的次序", "以后日历标注遵循MDY的次序"],
+    ["摘要", "摘要两端对齐", "以后摘要左右边界都排整齐", "以后摘要左对齐"],
+    ["晨练", "晨练时长定为一小时", "以后晨练设为60分钟", "以后晨练至少60分钟"],
+    ["洗床单", "每三周清洗两次床单", "以后每隔21天洗2回床单", "以后每隔21天洗一回床单"],
+    ["大纲", "大纲最多四级", "以后大纲层数上限为4层", "以后大纲层数下限为4层"],
+    ["封面", "封面宽高相等", "以后封面宽高比为1比1", "以后海报宽高比为1比1"],
+    ["照片", "照片采用PNG", "以后相片存成便携式网络图形格式", "以后相片存成JPEG格式"],
+    ["讲义", "讲义使用竖版", "以后讲义按高大于宽排布", "以后讲义按宽大于高排布"],
+    ["工单", "工单按后进先出处理", "以后工单依LIFO规则管理", "以后工单依FIFO规则管理"],
+  ]) {
+    const old = { ...note, title, content };
+    assert.equal(decide(plan([right], [old]), vote("S1"))[0]?.content, content);
+    for (const text of [wrong, right + "仅限工作日", right.replace("以后", "以后不要")]) {
+      assert.deepEqual(decide(plan([text], [old]), vote("S1")), [], text);
+    }
+    assert.deepEqual(decide(plan([right, wrong], [old]), vote("S1", "S2")), []);
+    assert.equal(await prepare([right, right + "仅限工作日"], [old], new Map()), undefined, right);
+  }
+});

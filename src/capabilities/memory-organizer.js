@@ -6,7 +6,7 @@ import { modelBinding } from "../agent-runtime/model-credentials.js";
 import { modelProfile } from "../agent-runtime/pi-session.js";
 import { decryptCredential } from "./credentials.js";
 import { aliasTitles } from "./memory-claims.js";
-import { conflictingTopics, semanticActions, semanticGroups, semanticRequest, signalFor, topicTitle } from "./memory-semantic.js";
+import { conflictingTopics, semanticActions, semanticGroups, rankedSemanticRequest, signalFor, topicTitle } from "./memory-semantic.js";
 import { candidate, extractionBody, selectedEvidence } from "./memory-extraction.js";
 import { maintainScope, listMemories, memoryTopic, saveLearnedMemory } from "./memory.js";
 import { memorySettings, organizerModel } from "./memory-settings.js";
@@ -125,7 +125,7 @@ export async function prepareBasic(db, project, rows, notes, blocked, apply, mod
   return { batch, body };
 }
 
-export async function prepareSemantic(db, project, rows, notes, blocked, apply, model, profile) {
+export async function prepareSemantic(db, project, rows, notes, blocked, apply, model, profile, scope) {
   const entries = [];
   const retained = new Set();
   const items = semanticGroups(rows, project).filter((item) => {
@@ -166,7 +166,7 @@ export async function prepareSemantic(db, project, rows, notes, blocked, apply, 
   // Do not keep spending a batch on older singletons when no new signal fits.
   const first = entries.findIndex((m) => m.sources.some((r) => !r.awaiting));
   entries.unshift(...entries.splice(first, 1));
-  return semanticRequest(model, profile.id, entries, eligible, process.env.MEMORY_EXPAND_BATCH === "1");
+  return rankedSemanticRequest(model, profile.id, entries, eligible, process.env.MEMORY_EXPAND_BATCH === "1", scope);
 }
 
 async function organize({ workspace, project }, signal) {
@@ -211,7 +211,7 @@ async function organize({ workspace, project }, signal) {
   }
   const profile = modelProfile(model, process.env, "off");
   const plan = semantic
-    ? await prepareSemantic(db, project, rows, notes, blocked, apply, model, profile)
+    ? await prepareSemantic(db, project, rows, notes, blocked, apply, model, profile, [workspace, project, version])
     : await prepareBasic(db, project, rows, notes, blocked, apply, model, profile);
   if (!plan) return;
   const { batch, body, expanded = false } = plan;

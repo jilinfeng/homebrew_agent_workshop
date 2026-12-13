@@ -1,5 +1,6 @@
 import { candidate, extractionBody, hasCredential } from "./memory-extraction.js";
 import { aliasTitles, compareClaims, parseClaim, supportsClaim } from "./memory-claims.js";
+import { vectorScores } from "./memory-vectors.js";
 import { searchMemories } from "./memory.js";
 
 // Screen every field independently, including historical Markdown. A claim is
@@ -69,7 +70,53 @@ function directory(notes) {
   });
 }
 
-export function semanticRequest(model, id, entries, notes, expand = false) {
+// Each source gets its own shortlist. Exact structured matches come first,
+// then a blend of vector similarity and reciprocal lexical rank. Only the
+// allocation of full rows changes, never the catalog numbering or write rules.
+function detailOrder(catalog, batch, vectors) {
+  const candidates = catalog.flatMap(({ note, text, title, readonly }, i) =>
+    text ? [{ i, note, text, title, readonly, claim: parseClaim(text) }] : []);
+  // Resolve equal lexical ranks independently of recency and input order.
+  candidates.sort((a,b) => Number(a.readonly) - Number(b.readonly) ||
+    a.title.localeCompare(b.title) || a.text.localeCompare(b.text));
+  const notes = candidates.map(m => m.note);
+  const queues = batch.map(({ text }, q) => {
+    const claim = parseClaim(text);
+    const ranks = new Map(searchMemories(notes, text).map((m,i) => [m.id, i]));
+    return candidates.map(m => {
+      const rank = ranks.get(m.note.id);
+      const lexical = rank == null ? 0 : 1 / (1 + rank);
+      const dense = Math.max(0, (vectors[q]?.get(m.note.id) ?? 0) - 0.5);
+      const exact = claim && compareClaims(claim, m.claim) === "equivalent";
+      return { ...m, score: (exact ? 10 : 0) + lexical + dense * 8 };
+    }).sort((a,b) => b.score - a.score);
+  });
+  const seen = new Set();
+  const templates = new Set();
+  const first = [], rest = [];
+  for (let rank = 0; rank < candidates.length; rank++) {
+    for (const queue of queues) {
+      const { i, text } = queue[rank];
+      if (seen.has(i)) continue;
+      seen.add(i);
+      const template = text.replace(/[0-9]+/gu, "#");
+      (rank && templates.has(template) ? rest : first).push(i);
+      templates.add(template);
+    }
+  }
+  return first.concat(rest);
+}
+
+export async function rankedSemanticRequest(model, id, entries, notes, expand, scope) {
+  const plan = semanticRequest(model, id, entries, notes, expand);
+  if (!plan?.catalog.some(m => m.text && !m.full)) return plan;
+  const eligible = plan.catalog.filter(m => m.text).map(m => m.note);
+  const scores = await vectorScores(plan.batch.map(m => m.text), eligible, scope, 1200);
+  if (!scores.length) return plan;
+  return { ...semanticRequest(model, id, entries, notes, expand, scores), reranked: true };
+}
+
+export function semanticRequest(model, id, entries, notes, expand = false, vectors = []) {
   const expanded = expand && entries.length > 15;
   const limit = expanded ? 8000 : 5200;
   const eligible = entries.filter((entry) => safe(entry.text));
@@ -94,26 +141,7 @@ export function semanticRequest(model, id, entries, notes, expand = false) {
     body = render();
   }
   if (!batch.length) return null;
-  // Fill the directory in retrieval order, never truncating a summary.
-  const byId = new Map(catalog.map((m,i) => [m.note.id,i]));
-  const ranked = searchMemories(catalog.map((m) => m.note), batch.map((m) => m.text).join(" "));
-  // A repeated template must not take every detail slot. Keep all headings
-  // visible and give each distinct summary a turn before repeating one.
-  const seen = new Set();
-  const indexes = [...new Set([...ranked.map((m) => byId.get(m.id)), ...catalog.keys()])];
-  const repeated = [];
-  const order = indexes.filter((i) => {
-    const text = catalog[i].text;
-    if (seen.has(text)) {
-      repeated.push(i);
-      return false;
-    }
-    seen.add(text);
-    return true;
-  });
-  order.push(...repeated);
-  for (const i of order) {
-    if (!catalog[i].text) continue;
+  for (const i of detailOrder(catalog, batch, vectors)) {
     const prior = rows[i];
     const m = catalog[i];
     rows[i] = `${m.readonly ? "R" : "M"}${i+1}|${m.title}|${m.text}`;

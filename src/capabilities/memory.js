@@ -1,3 +1,4 @@
+import { compareClaims, parseClaim } from "./memory-claims.js";
 import { capacityVictim, lifecycle } from "./memory-lifecycle.js";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
@@ -239,7 +240,7 @@ const relatedTerms = [
 ];
 const generalPreference = /回复语言|回答语言|语言偏好|输出格式|回答风格|回复风格|答复风格|称呼|语言习惯|^(?:language|response style|format|output format)$/iu;
 
-export function searchMemories(items, topic, preferences = false) {
+function lexicalScores(items, topic, preferences) {
   const normalize = (s) => s.normalize("NFKC").toLowerCase();
   const query = normalize(topic.trim());
   const words = new Set(query.match(/[a-z0-9_]+/g));
@@ -261,5 +262,27 @@ export function searchMemories(items, topic, preferences = false) {
     if (query && body.includes(query)) score += 8;
     for (const word of words) score += title.includes(word) ? 4 : body.includes(word) ? 1 : 0;
     return { item, score };
-  }).filter(({ score }) => score > 0).sort((a, b) => b.score - a.score).map(({ item }) => item);
+  });
+}
+
+export function searchMemories(items, topic, preferences = false, vectors) {
+  const ranked = lexicalScores(items, topic, preferences);
+  if (vectors?.size) {
+    // A close neighbour may reorder lexical hits. Adding an entirely new
+    // note to chat requires a strong unique winner, even for explicit search.
+    const [best, second = 0] = [...vectors.values()].sort((a,b) => b-a);
+    const parsed = parseClaim(topic);
+    for (const row of ranked) {
+      const similarity = vectors.get(row.item.id);
+      if (similarity == null) continue;
+      if (parsed) {
+        const match = compareClaims(parsed, parseClaim(row.item.content));
+        if (match === "equivalent") row.score += 12;
+        else if (match !== "unknown") continue;
+      }
+      const clear = similarity === best && best >= (vectors.size === 1 ? 0.75 : 0.68) && best - second >= 0.06;
+      if (row.score || clear) row.score += Math.max(0, similarity - 0.55) * 24;
+    }
+  }
+  return ranked.filter(({ score }) => score > 0).sort((a, b) => b.score - a.score).map(({ item }) => item);
 }

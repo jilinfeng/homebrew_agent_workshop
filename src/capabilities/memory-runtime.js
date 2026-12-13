@@ -4,6 +4,7 @@ import { tokenEstimate } from "../usage/runtime.js";
 import { database } from "../database/client.js";
 import { RequestError } from "../workbench/request.js";
 import { digest } from "./memory-files.js";
+import { vectorScores } from "./memory-vectors.js";
 import { visibleMemory, recallScope, saveMemory, searchMemories, validateMemory } from "./memory.js";
 import { memoryEndpoint, memorySettings } from "./memory-settings.js";
 
@@ -31,8 +32,8 @@ function visibleNotes(items) {
   return [...unique.values()];
 }
 
-export function memorySelection(items, topic) {
-  const ranked = searchMemories(visibleNotes(items), topic, true);
+export function memorySelection(items, topic, vectors) {
+  const ranked = searchMemories(visibleNotes(items), topic, true, vectors);
   const selected = [];
   const deferred = [];
   const values = [];
@@ -101,13 +102,17 @@ export async function prepareMemory(run, topic, writable, checkpoint) {
 }
 
 async function loadMemory(run, topic, writable, checkpoint) {
+  const deadline = performance.now() + 70;
   const workspace = run.workspace_id;
   const settings = await memorySettings(workspace);
   if (!settings.enabled || settings.excluded.includes(run.project_id) || !settings.models.includes(run.model)) return disabled;
   const items = await recallScope(workspace, run.project_id);
   const managing = /(?:搜索|查询|列出|管理|编辑|修改|查看|删除|写入|保存).{0,8}记忆|请记住|\b(?:search|list|edit|manage|show|delete)\b[\w ]{1,12}\bmemor(?:y|ies)\b/iu.test(topic);
   const overrides = writable && !managing && /(?:这次|本次|临时|this time).{0,40}(?:改为|改成|换成|instead)/iu.test(topic);
-  const selection = memorySelection(overrides ? [] : items, topic);
+  const visible = overrides ? [] : visibleNotes(items);
+  const scopeKey = settings.semantic && !overrides && [workspace, run.project_id, settings.version];
+  const [vectors] = await vectorScores([topic], visible, scopeKey, Math.min(24, deadline - performance.now()));
+  const selection = memorySelection(visible, topic, vectors);
   if (run.project_id) selection.files.project ??= {};
   const endpoint = memoryEndpoint(run.model);
   const stamp = digest(JSON.stringify([endpoint, settings.version, run.project_id]));
@@ -160,7 +165,10 @@ async function loadMemory(run, topic, writable, checkpoint) {
         limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 10 })) }, async (args) => {
         if (!managing && ++searches > 1) return { exhausted: true, results: [] };
         await guard();
-        return searchMemories(visibleNotes(items).filter((m) => !args.scope || args.scope === scopeOf(m)), args.query)
+        const allowed = visibleNotes(items).filter((m) => !args.scope || args.scope === scopeOf(m));
+        const [scores] = await vectorScores([args.query], allowed, scopeKey, 100);
+        if (scopeKey && process.env.MEMORY_VECTOR_SOCKET) await guard();
+        return searchMemories(allowed, args.query, false, scores)
           .slice(0, args.limit ?? 5).map((m) => {
             const group = scopeOf(m);
             const path = selection.files[group]?.[m.id] && selection.refs.some((ref) => ref.id === m.id && ref.revision === m.revision)

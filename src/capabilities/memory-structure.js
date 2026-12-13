@@ -4,6 +4,14 @@ const objects = [
   ["备份", "备份文件"], ["日志"], ["操作日志", "操作记录"], ["访问日志"], ["审计日志"],
   ["报告"], ["讲义"], ["合同", "合约"], ["文档"], ["发票"], ["收据"],
   ["包裹"], ["行李"], ["书单", "图书清单"], ["期刊目录"], ["照片", "相片"], ["录像"],
+  ["午睡", "中午小憩"], ["晨练"], ["午休"], ["冥想"], ["会议"], ["休息"],
+  ["目录", "章节索引"], ["导航"], ["菜单"], ["大纲"],
+  ["头像", "个人资料图"], ["封面"], ["缩略图"], ["海报"], ["屏幕截图", "截屏", "截图"], ["设计稿"],
+  ["幻灯片", "演示文稿"], ["手册"], ["库存", "存货"], ["工单"], ["队列"],
+  ["打包", "制作软件包"], ["测试"], ["编译"], ["校验"], ["同步"],
+  ["入睡", "睡觉"], ["出门", "离家"], ["回家"], ["起床"],
+  ["日期", "日历标注"], ["文件名日期"], ["生效日期"], ["截止日期"],
+  ["正文", "主体段落"], ["图注"], ["标题"], ["脚注"], ["摘要"],
   ["出差", "商务旅行"], ["旅行"], ["通勤"], ["发版", "发布"], ["订票", "买票"], ["订餐"],
 ];
 const names = new Map(objects.flatMap((group) => group.map((name) => [name, group])));
@@ -26,11 +34,27 @@ function integer(text) {
   return (tens ? digit(tens) : 1) * 10 + (units ? digit(units) : 0);
 }
 
+// Split the verb and object around the frequency word. Do not normalize
+// "twice per fortnight" to "once per week" or infer a missing count.
+const chores = [
+  ["洗车", ["车", "汽车"]], ["洗窗", ["窗户"]], ["洗鞋", ["鞋", "鞋子"]], ["洗床单", ["床单"]],
+];
+function periodic(plain) {
+  const match = plain.match(/^每(?:隔)?([0-9一二两三四五六七八九十]{1,3})(天|日|周|星期)(?:洗|清洗|清洁)([0-9一二两三四五六七八九十]{1,3})(?:次|回)(.+)$/u);
+  if (!match) return;
+  const [, amount, unit, count, object] = match;
+  const subject = chores.find(([, names]) => names.includes(object))?.[0];
+  const days = integer(amount) * (["周", "星期"].includes(unit) ? 7 : 1);
+  const times = integer(count);
+  if (!subject || !days || !times) return;
+  return { subject, aliases: [subject], rest: plain, scope: "", strength: "", interval: days + "天" + times + "次" };
+}
+
 function parts(text) {
   const plain = text.replace(/^(?:以后|今后|请记住|长期)/u, "");
   const prefix = plain.startsWith("默认") ? "默认" : "";
   const match = head.exec(plain.slice(prefix.length));
-  if (!match) return;
+  if (!match) return periodic(plain);
   const [, scope = "", name, modal = "", rest] = match;
   const aliases = names.get(name);
   return { aliases, subject: aliases[0], scope, strength: prefix + (strengthNames.get(modal) ?? modal), rest };
@@ -41,9 +65,27 @@ function parts(text) {
 export function objectAliases(text) {
   if (!text || text.length > 160) return;
   const item = parts(text.normalize("NFKC").trim().replace(/^(以后|今后)?(?:不要|禁止|不再|别)/u, ""));
-  if (!item) return;
+  if (!item) {
+    const s = text.normalize("NFKC");
+    if (/每.*(?:洗|清洁)/u.test(s)) {
+      const veto = chores.filter(([, names]) => names.some(name => s.includes(name)))
+        .flatMap(([subject]) => [subject, subject + "频率"]);
+      if (veto.length) return veto;
+    }
+    return;
+  }
   const { aliases, scope, rest } = item;
   const attributes = [
+    ["失败处理", /失败|不成功/u],
+    ["照明", /灯/u],
+    ["对齐", /对齐|排整齐/u],
+    ["频率", /^每/u],
+    ["时长", /时长|分钟|小时|限定/u],
+    ["层次", /层|级|深度/u],
+    ["比例", /宽高|比例|长宽/u],
+    ["方向", /横版|竖版|宽大于高|高大于宽/u],
+    ["格式", /格式|PNG|JPEG|存成/u],
+    ["顺序", /FIFO|LIFO|先出|先年|先日|先月|YMD|DMY|MDY/u],
     ["保留期", /保留|保存|存.{1,4}(?:天|日|周|星期)/u],
     ["打印方式", /打印|印在纸/u],
     ["重量", /重量|低于|轻于|公斤|千克|斤/u],
@@ -64,8 +106,54 @@ export function parseStructure(text) {
     // A document can have both a retention policy and a print policy. Use
     // attribute-specific names for collisions but also honor older topic bans.
     const topics = aliases.map((name) => scope + name + attribute);
-    const titles = [...topics, ...[...aliases, ...extra].map((name) => scope + name)];
+    const titles = [...new Set([...topics, ...[...aliases, ...extra].map((name) => scope + name),
+      ...aliases.map(name => name + attribute), ...extra])];
     return { subject, attribute, value, scope, strength, titles, topics, structured: true };
+  }
+
+  if (item.interval) return claim("频率", item.interval);
+  if (["打包", "测试", "编译", "校验", "同步"].includes(subject)) {
+    const m = rest.match(/^(?:失败|不成功)(?:时|就)?(立即|马上)(终止|停下|停止|重试)$/u);
+    if (m) return claim("失败处理", m[2] === "重试" ? "立即重试" : "立即停止", subject === "打包" ? ["构建"] : []);
+  }
+  if (["入睡", "起床", "出门", "回家"].includes(subject)) {
+    const m = rest.match(/^之?(前|后)(熄灯|关灯|开灯)$/u);
+    if (m) return claim("照明", m[1] + (m[2] === "开灯" ? "开" : "关"), subject === "入睡" ? ["夜间照明"] : []);
+  }
+  if (["日期", "文件名日期", "生效日期", "截止日期"].includes(subject)) {
+    const m = rest.match(/^(?:先([年月日])再([年月日])最后([年月日])|(?:按|遵循)(YMD|MDY|DMY)(?:的)?(?:次序|顺序))$/u);
+    if (m && m[4]) return claim("顺序", m[4]);
+    if (m && new Set(m.slice(1, 4)).size === 3)
+      return claim("顺序", m.slice(1, 4).map(part => ({ 年: "Y", 月: "M", 日: "D" })[part]).join(""));
+  }
+  if (["正文", "图注", "标题", "脚注", "摘要"].includes(subject)) {
+    const m = rest.match(/^(两端对齐|左对齐|右对齐|左右边界都排整齐|居中)$/u);
+    if (m) return claim("对齐", m[1] === "左右边界都排整齐" ? "两端对齐" : m[1], ["排版"]);
+  }
+  if (["午睡", "午休", "晨练", "冥想", "休息", "会议"].includes(subject)) {
+    const m = rest.match(/^(?:时长|时间)?(限定|定为|设为|为|最多|至少)([0-9一二两三四五六七八九十]{1,3})(分钟|分|小时)$/u);
+    if (m && integer(m[2])) {
+      const bound = ["最多", "至少"].includes(m[1]) ? m[1] : "";
+      return claim("时长", bound + integer(m[2]) * (m[3] === "小时" ? 60 : 1) + "分钟",
+        subject === "午睡" ? ["午休"] : []);
+    }
+  }
+  if (["目录", "导航", "菜单", "大纲"].includes(subject)) {
+    const m = rest.match(/^(?:深度|层数)?(最多|至少|上限为|下限为)([0-9一二两三四五六七八九十]{1,3})(层|级)$/u);
+    if (m && integer(m[2])) return claim("层次", (["最多", "上限为"].includes(m[1]) ? "最多" : "至少") + integer(m[2]));
+  }
+  if (["头像", "封面", "缩略图", "海报", "照片", "屏幕截图", "设计稿"].includes(subject)) {
+    if (/^的?(?:宽高相等|(?:长宽|宽高)比(?:设为|为)(?:一比一|1比1))$/u.test(rest)) return claim("比例", "正方形");
+    const m = rest.match(/^(?:存成|采用|保存为|使用)(PNG|便携式网络图形|JPEG)(?:格式)?$/u);
+    if (m) return claim("格式", m[1] === "JPEG" ? "JPEG" : "PNG");
+  }
+  if (["幻灯片", "手册", "报告", "海报", "文档", "讲义"].includes(subject)) {
+    const m = rest.match(/^(?:(?:使用|采用)(横版|竖版)|按(宽大于高|高大于宽)排布)$/u);
+    if (m) return claim("方向", m[1] ?? (m[2] === "宽大于高" ? "横版" : "竖版"), ["页面方向"]);
+  }
+  if (["库存", "队列", "工单"].includes(subject)) {
+    const m = rest.match(/^(?:按|依)(先进先出|后进先出|FIFO|LIFO)(?:规则)?(?:处理|管理)$/u);
+    if (m) return claim("顺序", ["FIFO", "先进先出"].includes(m[1]) ? "FIFO" : "LIFO", subject === "库存" ? ["仓储"] : []);
   }
 
   if (["备份", "日志", "操作日志", "访问日志", "审计日志", "文档", "合同"].includes(subject)) {
@@ -78,7 +166,7 @@ export function parseStructure(text) {
   }
   if (["报告", "讲义", "文档", "合同", "发票", "收据"].includes(subject)) {
     const match = rest.match(/^(?:(单面|双面)打印|印在纸的(正反两面|单面))$/u);
-    if (match) return claim("打印方式", match[1] ?? (match[2] === "单面" ? "单面" : "双面"));
+    if (match) return claim("打印方式", match[1] ?? (match[2] === "单面" ? "单面" : "双面"), ["打印方式", "打印约定"]);
   }
   if (["包裹", "行李"].includes(subject)) {
     const match = rest.match(/^(?:重量)?(必须|一定要|最好|尽量)?(低于|轻于|不超过|高于|重于|至少)([0-9一二两三四五六七八九十]{1,3})(公斤|千克|斤)$/u);
@@ -89,6 +177,7 @@ export function parseStructure(text) {
       const comparison = { 轻于: "低于", 重于: "高于" }[op] ?? op;
       const result = claim("重量", comparison + n + (unit === "千克" ? "公斤" : unit));
       if (modal) result.strength = strengthNames.get(modal) ?? modal;
+      if (["低于", "不超过"].includes(comparison) && !result.strength.includes("禁止")) result.titles.push("重量上限");
       return result;
     }
   }
@@ -102,7 +191,7 @@ export function parseStructure(text) {
   }
   if (["订票", "订餐"].includes(subject)) {
     const match = rest.match(/^(?:选)?(靠窗|窗边|靠走道|靠过道)(?:的)?(?:座位|位子)$/u);
-    if (match && strength) return claim("座位", ["靠窗", "窗边"].includes(match[1]) ? "靠窗" : "靠过道");
+    if (match && strength) return claim("座位", ["靠窗", "窗边"].includes(match[1]) ? "靠窗" : "靠过道", strength === "优先" ? ["座位偏好"] : []);
   }
   if (subject === "发版" && /^(?:按(?:语义化规范|语义化版本规范|SemVer)编号|采用SemVer)$/u.test(rest))
     return claim("版本号", "SemVer", ["版本"]);
