@@ -162,3 +162,76 @@ test("learning either wording first keeps a usable subject and supports the reve
   const [entry] = decide(plan(["以后连接超时为1分钟"], [legacy]), vote("S1"));
   assert.equal(entry.title, legacy.title);
 });
+
+test("structured paraphrases preserve the stored note in both directions", () => {
+  const add = { op: "ADD", refs: ["S1"] };
+  for (const [a, b, title] of [
+    ["以后云端备份必须保留两周", "今后云端备份文件务必保存14日", "云端备份保留期"],
+    ["以后审计日志保留二十一天", "请记住审计日志存3星期", "审计日志保留期"],
+    ["今后发票一定得双面打印", "长期发票必须印在纸的正反两面", "发票打印方式"],
+    ["以后国际行李必须低于八公斤", "以后国际行李重量一定要轻于8千克", "国际行李重量"],
+    ["今后照片按拍摄时间降序排列", "以后相片依拍摄时刻降序排序", "照片排序"],
+    ["以后通勤首选地铁", "以后通勤优先乘坐地铁", "通勤交通方式"],
+    ["以后长途订票优先选靠过道座位", "以后长途买票首选靠走道的位子", "长途订票座位"],
+    ["以后发版按SemVer编号", "以后发布采用SemVer", "发版版本号"],
+  ]) {
+    for (const [first, next] of [[a, b], [b, a]]) {
+      const [added] = decide(plan([first], []), add);
+      assert.equal(added?.title, title, first);
+      const saved = { ...note, ...added, id: "saved" };
+      const [result] = decide(plan([next], [saved]), vote("S1"));
+      assert.equal(result?.id, saved.id, next);
+      assert.equal(result.content, saved.content);
+      assert.deepEqual(result.explicitRuns, ["r0"]);
+      assert.deepEqual(decide(plan([next], [saved]), add), []);
+      assert.deepEqual(decide(plan([next], [saved]), { ...vote("S1"), op: "UPDATE" }), []);
+    }
+  }
+});
+
+test("structural mismatch, unsupported wording and partial support never reinforce", () => {
+  const backup = { ...note, title: "备份", content: "备份必须保留八天" };
+  const right = "以后备份文件必须保存8日";
+  for (const text of [
+    "以后日志必须保留八天", "以后本地备份必须保留八天", "以后备份尽量保存八日",
+    "以后备份必须保留八周", "以后备份必须保留至少八天", "以后备份不得保留八天",
+    "以后备份必须保留八天仅限测试", "以后备份必须保留八天并加密", "以后备份必须保留０８天",
+  ]) {
+    assert.deepEqual(decide(plan([text], [backup]), vote("S1")), [], text);
+    assert.deepEqual(decide(plan([right, text], [backup]), vote("S1", "S2")), [], text);
+  }
+  for (const [title, content, text] of [
+    ["包裹", "包裹重量必须低于五公斤", "以后包裹必须不超过五千克"],
+    ["行李", "行李必须轻于五千克", "以后行李重量必须低于五斤"],
+    ["出差", "出差优先坐飞机", "以后出差只能乘坐飞机"],
+    ["照片", "照片按大小排序", "以后照片按大小升序排列"],
+    ["发布", "发布默认采用SemVer", "以后发布采用SemVer"],
+    ["发布", "发布采用SemVer", "以后默认发布采用SemVer"],
+    ["版本", "发版按语义化规范编号", "以后发布采用SemVer仅限主版本"],
+    ["合同", "合同必须单面打印", "以后合约必须保留一天"],
+    ["备份", "备份必须保留八天", "以后备份必须保存两三天"],
+    ["验收", "交付前跑完测试", "以后提交之前先完成用例验证"],
+  ]) assert.deepEqual(decide(plan([text], [{ ...note, title, content }]), vote("S1")), [], text);
+  for (const old of [{ ...backup, kind: "decision" }, { ...backup, title: "本地备份" }])
+    assert.deepEqual(decide(plan([right], [old]), vote("S1")), []);
+});
+
+test("structured aliases respect vetoes across the ready window, topic bans and distinct attributes", async () => {
+  const backup = { ...note, title: "备份", content: "备份必须保留八天" };
+  const right = "以后备份文件必须保存8日";
+  const filler = Array.from({ length: 16 }, (_, i) => "以后报告" + i + "采用表格");
+  for (const text of ["以后备份必须保留7天", "以后备份不要保存八天", "以后不要备份保留八天", "以后备份必须保留八天仅限工作日"]) {
+    const p = await prepare([right, ...filler, text], [backup], new Map());
+    assert.ok(!p.batch.some((m) => m.text === right), text);
+  }
+  for (const title of ["备份", "备份文件", "备份保留期"]) {
+    const block = new Map([[memoryTopic(null, title), { permanent: true }]]);
+    assert.equal(await prepare([right], [backup], block), undefined);
+    assert.ok(await prepare([right], [backup], block, [], "project"));
+  }
+  const other = { ...backup, title: "备份文件保留期", id: "other", locked: true };
+  assert.deepEqual(decide(plan([right], [backup, other]), vote("S1")), []);
+  const p = plan(["以后合同保留七天", "以后合同双面打印"], []);
+  const added = decide(p, ...["S1", "S2"].map((id) => ({ op: "ADD", refs: [id] })));
+  assert.deepEqual(added.map((entry) => entry.title), ["合同保留期", "合同打印方式"]);
+});

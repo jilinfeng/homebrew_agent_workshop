@@ -389,6 +389,31 @@ try {
   assert.equal(calls.length,beforeBlocked);
   assert.deepEqual(await languageNote(),demoted);
   console.log("Verified equivalent evidence, lifetime demotion, project boundary and in-flight alias block");
+  // A high-confidence paraphrase of a different object must not vote.
+  const retention = async () => (await scoped(() => listMemories(w,project))).find(m => m.title === "备份保留期");
+  const savedBackup = await turn("以后备份必须保留八天",projectChat);
+  await expire();
+  reply = () => [{op:"ADD",refs:["S1"]}];
+  assert.equal(await check(),"sent");
+  const backup = await retention();
+  assert.deepEqual(backup.evidence,[savedBackup]);
+  reply = p => [{op:"REINFORCE",refs:["S1"],target:target(p,"备份保留期")}];
+  for (const text of ["以后日志必须保留八天", "以后本地备份必须保留八天", "以后备份尽量保留八天"]) {
+    await turn(text,moreProjectChats[0]);
+    await expire();
+    assert.equal(await check(),"sent");
+    assert.deepEqual(await retention(),backup);
+  }
+  const equivalent = await turn("今后备份文件一定要保存8日",moreProjectChats[1]);
+  await expire();
+  assert.equal(await check(),"sent");
+  const supported = await retention();
+  assert.deepEqual(new Set(supported.evidence),new Set([savedBackup,equivalent]));
+  assert.equal(supported.hash,backup.hash);
+  assert.equal(supported.revision,backup.revision);
+  await admin.query("DELETE FROM p1_runs WHERE id=$1",[equivalent]);
+  assert.deepEqual((await retention()).evidence,[savedBackup]);
+  console.log("Structured retention evidence verified across object, scope, modality and source deletion");
   // Invalid references still settle as failures and trip the model breaker.
   reply = () => [{op:"ADD",refs:["S99"]}];
   for (let i = 0; i < 3; i++) {

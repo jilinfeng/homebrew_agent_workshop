@@ -1,5 +1,5 @@
 import { candidate, extractionBody, hasCredential } from "./memory-extraction.js";
-import { aliasTitles, parseClaim, sameVerifiedClaim, supportsClaim } from "./memory-claims.js";
+import { aliasTitles, compareClaims, parseClaim, supportsClaim } from "./memory-claims.js";
 import { searchMemories } from "./memory.js";
 
 // Screen every field independently, including historical Markdown. A claim is
@@ -143,17 +143,18 @@ export function conflictingTopics(entries) {
   const seen = new Map();
   for (const m of entries) {
     const title = topicTitle(m);
+    const claim = parseClaim(m.content);
     for (const name of aliasTitles(title, m.content)) {
       const topic = key(name);
       const prior = seen.get(topic);
-      if (prior) {
-        const direct = prior.title || m.title || prior.assignment || m.assignment;
-        const compatible = key(topicTitle(prior)) === key(title) && (direct
-          ? sameClaim(prior.content, m.content, title)
-          : qualifiers(prior.content) === qualifiers(m.content));
-        if (!compatible && !sameVerifiedClaim(prior.content, m.content)) conflicts.add(topic);
+      if (prior && compareClaims(prior.claim, claim) !== "equivalent") {
+        const item = prior.item;
+        const direct = item.title || m.title || item.assignment || m.assignment;
+        const compatible = !prior.claim?.structured && !claim?.structured && key(topicTitle(item)) === key(title) &&
+          (direct ? sameClaim(item.content, m.content, title) : qualifiers(item.content) === qualifiers(m.content));
+        if (!compatible) conflicts.add(topic);
       }
-      seen.set(topic, m);
+      seen.set(topic, { item: m, claim });
     }
   }
   return conflicts;
@@ -205,12 +206,16 @@ function resolveWrite(op, items, old, catalog, reasons) {
   // closed claim gets a stable subject when the heuristic retained the value.
   const derived = topicTitle(first);
   const claim = parseClaim(first.content);
-  const title = old?.title ?? (claim && !claim.titles.includes(derived) ? claim.titles[0] : derived);
+  const canonical = claim && (claim.structured || !claim.titles.includes(derived));
+  const title = old?.title ?? (canonical ? claim.titles[0] : derived);
   if (op === "ADD" && !safe(title)) return;
   if (op === "UPDATE" && !(items.length === 1 && first.explicit && change.test(first.text) &&
       canReplace(old, first))) return;
   const content = op === "REINFORCE" ? old.content : first.content;
-  const direct = items.every((m) => (!m.title || m.title === title) && sameClaim(m.content, content, title));
+  // Never let the generic assignment shortcut erase a condition or modal.
+  const structured = op === "REINFORCE" && (parseClaim(content)?.structured ||
+    items.some((m) => parseClaim(m.text)?.structured || parseClaim(m.content)?.structured));
+  const direct = !structured && items.every((m) => (!m.title || m.title === title) && sameClaim(m.content, content, title));
   if (!direct) {
     if (op !== "REINFORCE") return;
     const priorTitle = subject(clean(old.content)).slice(0, 100);

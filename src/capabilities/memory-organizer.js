@@ -46,7 +46,7 @@ function forbidden(blocks, project, item, created, semantic = false) {
   const scope = blocks.get(memoryTopic(project, ""));
   if (scope && created <= scope.cutoff) return true;
   const title = topicTitle(item);
-  const names = semantic ? aliasTitles(title, item.content) : [title];
+  const names = semantic ? aliasTitles(title, item.content, { barrier: true }) : [title];
   return names.some(name => {
     const topic = blocks.get(memoryTopic(project, name));
     return topic && (topic.permanent || !item.explicit || created <= topic.cutoff);
@@ -54,7 +54,7 @@ function forbidden(blocks, project, item, created, semantic = false) {
 }
 
 function permanentlyBlocked(blocks, project, note) {
-  return blocks.size && aliasTitles(note.title, note.content).some(name =>
+  return blocks.size && aliasTitles(note.title, note.content, { barrier: true }).some(name =>
     blocks.get(memoryTopic(project, name))?.permanent);
 }
 

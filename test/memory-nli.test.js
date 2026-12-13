@@ -58,3 +58,34 @@ test("NLI scorer fails closed on missing directions, missing pairs and invalid d
   for (const value of [null, Infinity, NaN, -0.23, 1.001, "0.98", 0.8])
     assert.throws(() => grade(sample, [[yes, { ...yes, entailment: value }]]), /Invalid NLI/);
 });
+
+test("even unanimous NLI cannot override a differing field or an unknown predicate", () => {
+  const old = "合同必须保留八天";
+  const variants = [
+    ["equivalent", "以后合约一定要保存8日"],
+    ["subject", "以后日志必须保留八天"],
+    ["attribute", "以后合同必须双面打印"],
+    ["scope", "以后本地合同必须保留八天"],
+    ["strength", "以后合同尽量保留八天"],
+    ["value", "以后合同必须保留八周"],
+    ["unknown", "以后合同必须保留八天或更长"],
+  ];
+  const samples = variants.map(([label, next], topic) => ({ split: "holdout", label, next, old, topic }));
+  const scores = samples.map(() => [yes, yes]);
+  const result = grade(samples, scores);
+  assert.equal(result.unknown, 1);
+  assert.equal(result.baseline.bidirectional.falsePositives, 6);
+  assert.equal(result.baseline.structuredAndNli.hits, 1);
+  assert.equal(result.baseline.structuredAndNli.falsePositives, 0);
+  assert.ok(result.baseline.vetoes.every((v) => v.label === v.reason));
+  scores[0] = [yes, no];
+  assert.equal(grade(samples, scores).baseline.structuredAndNli.hits, 0);
+});
+
+test("the four P1 object mixups are diagnosed explicitly, not lost among abstentions", () => {
+  const rows = controls.filter((r) => r.split === "holdout" && r.label === "subject" && [1, 6, 7, 9].includes(r.topic));
+  assert.equal(rows.length, 4);
+  const { baseline } = grade(rows, rows.map(() => [yes, yes]));
+  assert.deepEqual(baseline.vetoes.map((r) => r.reason), Array(4).fill("subject"));
+  assert.equal(baseline.structuredAndNli.falsePositives, 0);
+});

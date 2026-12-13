@@ -42,9 +42,10 @@ test("matching a paraphrase is distinct from clearing write validation", async (
     const output = run("score", "full", dir);
     const score = JSON.parse(output.split("\n").find((line) => line.startsWith('{"arm":"semantic"')));
     assert.equal(score.matched, 30);
-    assert.equal(score.validatedMatches, 4);
-    assert.equal(score.correct, 54);
-    assert.equal(score.missedCases.unverifiedClaim.length, 26);
+    assert.equal(score.validatedMatches, 6);
+    assert.deepEqual(score.structuredMatches, [9, 19]);
+    assert.equal(score.correct, 56);
+    assert.equal(score.missedCases.unverifiedClaim.length, 24);
     assert.ok(!score.missedCases.unverifiedClaim.includes(3));
     assert.equal(score.wrong, 0);
     assert.equal(score.positives, 80);
@@ -60,7 +61,7 @@ test("matching a paraphrase is distinct from clearing write validation", async (
     const changed = JSON.parse(rescored.split("\n").find((line) => line.startsWith('{"arm":"semantic"')));
     assert.equal(changed.matched, 29);
     assert.deepEqual(changed.missedCases.differentActionOrTarget, [3]);
-    assert.equal(changed.missedCases.unverifiedClaim.length, 26);
+    assert.equal(changed.missedCases.unverifiedClaim.length, 24);
     await writeFile(join(dir, "manifest.json"), "{}");
     assert.throws(() => run("score", "full", dir), /fixture\/request mismatch/);
   } finally {

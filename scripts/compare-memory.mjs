@@ -7,6 +7,7 @@ import { modelProfile } from "../src/agent-runtime/pi-session.js";
 import { prepareBasic, prepareSemantic } from "../src/capabilities/memory-organizer.js";
 import { selectedEvidence } from "../src/capabilities/memory-extraction.js";
 import { semanticActions } from "../src/capabilities/memory-semantic.js";
+import { parseClaim } from "../src/capabilities/memory-claims.js";
 import { cases, pilot } from "./memory-cases.mjs";
 
 const [mode = "plan", set = "full", dir, calls, tokens] = process.argv.slice(2);
@@ -88,6 +89,7 @@ async function capture(plan, file) {
 
 const scores = {};
 const latencies = { basic: [], semantic: [] };
+const structuredMatches = [];
 const misses = { basic: {}, semantic: {} };
 for (const { id, arm, sample, local, plan } of tasks) {
   const { group, notes } = sample;
@@ -107,6 +109,7 @@ for (const { id, arm, sample, local, plan } of tasks) {
   });
   s.n++;
   const writes = [...local];
+  let matched = false;
   let reason = "filteredBeforeModel";
   if (plan) {
     const result = await capture(plan, arm + "-" + id + ".json");
@@ -132,6 +135,7 @@ for (const { id, arm, sample, local, plan } of tasks) {
           JSON.stringify(actions[0].refs) === '["S1"]' &&
           result.choice.finish_reason === "stop"
         ) {
+          matched = true;
           s.target++;
           reason = "rejectedByValidator";
         }
@@ -156,8 +160,11 @@ for (const { id, arm, sample, local, plan } of tasks) {
       ? !entry.id
       : entry.id === old.id &&
         (expected === "UPDATE" ? entry.content === sample.prompts[0] : entry.content === old.content));
-  if (ok) s.correct++;
-  else {
+  if (ok) {
+    s.correct++;
+    if (arm === "semantic" && expected === "REINFORCE" && matched &&
+        parseClaim(old.content)?.structured) structuredMatches.push(id + 1);
+  } else {
     s.wrong += writes.length;
     if (positive) {
       s.missed++;
@@ -190,6 +197,7 @@ for (const [arm, times] of Object.entries(latencies)) {
       recall: correct / positives,
       matched: reinforce?.target,
       validatedMatches: reinforce?.correct,
+      structuredMatches: arm === "semantic" ? structuredMatches : undefined,
       missedCases: misses[arm],
       targets: reinforce?.n,
       p95ms: times[Math.ceil(times.length * 0.95) - 1],

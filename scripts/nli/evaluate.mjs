@@ -13,13 +13,15 @@ const script = (path) => fileURLToPath(new URL(path, import.meta.url));
 const samples = [...controls];
 if (dir) {
   // The scorer verifies the manifest and checks action, target and validator
-  // outcome. Restrict replay to single-source, unverified REINFORCE proposals.
+  // outcome. Keep newly verified structured matches in the replay cohort
+  // so the original P1 inputs and dataset digest stay comparable.
   const output = execFileSync(process.execPath, [script("../compare-memory.mjs"), "score", "full", dir], {
     encoding: "utf8",
   });
   const summary = JSON.parse(output.split("\n").find((s) => s.startsWith('{"arm":"semantic"')));
   if (summary.invalid) throw Error("Invalid frozen responses");
-  for (const topic of summary.missedCases.unverifiedClaim ?? []) {
+  const topics = [...(summary.missedCases.unverifiedClaim ?? []), ...summary.structuredMatches];
+  for (const topic of topics.sort((a, b) => a - b)) {
     const { prompts, notes, group } = cases[topic - 1];
     if (group !== "REINFORCE" || prompts.length !== 1) throw Error("Unexpected replay sample");
     samples.push({ split: "replay", topic, old: notes.find((n) => n.id === "expected").content, next: prompts[0] });
@@ -45,6 +47,6 @@ const report = {
   stats,
   dataset: createHash("sha256").update(JSON.stringify(samples)).digest("hex"),
   verbatim: grade(samples, scores.slice(0, samples.length)),
-  withoutMarker: grade(samples, scores.slice(samples.length)),
+  withoutMarker: grade(samples.map((s, i) => ({ ...s, next: withoutMarker[i][1] })), scores.slice(samples.length)),
 };
 console.log(JSON.stringify(report, null, 2));
