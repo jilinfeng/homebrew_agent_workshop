@@ -7,6 +7,7 @@ test "$P1_DATA_DIR" = "$fixtures/data"
 test -s "$fixtures/before.dump"
 work=$(mktemp -d "$fixtures/drill.XXXXXX")
 export POSTGRES_PASSWORD=$(openssl rand -hex 24)
+export BETTER_AUTH_SECRET=$(openssl rand -hex 24) P3_CREDENTIAL_SECRET=$(openssl rand -hex 24)
 export WORKBENCH_WEB_DB_PASSWORD=$(openssl rand -hex 24)
 export WORKBENCH_WORKER_DB_PASSWORD=$(openssl rand -hex 24)
 db=$(docker run -d --rm -p 127.0.0.1::5432 -e POSTGRES_PASSWORD postgres:17.12-bookworm)

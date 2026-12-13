@@ -32,7 +32,7 @@ const scan = async () => {
 const put = async (name, body) => {
   const path = name + ".md";
   const bytes = Buffer.from("# " + name + "\n" + body);
-  if ((await api(root + "documents")).some((d) => d.path === id + "/" + path))
+  if ((await api(root + "documents")).items.some((d) => d.path === id + "/" + path))
     await replaceSource(api, root, path, bytes);
   else await api(root + "upload?path=" + path, bytes);
   await scan();
@@ -109,7 +109,7 @@ try {
   const fresh = updated.pages.find((p) => p.content.title === "Refund");
   assert.equal(fresh.note, "人工批注");
   assert.deepEqual(fresh.content.aliases, []);
-  const service = (await api(root + "documents")).find((d) => d.path.endsWith("/Service.md"));
+  const service = (await api(root + "documents")).items.find((d) => d.path.endsWith("/Service.md"));
   await api(root + "delete-file", { path: "Service.md", sourceToken: service.sourceToken });
   await scan();
   assert.equal((await wiki()).pages.length, 1);

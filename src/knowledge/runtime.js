@@ -8,7 +8,7 @@ import { runSources } from "./scope.js";
 import { clip } from "./index.js";
 import { unavailable } from "./catalog.js";
 import { readBlocks, readVersion } from "./query.js";
-import { directory, discover, keyOf, reference, supplement } from "./retrieve.js";
+import { discover, keyOf, reference, supplement } from "./retrieve.js";
 
 const recorded = (state) => Object.values(state?.docs ?? {});
 const only = (run) => run.kb_scope?.mode === "only";
@@ -240,9 +240,13 @@ export async function knowledgeRuntime(run, client, signal) {
       );
       return { sections: rows.slice(0, 30), next: rows.length > 30 ? cursor + 30 : null };
     }
-    const docs = await directory(workspace, ids);
+    const { rows: docs } = await client.query(
+      `SELECT collection_id,id AS document_id,revision_id,path,state,issue FROM kb_documents
+       WHERE workspace_id=$1 AND collection_id=ANY($2) ORDER BY path,id LIMIT 21 OFFSET $3`,
+      [workspace, ids, cursor]
+    );
     const data = [];
-    for (const row of docs.slice(cursor, cursor + 20)) {
+    for (const row of docs.slice(0, 20)) {
       if (row.state === "ready" || row.state === "partial") {
         await readVersion(workspace, row);
         remember(row);
@@ -254,7 +258,7 @@ export async function knowledgeRuntime(run, client, signal) {
         issue: row.issue,
       });
     }
-    return { sources: coverage, documents: data, next: cursor + 20 < docs.length ? cursor + 20 : null };
+    return { sources: coverage, documents: data, next: docs.length > 20 ? cursor + 20 : null };
   }
   function tracked(name, fn) {
     return async (args) => {

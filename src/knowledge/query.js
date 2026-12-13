@@ -4,13 +4,14 @@ import { collection, liveSource, sourceToken, unavailable } from "./catalog.js";
 import { bm25, clip, terms } from "./index.js";
 import { validateLocator } from "./local-source.js";
 
-export async function documents(workspace, id) {
+export async function documents(workspace, id, offset = 0) {
+  if (!Number.isSafeInteger(offset) || offset < 0 || offset > 4096) throw unavailable();
   const c = await collection(workspace, id);
   if (!c.enabled) return [];
   const { rows } = await database().query(
     `SELECT id,revision_id,path,size,state,issue,coverage,updated_at,version
-    FROM kb_documents WHERE workspace_id=$1 AND collection_id=$2 ORDER BY path`,
-    [workspace, id]
+    FROM kb_documents WHERE workspace_id=$1 AND collection_id=$2 ORDER BY path,id LIMIT 51 OFFSET $3`,
+    [workspace, id, offset]
   );
   return rows.map(({ version, ...doc }) => ({
     ...doc, sourceToken: c.project_id ? null : sourceToken(id, doc.path, version),

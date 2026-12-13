@@ -53,6 +53,18 @@ await withChrome(process.env.P5_TEST_URL, async ({ evaluate, signIn, wait, call 
     input.dispatchEvent(new Event("change",{bubbles:true}));
   }`);
   await ready(".kb-files button:enabled:first-child");
+  const root = "knowledge/" + id + "/";
+  for (let i = 0; i < 51; i++)
+    await api(root + "upload?path=file" + i + ".md", Buffer.from("分页样本"));
+  await wait(async () => {
+    const row = await lookup();
+    return row.ready === 52 && !row.pending && !row.running;
+  }, "indexed second page");
+  await click(".kb-pager button:last-child:enabled");
+  const displayed = () => evaluate('document.querySelectorAll(".kb-files .kb-row").length');
+  await wait(async () => (await displayed()) === 2, "last page");
+  await click(".kb-pager button:first-child:enabled");
+  await wait(async () => (await displayed()) === 50, "first page");
   await evaluate(`{
     const form=document.querySelector(".kb-query");
     form.elements.query.value="${mixed ? "退件凭证" : "服务费"}";

@@ -211,7 +211,7 @@ try {
   assert.equal(renamed.status, "completed", renamed.error);
   const waiting = await submit("请查冷链并审批", { mode: "auto" });
   const approval = await until(async () => (await waiting.get()).approval);
-  const [old] = await api(path + "documents");
+  const [old] = (await api(path + "documents")).items;
   await api(path + "upload?path=service.md&replace", Buffer.from("未确认"), 409);
   await replaceSource(api, path, "service.md", Buffer.from("新条款"));
   await api(path + "delete-file", { path: "service.md", sourceToken: old.sourceToken }, 409);

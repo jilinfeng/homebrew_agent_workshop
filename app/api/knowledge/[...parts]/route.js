@@ -5,7 +5,7 @@ import { visible } from "../../../../src/knowledge/scope.js";
 import { database } from "../../../../src/database/client.js";
 import { models } from "../../../../src/agent-runtime/model-options.js";
 import { changeCollection, createCollection, preview, replacementTarget, writeSource } from "../../../../src/knowledge/catalog.js";
-import { documents, previewBlock } from "../../../../src/knowledge/query.js";
+import { previewBlock } from "../../../../src/knowledge/query.js";
 import { json, readRequestBody, requestJson, workbenchHandler } from "../../../../src/workbench/http.js";
 import { RequestError, uuid } from "../../../../src/workbench/request.js";
 import { downloadWorkspaceFile, workspaceUploadBytes } from "../../../../src/workbench/workspaces/files.js";
@@ -16,7 +16,10 @@ export const GET = workbenchHandler(async (request, workspace, { parts }) => {
   const [id, action] = parts;
   if (parts.length === 1 && id === "list") return json(await new LocalKnowledgeProvider(workspace).listCollections());
   if (parts.length === 2 && uuid.test(id) && action === "wiki") return json(await wikiStatus(workspace, id));
-  if (parts.length === 2 && uuid.test(id) && action === "documents") return json(await documents(workspace, id));
+  if (parts.length === 2 && uuid.test(id) && action === "documents") {
+    const cursor = Number(new URL(request.url).searchParams.get("cursor") ?? 0);
+    return json(await new LocalKnowledgeProvider(workspace).listDocuments(id, cursor));
+  }
   throw new RequestError("notFound", 404);
 });
 
