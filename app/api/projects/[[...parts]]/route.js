@@ -1,5 +1,5 @@
 import {
-  createProject, listProjects, projectBrowser, projectFile, projectMerge, projectView,
+  createProject, listProjects, projectBrowser, projectChats, projectFile, projectMerge, projectView,
 } from "../../../../src/workbench/projects/projects.js";
 import { json, requestJson, workbenchHandler } from "../../../../src/workbench/http.js";
 import { RequestError } from "../../../../src/workbench/request.js";
@@ -11,6 +11,9 @@ export const GET = workbenchHandler(async (request, workspace, { parts = [] }) =
   const [id, resource] = parts;
   const query = new URL(request.url).searchParams;
   if (parts.length === 1) return json(await projectView(workspace, id, query.get("session")));
+  if (parts.length === 2 && resource === "chats") {
+    return json(await projectChats(workspace, id, query.get("before")));
+  }
   if (parts.length === 2 && resource === "file") {
     return json(await projectFile(workspace, id, query.get("path"), query.get("session")));
   }

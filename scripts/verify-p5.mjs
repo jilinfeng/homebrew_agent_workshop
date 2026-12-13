@@ -424,8 +424,8 @@ try {
     sessions.set("ops", cookie.split(";")[0]);
     await http("/api/admin/workspaces", { account: "ops" });
   };
+  await verifySidebar({ http, json, ownerA, ownerB });
   if (process.env.P5_TEST_CHROME) {
-    await verifySidebar();
     await verifyConnectors();
   }
   await testMemory({ http, json, chat, chatRun, eventually, ownerA, ownerB });
