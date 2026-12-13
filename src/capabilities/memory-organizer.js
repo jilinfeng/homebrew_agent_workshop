@@ -46,7 +46,7 @@ function forbidden(blocks, project, item, created) {
   return (scope && created <= scope.cutoff) || (topic && (topic.permanent || !item.explicit || created <= topic.cutoff));
 }
 
-async function prepareBasic(db, project, rows, notes, blocked, apply, model, profile) {
+export async function prepareBasic(db, project, rows, notes, blocked, apply, model, profile) {
   const skip = [];
   const groups = new Map();
   for (const row of rows) {
@@ -113,7 +113,7 @@ async function prepareBasic(db, project, rows, notes, blocked, apply, model, pro
   return { batch, body };
 }
 
-async function prepareSemantic(db, project, rows, notes, blocked, apply, model, profile) {
+export async function prepareSemantic(db, project, rows, notes, blocked, apply, model, profile) {
   const entries = [];
   const retained = new Set();
   const items = semanticGroups(rows, project).filter((item) => {
