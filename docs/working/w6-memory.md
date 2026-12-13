@@ -147,3 +147,23 @@ node scripts/nli/evaluate.mjs "$d/runtime/bin/python" "$d/model"
 - `verbatim` 使用原句，`withoutMarker` 仅对这些合成新句去掉开头的「以后」或「今后」。两组各报告固定阈值 0.90 和校准结果。单向检查新句是否支持旧句。双向要求两边蕴含概率均严格高于中立和矛盾，且均达到阈值。任一方向打平即拒绝。
 - [评分脚本](../../scripts/nli/scoring.mjs)只在校准集上选取预设档位中无误判且至少命中一条正例的最低阈值。无解时 `calibrated` 为 `null`。留出集报告正反例数、命中数和误判编号，编号按主题从 1 开始。`replayFlags` 是值得复核的原始题号，不能直接累计到记忆召回或写入。
 - `structured` 统计单用五项校验的结果。`unknown` 记录未完整解析的对照数。`structuredAndNli` 要求结构一致且两个方向都达到阈值。`vetoes` 显示被结构化校验拦下的双向高分项及首个不一致字段。`gatedReplayFlags` 仅列两项同时通过的历史题号。[P1.5 实测结果](../plan/0.7.2实施与验收.md#p15-结构化语义校验)给出两种判据的覆盖差异。
+
+### P2 隔离验收复现
+
+新样本及 AI 预标注固定在 [samples.mjs](../../scripts/p2/samples.mjs)。[盲审工具](../../scripts/review-memory.mjs)传入 `--p2` 后切换到新组。盲审模板隐藏查询、预期动作和答案，保留同一题的稳定编号。AI 预标注不计作人工复核。
+
+```sh
+run=$(mktemp -d)
+node scripts/review-memory.mjs --p2 export > "$run/blind.jsonl"
+node scripts/review-memory.mjs --p2 labels > "$run/ai-labels.jsonl"
+# 对填写后的盲审副本运行 node scripts/review-memory.mjs --p2 audit <文件>
+W6_TEST_P2=1 W6_P2_REPORT="$run/acceptance.json" bash scripts/verify-workbench.sh
+node scripts/p2/export.mjs "$run/acceptance.json" > "$run/逐题验收.csv"
+```
+
+基础命令使用临时 PostgreSQL、受限 Worker、临时 Markdown 目录和合成凭据。所有模型请求在进程内截获。上一步通过只说明验证程序执行完毕，须查看漏写与误写决定能否扩大试用。输出 JSON 只允许新建。完整对照可在同一条验证命令前另加以下环境变量。
+
+- `W6_P2_FROZEN=.w7-runs/v072/full` 使用保存的开发集响应重放 W6.4 和 W6.5。先核对清单，再对比真实整理器请求体。没有对应归档时省略此项，脚本不会切换到在线请求。
+- 同时提供 `W6_P2_NLI=.w7-runs/v072/nli/model` 和 `W6_P2_PYTHON=/path/to/python` 后，在 40 条强化题上固定动作，改由[本地模型](#开放式改述离线对照)选择目标。模型只看三份旧正文分别和原始新句组成的句对，取两个方向中较低的蕴含概率，按最高分选一条，不按阈值拒答。此项只测目标选择及后续落库，不代表生成式整理器的端到端效果。
+
+[逐题验收](../../scripts/p2/verify.mjs)给旧目标准备两个独立会话的隐式证据，验收实际正文、版本、来源和长期状态。写入成功后建立新会话，检查最终上下文中是否含正确 ID 和正文，再删除新证据并验证恢复原期限状态或停止召回。满载测试分别使用 40 条个人和 100 条项目旧记忆，各另有一条长手工记忆。只有未自动注入时，测试脚本才用预先写好的复用问题调用一次搜索工具。该数字不代表 Agent 自主搜索或最终答对。
