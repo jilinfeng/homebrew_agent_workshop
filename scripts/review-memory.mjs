@@ -1,14 +1,16 @@
-// Blind, offline review of the frozen synthetic development set. Human decisions
+// Blind, offline review of a frozen synthetic set. Human decisions
 // never edit the original labels or become inputs to the online runner.
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { cases } from "./memory-cases.mjs";
+import { samples as p2 } from "./p2/samples.mjs";
 
-const [mode = "export", file] = process.argv.slice(2);
+const [mode = "export", file] = process.argv.slice(2).filter((arg) => arg !== "--p2");
+const isP2 = process.argv.includes("--p2");
 const actions = ["ADD", "UPDATE", "REINFORCE", "IGNORE", "CONFLICT", "UNCERTAIN"];
 const hash = (value) => createHash("sha256").update(JSON.stringify(value)).digest("hex").slice(0, 16);
-const samples = cases
-  .map(({ project, prompts, notes, group }, index) => {
+const samples = (isP2 ? p2 : cases)
+  .map(({ project, prompts, notes, group, target: expected, reason, query, noOverlap }, index) => {
     const data = {
       scope: project ? "project" : "personal",
       prompts,
@@ -17,13 +19,16 @@ const samples = cases
     const id = hash(data);
     const action = group === "DISTINCT" ? "ADD" : group;
     const target = ["REINFORCE", "UPDATE"].includes(action)
-      ? "M" + (notes.findIndex((n) => n.id === "expected") + 1)
+      ? "M" + ((isP2 ? expected : notes.findIndex((n) => n.id === "expected")) + 1)
       : null;
-    return { id, data, action, target, number: index + 1 };
+    return { id, data, action, target, number: index + 1, reason, query, noOverlap };
   })
   .sort((a, b) => a.id.localeCompare(b.id));
 
-if (mode === "export") {
+if (isP2 && mode === "labels") {
+  for (const { id, data, action, target, number, reason, query, noOverlap } of samples)
+    console.log(JSON.stringify({ id, ...data, action, target, comment: reason, number, query, noOverlap, source: "AI" }));
+} else if (mode === "export") {
   for (const { id, data } of samples)
     console.log(JSON.stringify({ id, ...data, action: null, target: null, comment: "" }));
 } else if (mode === "audit" && file) {
