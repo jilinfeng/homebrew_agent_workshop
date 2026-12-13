@@ -8,6 +8,8 @@ import {
   Mail, Menu, MessageCircle, PanelRightOpen, Plus, Search, ShieldCheck, Sparkles, Square, X,
 } from "lucide-react";
 import { brandName, defaultLocale, isLocale, translations } from "./i18n.js";
+import { KnowledgePicker, KnowledgeRefs } from "./knowledge-picker.jsx";
+import Knowledge from "./knowledge.jsx";
 import AutomationPanel from "./automations.jsx";
 import Capabilities, { skillOptions } from "./capabilities.jsx";
 import ComposerLocation from "./composer-location.jsx";
@@ -43,7 +45,7 @@ function recentTime(value, locale, copy) {
   return new Intl.DateTimeFormat(locale, { month: "numeric", day: "numeric" }).format(date);
 }
 
-function Sidebar({ onSignOut, chats, activeId, open, onClose, onNew, onSearch, onSelect, onAutomation, automation, onCapabilities,
+function Sidebar({ onKnowledge, onSignOut, chats, activeId, open, onClose, onNew, onSearch, onSelect, onAutomation, automation, onCapabilities,
   capabilities, locale, copy, onProjects, projects, notifications, onNotifications }) {
   return (
     <>
@@ -73,8 +75,8 @@ function Sidebar({ onSignOut, chats, activeId, open, onClose, onNew, onSearch, o
           <button type="button" className="feature-link" aria-current={notifications ? "page" : undefined} onClick={onNotifications}>
             <Bell size={17} strokeWidth={1.7} /><span>{notificationCopy[locale].title}</span>
           </button>
-          <button type="button" className="feature-link" disabled>
-            <LibraryBig size={17} strokeWidth={1.7} /><span>{copy.links[2]}<small>{copy.pending}</small></span>
+          <button type="button" className="feature-link knowledge-entry" onClick={onKnowledge}>
+            <LibraryBig size={17} strokeWidth={1.7} /><span>{copy.links[2]}</span>
           </button>
         </nav>
 
@@ -163,7 +165,7 @@ function MemoryRefs({ refs, projectId, locale }) {
 
 function Composer({ temporary, onTemporary, locale, draft, inputRef, generating, busy, model, models, modelReady, onModel, thinkingLevel, onThinkingLevel,
   approvalMode, onApprovalMode, onDraft, onSend, onStop, copy, skills, skillVersionId, onSkill, skillCopy,
-  locationControl, artifactControls,
+  knowledgeControl, locationControl, artifactControls,
   images, onImages, onRemoveImage, imageModelReady, visionModel, hasHistoricalImages }) {
   const imagePicker = useRef(null);
   const options = skillOptions(skills, skillCopy);
@@ -216,6 +218,7 @@ function Composer({ temporary, onTemporary, locale, draft, inputRef, generating,
       </div>}
       <div className="composer-tools">
         <div className="composer-context">
+          {knowledgeControl}
           <AddArtifact compact {...artifactControls} skillPicker={skillPicker} onImages={() => imagePicker.current.click()} />
           {locationControl}
           {(onTemporary || temporary) && <button type="button" className="automation-button" disabled={!onTemporary || busy}
@@ -510,6 +513,7 @@ function PersonalWorkbench({ workspaceId, chatSandbox, locale, toggleLanguage, e
   const [sending, setSending] = useState(false);
   const [navOpen, setNavOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [knowledge,setKnowledge] = useState(null);
   const [filesOpen, setFilesOpen] = useState(false);
   const [automationOpen, setAutomationOpen] = useState(false);
   const [automationHighlight, setAutomationHighlight] = useState(null);
@@ -535,7 +539,7 @@ function PersonalWorkbench({ workspaceId, chatSandbox, locale, toggleLanguage, e
   const [inputArtifacts, setInputArtifacts] = useState([]);
   // File objects stay in this signed-in workspace, never in browser storage.
   const draftKey = activeId ?? ("new/" + (newProject?.id ?? ""));
-  const { text: draft = "", images = [], modelChoice, temporary = false } = drafts.get(draftKey) ?? {};
+  const { text: draft = "", images = [], modelChoice, knowledge: choice, temporary = false } = drafts.get(draftKey) ?? {};
   const visionModel = models.find(([, , configured, imageInput]) => configured && imageInput);
   const manualModel = models.find(([id, , configured]) => id === modelChoice && configured);
   const previousModel = current?.runs.at(-1)?.model;
@@ -548,7 +552,7 @@ function PersonalWorkbench({ workspaceId, chatSandbox, locale, toggleLanguage, e
     setDrafts((previous) => {
       const next = new Map(previous);
       const value = { ...next.get(draftKey), ...patch };
-      if (value.text || value.images?.length || value.modelChoice || value.temporary) next.set(draftKey, value);
+      if (value.text || value.images?.length || value.modelChoice || value.knowledge || value.temporary) next.set(draftKey, value);
       else next.delete(draftKey);
       return next;
     });
@@ -652,6 +656,7 @@ function PersonalWorkbench({ workspaceId, chatSandbox, locale, toggleLanguage, e
               target: reviewed.args.name ?? reviewed.args.command, outcome: event.approvalOutcome });
             return { ...run, seq, answer: (event.resetOutput?.answer ?? run.answer) + (event.delta ?? ""),
               thinking: (event.resetOutput?.thinking ?? run.thinking ?? "") + (event.thinkingDelta ?? ""),
+              knowledgeRefs: event.knowledgeRefs ?? run.knowledgeRefs,
               memoryRefs: event.memoryRefs ?? run.memoryRefs, status: event.status || run.status,
               approvalState: event.status && !activeStatuses.includes(event.status) ? null :
                 event.approval ? "waitingApproval" : event.approvalDecision === "approve" ? "resuming" : run.approvalState,
@@ -781,7 +786,7 @@ function PersonalWorkbench({ workspaceId, chatSandbox, locale, toggleLanguage, e
       const id = activeId ?? clientUUID();
       const runId = clientUUID();
       const data = {
-        id, runId, model, prompt, locale, skillVersionId: skillVersionId || null, thinkingLevel: thinkingByModel[model],
+        id, runId, model, prompt, locale, knowledge: choice, skillVersionId: skillVersionId || null, thinkingLevel: thinkingByModel[model],
         temporary: !activeId ? temporary : undefined, projectId: !activeId ? newProject?.id : undefined,
         artifactIds: inputArtifacts.map(({ id }) => id), approvalMode,
       };
@@ -794,7 +799,7 @@ function PersonalWorkbench({ workspaceId, chatSandbox, locale, toggleLanguage, e
       } else {
         await api("/api/chat", { data });
       }
-      updateDraft({ text: "", images: [], modelChoice: null, temporary: false });
+      updateDraft({ text: "", images: [], modelChoice: null, knowledge: undefined, temporary: false });
       if (selection.current === selectionAtSend) {
         if (!activeId) {
           setActiveId(id);
@@ -937,7 +942,9 @@ function PersonalWorkbench({ workspaceId, chatSandbox, locale, toggleLanguage, e
     if (drawer.open) closeArtifact();
   } : null;
   const composer = <Composer locale={locale} temporary={activeId ? !!current?.temporary : temporary}
-    onTemporary={activeId ? null : (temporary) => updateDraft({ temporary })} draft={draft} inputRef={inputRef} generating={Boolean(activeRun)}
+    knowledgeControl={<KnowledgePicker key={draftKey} {...{api,model,busy,locale,choice}} projectId={project?.id}
+      temporary={activeId ? !!current?.temporary : temporary} change={(knowledge) => updateDraft({ knowledge })}/>}
+    onTemporary={activeId ? null : (temporary) => updateDraft({ temporary,knowledge:undefined })} draft={draft} inputRef={inputRef} generating={Boolean(activeRun)}
     locationControl={locationControl}
     busy={busy} model={model} models={models} modelReady={modelReady} onModel={(modelChoice) => updateDraft({ modelChoice })}
     artifactControls={artifactControls}
@@ -953,7 +960,7 @@ function PersonalWorkbench({ workspaceId, chatSandbox, locale, toggleLanguage, e
 
   return (
     <div className={`workbench${drawer.open ? " with-files-drawer" : ""}`}>
-      <Sidebar onSignOut={signOut} chats={chats} activeId={chatScreen ? activeId : null} automation={automationOpen} capabilities={capabilitiesOpen} open={navOpen} onClose={() => setNavOpen(false)}
+      <Sidebar onKnowledge={() => { setNavOpen(false); setKnowledge({}); }} onSignOut={signOut} chats={chats} activeId={chatScreen ? activeId : null} automation={automationOpen} capabilities={capabilitiesOpen} open={navOpen} onClose={() => setNavOpen(false)}
         onNew={() => startNew()} onSearch={() => setSearchOpen(true)} onSelect={selectChat} onAutomation={() => showAutomation()} onCapabilities={showCapabilities} locale={locale} copy={copy}
         projects={projectsOpen} onProjects={chatSandbox ? showProjects : null} notifications={notificationsOpen} onNotifications={showNotifications} />
       <main className="main-panel"
@@ -1028,6 +1035,7 @@ function PersonalWorkbench({ workspaceId, chatSandbox, locale, toggleLanguage, e
                             } } : markdownComponents}>{run.answer}</ReactMarkdown></div>}
                           {!run.approval && !run.answer && !run.thinking && activeStatuses.includes(run.status) && <span className="generating-label" role="status">{copy.generating}</span>}
                           {run.artifacts?.length > 0 && <ArtifactCards artifacts={run.artifacts} locale={locale} onPreview={showArtifact} />}
+                          {run.knowledgeRefs?.length > 0 && <KnowledgeRefs run={run} open={setKnowledge} locale={locale}/>}
                           {run.memoryRefs?.length > 0 && <MemoryRefs refs={run.memoryRefs} projectId={current.projectId} locale={locale} />}
                           {run.usage && <TurnUsage usage={run.usage} locale={locale} copy={copy} />}
                         </div>
@@ -1078,6 +1086,8 @@ function PersonalWorkbench({ workspaceId, chatSandbox, locale, toggleLanguage, e
         )}
       </main>
       {searchOpen && <SearchDialog api={api} onClose={() => setSearchOpen(false)} onSelect={selectChat} locale={locale} copy={copy} />}
+      {knowledge && <Knowledge api={api} projects={projectDirectory.items} locale={locale}
+        initial={knowledge.document_id ? knowledge : null} onClose={() => setKnowledge(null)} />}
       {filesOpen && <FilesDialog api={api} copy={copy} disabled={busy} onUse={useImage} onClose={() => setFilesOpen(false)} />}
       {drawer.open && <ProjectFilesDrawer key={`${activeId ?? "new"}/${project?.id ?? ""}`}
         api={api} locale={locale} project={project} chat={current}

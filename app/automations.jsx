@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { KnowledgePicker } from "./knowledge-picker.jsx";
 import { Plus } from "lucide-react";
 import { clientUUID } from "./client-uuid.js";
 import { ArtifactCards } from "./artifacts.jsx";
@@ -35,19 +36,25 @@ function TaskExecution({ projects, locale, api, value, onChange, busy }) {
   </div>;
 }
 
-function executionPayload({ projectId, inputs }) {
-  return { projectId, artifactIds: inputs.map(({ id }) => id) };
+function executionPayload({ projectId, inputs, knowledge }) {
+  return { projectId, knowledge, artifactIds: inputs.map(({ id }) => id) };
 }
 
 function EditExecution({ task, projects, locale, api, busy, onSave }) {
-  const [value, onChange] = useState({ projectId: task.project_id, inputs: task.inputs });
+  const [value, onChange] = useState({ projectId: task.project_id, inputs: task.inputs,
+    knowledge: task.kb_scope ? { mode: "only", ids: task.kb_scope.sources.map(s => s.id) } : undefined });
   return <form className="automation-form" onSubmit={(event) => { event.preventDefault(); onSave(executionPayload(value)); }}>
     <TaskExecution {...{ projects, locale, api, value, onChange, busy }} />
+    <KnowledgePicker scheduled {...{api,locale,busy}} model={task.model} projectId={value.projectId}
+      choice={value.knowledge} change={knowledge=>onChange({...value,knowledge})} />
     <button type="submit" className="automation-primary" disabled={busy}>{executionCopy[locale].saved}</button>
   </form>;
 }
 
 function TaskForm({ copy, skillCopy, models, busy, capabilities, api, onSave, projects, locale, draftInput }) {
+  const [selected,setSelected]=useState(null);
+  const model=selected??models.find(([id,,configured])=>configured&&id===capabilities?.modelOptions?.defaultModel)?.[0]??
+    models.find(([,,configured])=>configured)?.[0];
   const [kind, setKind] = useState("cron");
   const [script, setScript] = useState(false);
   const [files, setFiles] = useState(null);
@@ -79,7 +86,7 @@ function TaskForm({ copy, skillCopy, models, busy, capabilities, api, onSave, pr
       data.scriptId = "text-summary";
       data.model = "qwen";
     }
-    if (!script && projects) Object.assign(data, executionPayload(execution));
+    if (!script) Object.assign(data, executionPayload(execution));
     data.skillVersionId ||= null;
     onSave(data);
   }
@@ -97,15 +104,16 @@ function TaskForm({ copy, skillCopy, models, busy, capabilities, api, onSave, pr
         ]} /> : <>
         <label className="automation-wide">{execution.projectId || execution.inputs.length ? executionCopy[locale].objective : copy.topic}
           <textarea name="topic" maxLength={1000} rows={2} /></label>
-        <WorkbenchPickerField label={copy.model} name="model" key={capabilities?.modelOptions?.defaultModel} defaultValue={
-            models.find(([id, , configured]) => configured && id === capabilities?.modelOptions?.defaultModel)?.[0] ??
-              models.find(([, , configured]) => configured)?.[0]}
+        <WorkbenchPickerField label={copy.model} name="model" value={model}
+          onChange={m=>{setSelected(m);setExecution({...execution,knowledge:undefined});}}
           options={models.map(([value, label, configured]) => ({ value, label, disabled: !configured,
             detail: configured ? undefined : translations[locale].modelNotConfigured }))} />
         {capabilities?.skills.some(({ enabled }) => enabled) && <WorkbenchPickerField label={skillCopy.selectSkill}
           name="skillVersionId" options={skillOptions(capabilities.skills, skillCopy)} />}
       </>}
       {!script && projects && <TaskExecution {...{ projects, locale, api, busy }} value={execution} onChange={setExecution} />}
+      {!script&&<KnowledgePicker scheduled {...{api,locale,busy,model}} projectId={execution.projectId}
+        choice={execution.knowledge} change={knowledge=>setExecution({...execution,knowledge})}/>}
       <WorkbenchPickerField label={copy.cadence} name="kind" value={kind} onChange={setKind}
         options={Object.entries(copy.kind).map(([value, label]) => ({ value, label }))} />
       {kind === "cron" && (
@@ -228,7 +236,7 @@ export default function AutomationPanel({ api, locale, models, highlight, onShow
         </div>
         {openForm && <TaskForm key={draftInput?.id ?? "new"} {...{ copy, skillCopy, models, busy, capabilities, api, projects, locale, draftInput }}
           onSave={newTask} />}
-        {error && <p role="status" className="chat-notice">{runCopy[error] || skillCopy.errors[error] || copy.errors[error] || copy.errors.unavailable}</p>}
+        {error && <p role="status" className="chat-notice">{runCopy[error] || skillCopy.errors[error] || copy.errors[error] || translations[locale].errors[error] || copy.errors.unavailable}</p>}
         {!highlight && <div className="automation-tabs">
           <button type="button" className="automation-button" aria-pressed={section === "tasks"} onClick={() => setSection("tasks")}>{copy.taskList}</button>
           <button type="button" className="automation-button" aria-pressed={section === "runs"} onClick={() => setSection("runs")}>{copy.history}</button>

@@ -1,3 +1,4 @@
+import { captureScope } from "../knowledge/scope.js";
 import { queueErrors, queueLimit, recordResourceDenial } from "../resources/limits.js";
 import { randomUUID } from "node:crypto";
 import { database, transaction, withDatabaseScope } from "../database/client.js";
@@ -13,7 +14,7 @@ import { requireModel, runtimeConfig } from "../config/runtime.js";
 import { budgetLimitErrors } from "../usage/limits.js";
 
 const maxDelayMs = 90000;
-const taskColumns = "id, title, topic, model, kind, timezone, fire_at, cron, status, ops_paused, created_at, skill_version_id, script_id, script_input, project_id, input_artifacts";
+const taskColumns = "id, title, topic, model, kind, timezone, fire_at, cron, status, ops_paused, created_at, skill_version_id, script_id, script_input, project_id, input_artifacts, kb_scope";
 const runColumns = "id, task_id, chat_id, title, model, source, status, scheduled_for, error, sources, created_at, started_at, finished_at, script_id, script_exit_code, execution_id, project_id, input_artifacts";
 
 function checkedText(value, max, optional = false) {
@@ -92,13 +93,22 @@ async function taskExecution(client, workspaceId, input, scriptId) {
   return { projectId, artifactIds };
 }
 
+async function taskKnowledge(client, workspace, input, execution, model, incompatible) {
+  const choice = input.knowledge ?? { mode: "off" };
+  if (!["only", "off"].includes(choice.mode)) throw new RequestError("invalidKnowledge", 400);
+  if (choice.mode === "only" && (incompatible || execution.artifactIds.length))
+    throw new RequestError("knowledgeOnlyInput", 400);
+  return captureScope(client, workspace, { project_id: execution.projectId }, model, choice);
+}
+
 export async function configureTaskExecution(workspaceId, taskId, input) {
   return transaction(database(), async (client) => {
     const task = await lockedTask(client, workspaceId, taskId);
     if (!input || typeof input !== "object" || Array.isArray(input) || task.script_id) throw new RequestError("invalidTask", 400);
     const { projectId, artifactIds } = await taskExecution(client, workspaceId, input, task.script_id);
-    await client.query("UPDATE p2_tasks SET project_id=$2, input_artifacts=$3 WHERE id=$1",
-      [taskId, projectId, artifactIds]);
+    const scope = await taskKnowledge(client, workspaceId, input, { projectId, artifactIds }, task.model, task.skill_version_id);
+    await client.query("UPDATE p2_tasks SET project_id=$2, input_artifacts=$3, kb_scope=$4 WHERE id=$1",
+      [taskId, projectId, artifactIds, scope]);
     return { id: taskId };
   });
 }
@@ -120,13 +130,14 @@ export async function createTask(workspaceId, input) {
     if (scriptId && !(await scriptSettings()).length) throw new RequestError("scriptUnavailable", 409);
     if (scriptId && skill) throw new RequestError("invalidTask", 400);
     const { projectId, artifactIds } = await taskExecution(client, workspaceId, input, scriptId);
+    const scope = await taskKnowledge(client, workspaceId, input, { projectId, artifactIds }, draft.model, skill || scriptId);
     const { rows: [task] } = await client.query(`
       INSERT INTO p2_tasks(id, workspace_id, title, topic, model, kind, timezone, fire_at, cron, skill_version_id,
-        script_id, script_input, project_id, input_artifacts)
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+        script_id, script_input, project_id, input_artifacts, kb_scope)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
       ON CONFLICT (id) DO NOTHING RETURNING *
     `, [draft.id, workspaceId, draft.title, draft.topic, draft.model, draft.kind, draft.timezone, draft.fireAt,
-      draft.cron, skill, scriptId, scriptInput, projectId, artifactIds]);
+      draft.cron, skill, scriptId, scriptInput, projectId, artifactIds, scope]);
     if (!task) await lockedTask(client, workspaceId, draft.id);
     else if (task.kind === "once") await scheduleOneTimeTask(queue, client, task);
     return { id: draft.id };
@@ -150,13 +161,13 @@ async function insertRun(queue, client, row) {
   const status = denied ? "failed" : row.status ?? "queued";
   const inserted = await client.query(`
     INSERT INTO p2_runs(id, workspace_id, task_id, chat_id, title, topic, model, source, scheduled_for, status,
-      finished_at, skill_version_id, script_id, script_input, project_id, input_artifacts, error)
+      finished_at, skill_version_id, script_id, script_input, project_id, input_artifacts, error, kb_scope)
     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
-      CASE WHEN $10 IN ('skipped','failed') THEN clock_timestamp() END, $11, $12, $13, $14, $15, $16)
+      CASE WHEN $10 IN ('skipped','failed') THEN clock_timestamp() END, $11, $12, $13, $14, $15, $16, $17)
     ON CONFLICT (id) DO NOTHING
   `, [row.id, row.workspaceId, row.taskId ?? null, row.chatId ?? null, row.title, row.topic,
     row.model, row.source, row.scheduledFor ?? null, status, row.skillVersionId ?? null, row.scriptId ?? null,
-    row.scriptInput ?? null, row.projectId ?? null, row.artifactIds ?? [], denied || null]);
+    row.scriptInput ?? null, row.projectId ?? null, row.artifactIds ?? [], denied || null, row.kbScope ?? null]);
   if (!inserted.rowCount) throw new RequestError("notFound", 404);
   if (status === "queued") {
     const delivery = await queue.send(runQueue, { runId: row.id }, { id: row.id, ...queueConnection(client) });
@@ -169,7 +180,7 @@ function taskRun(task, values) {
   return {
     workspaceId: task.workspace_id, taskId: task.id, title: task.title, topic: task.topic, model: task.model,
     skillVersionId: task.skill_version_id, scriptId: task.script_id, scriptInput: task.script_input,
-    projectId: task.project_id, artifactIds: task.input_artifacts,
+    projectId: task.project_id, artifactIds: task.input_artifacts, kbScope: task.kb_scope,
     ...values,
   };
 }

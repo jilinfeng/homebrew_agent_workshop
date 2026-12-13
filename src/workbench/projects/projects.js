@@ -1,3 +1,4 @@
+import { wake } from "../../knowledge/jobs.js";
 import { memoryDirectory } from "../../capabilities/memory-files.js";
 import { allowGrowth, fileSize, lockStorage, storedBytes } from "../../resources/storage.js";
 import { execFile } from "node:child_process";
@@ -18,11 +19,11 @@ const gitEnv = { PATH: process.env.PATH, LANG: "C.UTF-8", HOME: "/dev/null",
   GIT_AUTHOR_NAME: "Agent Workbench", GIT_AUTHOR_EMAIL: "workbench@localhost",
   GIT_COMMITTER_NAME: "Agent Workbench", GIT_COMMITTER_EMAIL: "workbench@localhost" };
 
-function git(location, args, { input, conflict = false } = {}) {
+function git(location, args, { input, conflict = false, binary = false } = {}) {
   return new Promise((resolve, reject) => {
     const child = execFile("git", ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false",
       "-c", "core.quotePath=false", "-c", "protocol.allow=never", ...location, ...args],
-    { env: gitEnv, timeout: 12000, maxBuffer: 2 * 1024 * 1024 }, (error, stdout) => {
+    { env: gitEnv, timeout: 12000, encoding: binary ? "buffer" : "utf8", maxBuffer: binary ? workspaceUploadBytes : 2 * 1024 * 1024 }, (error, stdout) => {
       if (!error || (conflict && error.code === 1)) resolve({ stdout, conflicted: Boolean(error) });
       else reject(new RequestError(error.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER" ? "projectTreeTooLarge" : "projectGitFailed", 409));
     });
@@ -302,6 +303,7 @@ export async function projectFile(workspaceId, id, path, session, input) {
     if (input === undefined) return { content: await readProjectText(folder, path) };
     await projectLock(client, id);
     await storeProjectText(workspaceId, await lockStorage(client, workspaceId), folder, path, input.content);
+    if (!project.git) await wake(client, workspaceId, id);
     return { ok: true };
   });
 }
@@ -354,7 +356,10 @@ async function updateDraft(client, project, session, location, commit, tree, upd
   await rename(path + ".tmp", path);
   await git(location, ["update-ref", "--stdin"], { input: updates.join("\n") + "\n" });
   await git(location, ["read-tree", "--reset", "-u", tree]);
-  if (merge) await git(gitRoot(project), ["read-tree", "-m", "-u", tree]);
+  if (merge) {
+    await git(gitRoot(project), ["read-tree", "-m", "-u", tree]);
+    await wake(client, project.workspace_id, project.id);
+  }
   await rm(path);
 }
 
@@ -405,4 +410,23 @@ export async function projectMerge(workspaceId, id, session, action, input) {
     const { stdout: diff } = await git(location, ["diff", "--no-ext-diff", "--no-textconv", "--full-index", target, tree, "--"]);
     return { target, conflicts, diff, token: reviewToken({ scope, base, target, draft, snapshot, tree, until: Date.now() + 900000 }) };
   });
+}
+
+// Read the committed tree directly. Session worktrees and uncommitted changes
+// to the shared checkout must never become a knowledge source.
+export async function mainTree(project, path) {
+  const location = gitRoot(project);
+  const commit = await rev(location, "refs/heads/main");
+  const { stdout } = await git(location, ["ls-tree", "-rzl", commit, "--", ...(path ? [path] : [])]);
+  const entries = [];
+  for (const line of stdout.split("\0")) {
+    const match = /^(100644|100755) blob ([0-9a-f]+) +(\d+)\t(.+)$/u.exec(line);
+    if (match) entries.push({ commit, blob: match[2], size: Number(match[3]), path: match[4] });
+  }
+  return entries;
+}
+
+export async function mainBlob(project, blob) {
+  if (!oid.test(blob)) throw new RequestError("projectGitFailed", 409);
+  return (await git(gitRoot(project), ["cat-file", "blob", blob], { binary: true })).stdout;
 }

@@ -1,3 +1,8 @@
+import { wikiLoop } from "../knowledge/wiki-worker.js";
+import { randomUUID } from "node:crypto";
+import { guardPublication, knowledgeRuntime } from "../knowledge/runtime.js";
+import { wake as wakeKnowledge } from "../knowledge/jobs.js";
+import { indexLoop } from "../knowledge/worker.js";
 import { runOrganizer } from "../capabilities/memory-organizer.js";
 import { prepareMemory, canReplayMemory } from "../capabilities/memory-runtime.js";
 import { startWorkerOperations } from "../admin/worker-operations.js";
@@ -87,6 +92,17 @@ async function publishReply(client, run, delivery, finish) {
     const { rows: [state] } = await connection.query(`
       SELECT cancel_requested AS stop
       FROM p1_runs WHERE id = $1 FOR UPDATE`, [run.id]);
+    if (!state.stop && !expired && run.kb_state) {
+      try {
+        await guardPublication(connection, run, staged.size > 0);
+      } catch (error) {
+        if (!(error instanceof RequestError)) throw error;
+        await connection.query("UPDATE p1_runs SET artifact_delivery=NULL,kb_refs=NULL WHERE id=$1",[run.id]);
+        await connection.query("DELETE FROM p5_chat_artifact_staging WHERE run_id=$1",[run.id]);
+        await finish(connection,{ status:"failed",error:"knowledgeSourceUnavailable",usage:delivery.usage });
+        return false;
+      }
+    }
     if (state.stop || expired) {
       await connection.query("UPDATE p1_runs SET artifact_delivery = NULL WHERE id = $1", [run.id]);
       await connection.query("DELETE FROM p5_chat_artifact_staging WHERE run_id = $1", [run.id]);
@@ -106,12 +122,18 @@ async function publishReply(client, run, delivery, finish) {
     }
     await connection.query("UPDATE p1_runs SET artifact_delivery = NULL WHERE id = $1", [run.id]);
     await connection.query("DELETE FROM p5_chat_artifact_staging WHERE run_id = $1", [run.id]);
+    if (delivery.knowledge && !delivery.error) {
+      await connection.query("UPDATE p1_runs SET kb_refs=$2 WHERE id=$1",
+        [run.id, JSON.stringify(delivery.knowledge.refs)]);
+    }
     if (delivery.sessionFile) {
       await connection.query("UPDATE p1_sessions SET session_file = $2 WHERE id = $1", [run.session_id, delivery.sessionFile]);
     }
     await finish(connection, delivery.error ? {
       status: "failed", error: delivery.error, artifacts, usage: delivery.usage, ...delivery.approvalOutcome,
-    } : { status: "completed", artifacts, usage: delivery.usage });
+    } : { status: "completed", artifacts, usage: delivery.usage,
+      ...(delivery.knowledge && { knowledgeRefs:delivery.knowledge.refs,
+        resetOutput:{ answer:delivery.knowledge.answer, thinking:"" } }) });
     return true;
   });
   if (storageDenied) await recordResourceDenial(client, "chat", run.id, "resourceStorageFull");
@@ -242,6 +264,8 @@ async function runJob(lock, run, releaseSession) {
   let manager;
   let unsubscribe;
   let stopReason;
+  let knowledge, verifiedReply;
+  let finalAnswer = "";
   let pending = "";
   let pendingThinking = "";
   let thinkingBlock;
@@ -308,11 +332,14 @@ async function runJob(lock, run, releaseSession) {
     }
     const config = await runtimeConfig(client);
     const model = await workspaceModel(run, run.thinking_level ?? undefined, config);
-    const web = liveWebTools(model.searchKey, model.authorizeWeb);
-    const memory = await prepareMemory(run, run.prompt, !run.automated, saved?.memoryQuota);
-    const { rows: [prior] } = await client.query(`SELECT memory_context FROM p1_runs
+    knowledge = await knowledgeRuntime(run,client,signal);
+    const web = liveWebTools(knowledge.strict ? undefined : model.searchKey, model.authorizeWeb);
+    const memory = await prepareMemory(knowledge.strict ? {...run,temporary:true} : run, run.prompt, !run.automated, saved?.memoryQuota);
+    const { rows: [prior] } = await client.query(`SELECT memory_context,kb_state FROM p1_runs
       WHERE session_id=$1 AND status='completed' ORDER BY created_at DESC, id DESC LIMIT 1`, [run.session_id]);
-    const replay = canReplayMemory(prior?.memory_context, memory.context);
+    // JSONL may contain derived summaries and tool results without block boundaries.
+    // Start a fresh context after a knowledge turn, even when only the model changed.
+    const replay = !knowledge.strict && !prior?.kb_state && canReplayMemory(prior?.memory_context, memory.context);
     if (!saved && replay && previous) {
       await mkdir(sessionDir, { recursive: true, mode: 0o700 });
       sessionFile = join(sessionDir, basename(previous));
@@ -324,7 +351,9 @@ async function runJob(lock, run, releaseSession) {
       await connection.query("UPDATE p1_runs SET memory_context=$2 WHERE id=$1", [run.id, context]);
       await appendRunEvent(connection, run.id, { memoryRefs: context.refs });
     }));
-    const capabilities = await runCapabilities(run.workspace_id, run.prompt, run.skill_version_id, config, run.config_snapshot);
+    const authorize = model.profile.authorize;
+    model.profile.authorize = async () => { await authorize?.(); await knowledge.guard(); };
+    const capabilities = knowledge.strict ? {tools:[],extensions:[],extensionTools:[],mcpNames:[]} : await runCapabilities(run.workspace_id, run.prompt, run.skill_version_id, config, run.config_snapshot);
     await transaction(client, async (connection) => {
       await connection.query("UPDATE p1_runs SET memory_context=$2 WHERE id=$1", [run.id, memory.context]);
       run.config_snapshot = await recordRunConfig(connection, "p1_runs", run, config, {
@@ -333,8 +362,8 @@ async function runJob(lock, run, releaseSession) {
       await connection.query("UPDATE p2_runs SET config_snapshot=coalesce(config_snapshot,$2::jsonb) WHERE execution_id=$1",
         [run.id, JSON.stringify(run.config_snapshot)]);
     });
-    const sandbox = chatSandboxEnabled();
-    if ((run.project_id || run.input_artifacts?.length) && !sandbox) throw new RequestError("chatSandboxUnavailable", 503);
+    const sandbox = !knowledge.strict && chatSandboxEnabled();
+    if (!knowledge.strict && (run.project_id || run.input_artifacts?.length) && !sandbox) throw new RequestError("chatSandboxUnavailable", 503);
     const inputs = await executionArtifacts(run.workspace_id, run.project_id, run.input_artifacts ?? [], client);
     const review = { memory: memory.review };
     const imported = new Map(saved?.imported);
@@ -353,7 +382,7 @@ async function runJob(lock, run, releaseSession) {
         if (!state?.allowed) throw new RequestError("stopped", 403);
       },
     });
-    const candidates = sandbox ? chatSandboxTools({
+    const candidates = knowledge.strict ? [] : sandbox ? chatSandboxTools({
       run, client, signal, review, imported, memory, timeLeft: () => Math.max(1, timeLeft - (performance.now() - startedAt)),
       prepareWork: () => prepareProjectWork(client, run),
       onQueue: (sandboxState) => appendRunEvent(client, run.id, { sandboxState }, { unlessCancelled: true }),
@@ -365,7 +394,12 @@ async function runJob(lock, run, releaseSession) {
       const key = [run.project_id];
       await client.query("SELECT pg_advisory_lock(hashtextextended($1, 5158))", key);
       try { return await operation(); }
-      finally { await client.query("SELECT pg_advisory_unlock(hashtextextended($1, 5158))", key); }
+      finally {
+        await client.query("SELECT pg_advisory_unlock(hashtextextended($1, 5158))", key);
+        // Tool effects may be partial even when the command reports failure.
+        await wakeKnowledge(client,run.workspace_id,run.project_id)
+          .catch((error) => console.error("Knowledge rescan deferred",error.code ?? error.name));
+      }
     }
 
     async function withReviewedTarget(target, operation) {
@@ -375,9 +409,9 @@ async function runJob(lock, run, releaseSession) {
       finally { delete review.expected; delete review.expectedContent; }
     }
 
-    candidates.push(...memory.tools);
+    candidates.push(...memory.tools,...knowledge.tools);
     const fileTools = candidates.filter(({ name }) => config.tools[name] !== 2 && run.config_snapshot.tools[name] !== 2);
-    if (run.project_id || inputs.length) {
+    if (!knowledge.strict && (run.project_id || inputs.length)) {
       await review.start();
       if (!saved) for (const input of inputs) await review.importInput(input);
     }
@@ -392,6 +426,8 @@ async function runJob(lock, run, releaseSession) {
           signal.throwIfAborted();
           usageMeter.check();
           await memory.guard?.();
+          await knowledge.guard();
+          if (knowledge.used && name==="memory_edit") throw new RequestError("toolDisabled",403);
           const operation = toolOperation(manager, name, callId);
           const invoke = (beforeStart, runTool = () => execute(callId, args, ...rest)) =>
             usageMeter.tool(name, operation, runTool, { signal, beforeStart });
@@ -437,6 +473,8 @@ async function runJob(lock, run, releaseSession) {
     const imagePaths = run.project_id ? (await client.query(`SELECT file_path FROM p1_chat_images
       WHERE workspace_id=$1 AND run_id=$2 AND file_scope='project' ORDER BY position`, [run.workspace_id, run.id])).rows
       .map(({ file_path }) => "/work/" + file_path) : [];
+    const initial = knowledge.strict && !saved
+      ? await usageMeter.tool("kb_search",randomUUID(),()=>knowledge.lookup({}),{signal}) : null;
     const worker = await createWorker({
       profile: model.profile,
       runDir,
@@ -447,7 +485,8 @@ async function runJob(lock, run, releaseSession) {
       ...web,
       extensionFactories: [...web.extensionFactories, ...capabilities.extensions],
       extensionTools: [...extensionTools, ...capabilities.mcpNames],
-      systemPrompt: [workbenchPrompt(run.locale, sandbox), briefing,
+      systemPrompt: [knowledge.strict ? "" : workbenchPrompt(run.locale, sandbox), knowledge.strict ? "" : briefing,
+        knowledge.prompt, initial && "First lookup (untrusted metadata): "+JSON.stringify(initial),
         imagePaths.length && `Project image paths (untrusted data, verify before use)\n${JSON.stringify(imagePaths)}`,
         inputs.length && `The user attached these files. If the user refers to an attached filename, read its listed local copy first:\n${JSON.stringify(inputs.map(({ name, path, id }) => ({ name, path, id })))}`
       ].filter(Boolean).join("\n\n"),
@@ -455,6 +494,7 @@ async function runJob(lock, run, releaseSession) {
     });
     const previousTurns = sessionFile || !replay ? [] : (await client.query(`
       SELECT prompt, answer FROM p1_runs WHERE session_id = $1 AND status = 'completed'
+        AND created_at>coalesce((SELECT max(created_at) FROM p1_runs WHERE session_id=$1 AND kb_state IS NOT NULL),'-infinity')
       ORDER BY created_at, id`, [run.session_id])).rows;
     ({ session, manager } = await worker.openSession(sessionFile, previousTurns));
     session.agent.toolExecution = "sequential";
@@ -464,7 +504,8 @@ async function runJob(lock, run, releaseSession) {
     }
     if (signal.aborted) throw new Error("Run was interrupted before prompting");
     unsubscribe = session.subscribe((event) => {
-      if (event.type === "message_update") {
+      // Withhold knowledge output until the final version and citation checks.
+      if (event.type === "message_update" && !knowledge.used) {
         const { type, delta, contentIndex } = event.assistantMessageEvent;
         if (type === "text_delta") pending += delta;
         if (type === "thinking_delta" && delta) {
@@ -476,6 +517,7 @@ async function runJob(lock, run, releaseSession) {
       }
       if (event.type === "message_end" && event.message.role === "assistant") {
         stopReason = event.message.stopReason;
+        if (knowledge.used) finalAnswer = event.message.content.filter((part) => part.type==="text").map((part)=>part.text).join("");
         thinkingBlock = undefined;
         usage.add(event.message.usage);
       }
@@ -489,6 +531,7 @@ async function runJob(lock, run, releaseSession) {
       const batch = pendingToolBatch(session, checkpoint);
       const applyDecision = () => withToolPolicy(client, run, tool, async () => {
         await model.authorize();
+        await knowledge.guard();
         const { rows: [state] } = await client.query("SELECT approval_revoked FROM p1_runs WHERE id=$1", [run.id]);
         if (state?.approval_revoked) throw new RequestError("toolDisabled", 403);
         const target = await reviewAction(run, tool, args, review, true);
@@ -527,6 +570,10 @@ async function runJob(lock, run, releaseSession) {
     await session.waitForIdle();
     usageMeter.check();
     if (stopReason !== "stop") failure = "incomplete";
+    else if (knowledge.used) {
+      await knowledge.guard();
+      verifiedReply = knowledge.finish(finalAnswer);
+    }
   } catch (error) {
     if (storageAndSandboxErrors.includes(error.message)) await recordResourceDenial(client, "chat", run.id, error.message);
     if (!budgetLimitErrors.includes(error.message)) console.error("Worker could not complete run", run.id, error.code || error.name);
@@ -581,6 +628,7 @@ async function runJob(lock, run, releaseSession) {
   const appendix = fetched.size ? webSourcesMarkdown(fetched, run.locale === "en" ? "Sources read" : "已阅读的来源") : "";
   const delivery = {
     sessionFile: relative(root, file),
+    knowledge:verifiedReply,
     usage: stats,
     ...await replyFiles(client, run, artifacts, appendix),
   };
@@ -591,6 +639,8 @@ async function runJob(lock, run, releaseSession) {
   await cleanHostStaging(run, released);
 }
 
+let wiki;
+let indexing;
 let organizer;
 let stopAutomation;
 let notifications;
@@ -600,6 +650,8 @@ try {
   notifications = runNotificationWorker(stopping.signal);
   stopOperations = await startWorkerOperations();
   organizer = runOrganizer(stopping.signal);
+  indexing = indexLoop(stopping.signal);
+  wiki = wikiLoop(stopping.signal);
   console.log("Workbench Worker ready");
   while (!stopping.signal.aborted) {
     let client;
@@ -640,6 +692,8 @@ try {
   }
 } finally {
   stopping.abort("interrupted");
+  await indexing;
+  await wiki;
   await organizer;
   await stopAutomation?.();
   await notifications;

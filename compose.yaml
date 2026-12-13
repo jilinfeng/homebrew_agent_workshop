@@ -63,6 +63,23 @@ services:
     depends_on:
       postgres: { condition: service_healthy }
 
+  parser:
+    profiles: [web]
+    build: ./parser
+    init: true
+    restart: unless-stopped
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 96
+    cpus: 2
+    mem_limit: 1536m
+    tmpfs:
+      - /tmp:size=320m,mode=1777,nosuid,nodev
+    volumes:
+      - parser-socket:/run/parser
+
   worker:
     profiles: [web]
     image: ${WORKBENCH_WORKER_IMAGE:-local-ai-agent-workbench-worker:p2}
@@ -74,12 +91,18 @@ services:
       PGHOST: postgres
       PGDATABASE: ${POSTGRES_DB:-local_ai_agent}
       PGUSER: workbench_worker
+      W7_PARSER_SOCKET: /run/parser/parse.sock
       PGPASSWORD: ${WORKBENCH_WORKER_DB_PASSWORD:-}
       P3_CREDENTIAL_SECRET: ${P3_CREDENTIAL_SECRET:-}
       P1_ARTIFACT_DIR: /app/.p1-artifacts
       DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
       ZAI_API_KEY: ${ZAI_API_KEY:-}
       ZAI_CODING_CN_API_KEY: ${ZAI_CODING_CN_API_KEY:-}
+      W7_INDEX: ${W7_INDEX:-on}
+      W7_TOOLS: ${W7_TOOLS:-on}
+      W7_WIKI: ${W7_WIKI:-on}
+      W7_WIKI_HINTS: ${W7_WIKI_HINTS:-on}
+      W7_EXTERNAL: ${W7_EXTERNAL:-off}
       MEMORY_SEMANTIC: ${MEMORY_SEMANTIC:-0}
       MEMORY_EXPAND_BATCH: ${MEMORY_EXPAND_BATCH:-0}
       MEMORY_ISOLATED_MODELS: ${MEMORY_ISOLATED_MODELS:-0}
@@ -91,9 +114,11 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:
+      - parser-socket:/run/parser:ro
       - workspace-data:/app/.p1-data
       - artifact-data:/app/.p1-artifacts
     depends_on:
+      parser: { condition: service_started }
       migrate: { condition: service_completed_successfully }
 
   monitor:
@@ -123,6 +148,11 @@ services:
       P1_ARTIFACT_DIR: /app/.p1-artifacts
       QWEN_BASE_URL: ${QWEN_BASE_URL:-http://host.docker.internal:8000/v1}
       QWEN_MODEL: ${QWEN_MODEL:-dsif2012-Qwen4-35B-A3B-Uncensored-oQ4e-mtp}
+      W7_INDEX: ${W7_INDEX:-on}
+      W7_TOOLS: ${W7_TOOLS:-on}
+      W7_WIKI: ${W7_WIKI:-on}
+      W7_WIKI_HINTS: ${W7_WIKI_HINTS:-on}
+      W7_EXTERNAL: ${W7_EXTERNAL:-off}
       MEMORY_SEMANTIC: ${MEMORY_SEMANTIC:-0}
       MEMORY_EXPAND_BATCH: ${MEMORY_EXPAND_BATCH:-0}
       MEMORY_ISOLATED_MODELS: ${MEMORY_ISOLATED_MODELS:-0}
@@ -139,6 +169,7 @@ services:
       worker: { condition: service_started }
 
 volumes:
+  parser-socket:
   postgres-data:
   smoke-runs:
   workspace-data:

@@ -73,6 +73,8 @@ export function createUsageMeter(client, kind, run) {
 
   async function tool(name, operation, execute, { beforeStart, signal } = {}) {
     signal?.throwIfAborted();
+    if (run.kb_state && (["web_search","fetch_content","tool_search","memory_edit"].includes(name) ||
+        name.startsWith("context7") || name.startsWith("mcp_"))) throw new RequestError("toolDisabled",403);
     const ticket = await reserve("tool", operation, name);
     let outcome = "failed";
     try {

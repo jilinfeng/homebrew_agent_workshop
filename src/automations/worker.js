@@ -1,3 +1,4 @@
+import { runSources } from "../knowledge/scope.js";
 import { prepareMemory } from "../capabilities/memory-runtime.js";
 import { randomUUID } from "node:crypto";
 import { database, scopedLockedConnection, transaction, withDatabaseScope } from "../database/client.js";
@@ -155,13 +156,14 @@ async function processScopedRun(client, id, signal, recoverOnly) {
   if (!run || !active.includes(run.status) || run.execution_id) return;
   await recoverRunUsage(client, "automation", run.id);
   if (run.cancel_requested) return finish(client, id, "cancelled", "stopped");
-  if (run.project_id || run.input_artifacts.length) {
+  if (run.kb_scope || run.project_id || run.input_artifacts.length) {
     try {
       return await transaction(client, async (connection) => {
         const { rows: [latest] } = await connection.query("SELECT * FROM p2_runs WHERE id=$1 FOR UPDATE", [id]);
         if (!active.includes(latest.status) || latest.execution_id) return;
         if (latest.cancel_requested) return finish(connection, id, "cancelled", "stopped");
         signal.throwIfAborted();
+        if (latest.kb_scope) await runSources(latest, connection);
         if (!await claimResource(connection, latest)) return "deferred";
         const session = randomUUID();
         const execution = randomUUID();
@@ -172,9 +174,9 @@ async function processScopedRun(client, id, signal, recoverOnly) {
         [session, run.workspace_id, run.title, run.project_id]);
         if (project) await initializeProjectChat(connection, project, session);
         await connection.query(`
-          INSERT INTO p1_runs(id, session_id, workspace_id, model, locale, prompt, skill_version_id, input_artifacts, resource_active)
-          VALUES ($1,$2,$3,$4,'zh-CN',$5,$6,$7,true)`,
-        [execution, session, run.workspace_id, run.model, run.topic || run.title, run.skill_version_id, run.input_artifacts]);
+          INSERT INTO p1_runs(id, session_id, workspace_id, model, locale, prompt, skill_version_id, input_artifacts, resource_active, kb_scope)
+          VALUES ($1,$2,$3,$4,'zh-CN',$5,$6,$7,true,$8)`,
+        [execution, session, run.workspace_id, run.model, run.topic || run.title, run.skill_version_id, run.input_artifacts, run.kb_scope]);
         await connection.query(`
           UPDATE p2_runs SET status='running', started_at=clock_timestamp(), execution_id=$2 WHERE id=$1`,
         [id, execution]);

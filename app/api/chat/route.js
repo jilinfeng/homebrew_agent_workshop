@@ -47,6 +47,6 @@ export const POST = workbenchHandler(async (request, workspaceId) => {
     id: input.id.toLowerCase(), runId: input.runId.toLowerCase(), model, prompt, locale,
     skillVersionId: input.skillVersionId, thinkingLevel: input.thinkingLevel,
     projectId: input.projectId?.toLowerCase() ?? null,
-    temporary: input.temporary, workDir: input.workDir, artifactIds: input.artifactIds, approvalMode: input.approvalMode, images,
+    knowledge:input.knowledge, temporary: input.temporary, workDir: input.workDir, artifactIds: input.artifactIds, approvalMode: input.approvalMode, images,
   }), 202);
 }, { mutation: true });
