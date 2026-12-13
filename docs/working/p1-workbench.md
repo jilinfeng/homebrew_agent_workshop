@@ -1,6 +1,6 @@
 # P1 Agent工作台
 
-Agent工作台支持中英文切换、最近会话、按标题和消息内容搜索、模型切换及工作区文件。会话保存在服务端，可以在不同设备登录同一个账号后继续。界面语言保存在当前浏览器，新的回复默认使用所选语言。每个账号使用独立的个人工作区，账号之间的项目、会话、文件和模型凭据相互隔离。 [后台任务使用方式](p2-automation.md) · [工作区技能、记忆及连接器](p3-capabilities.md)
+Agent工作台支持中英文切换、最近会话、按标题和消息内容搜索、模型切换及工作区文件。会话保存在服务端，可以在不同设备登录同一个账号后继续。界面语言保存在当前浏览器，新的回复默认使用所选语言。每个账号使用独立的个人工作区，账号之间的项目、会话、文件和模型凭据相互隔离。 [后台任务使用方式](p2-automation.md) · [工作区技能、记忆及连接器](p3-capabilities.md) · [知识库与原文引用](w7-knowledge.md)
 
 ## Compose 启动
 
@@ -10,7 +10,7 @@ Agent工作台支持中英文切换、最近会话、按标题和消息内容搜
 docker compose --profile web up --build -d
 ```
 
-Compose 启动 PostgreSQL，由 `migrate` 应用 Better Auth 与业务迁移，然后启动 Next.js 和常驻 Pi Worker。用下列命令创建个人账号，密码从标准输入传递，至少 12 个字符。
+Compose 启动 PostgreSQL，由 `migrate` 应用 Better Auth 与业务迁移。Web 配置组还包括 Next.js、常驻 Pi Worker、运行监控和知识库解析服务。用下列命令创建个人账号，密码从标准输入传递，至少 12 个字符。
 
 ```sh
 read -rs 'account_password?账号密码：'
