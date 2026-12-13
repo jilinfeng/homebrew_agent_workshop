@@ -9,7 +9,7 @@ import WorkbenchPicker from "./workbench-picker.jsx";
 
 export const projectCopy = {
   "zh-CN": {
-    title: "项目", name: "项目名称", ordinary: "共享目录", git: "Git 项目", create: "创建项目",
+    title: "项目", manage: "管理项目", moreChats: "显示更多会话", name: "项目名称", ordinary: "共享目录", git: "Git 项目", create: "创建项目",
     directoryInfo: "会话直接共享同一份文件。", gitInfo: "每个会话拥有独立的工作副本，可审阅后合入。",
     search: "搜索项目", choose: "选择会话项目", noProject: "不归入项目", allProjects: "返回项目列表",
     noProjects: "还没有项目。", noMatches: "没有找到匹配的项目。", kind: "项目类型",
@@ -22,7 +22,7 @@ export const projectCopy = {
     invalidProject: "请输入有效的项目名称。", loading: "正在加载…", merged: "已合入共享分支", current: "没有待合入的变更。",
   },
   en: {
-    title: "Projects", name: "Project name", ordinary: "Shared directory", git: "Git project", create: "Create project",
+    title: "Projects", manage: "Manage projects", moreChats: "Show more chats", name: "Project name", ordinary: "Shared directory", git: "Git project", create: "Create project",
     directoryInfo: "Chats work directly in the same files.", gitInfo: "Each chat has a worktree for changes you can review and merge.",
     search: "Search projects", choose: "Choose a project for this chat", noProject: "No project", allProjects: "Back to projects",
     noProjects: "No projects yet.", noMatches: "No matching projects.", kind: "Project type",

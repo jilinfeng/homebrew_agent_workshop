@@ -259,6 +259,29 @@ export async function projectBrowser(workspaceId, id, session, path, mode) {
   });
 }
 
+async function chatSummaries(client, workspaceId, projectId, limit, before = null) {
+  const { rows } = await client.query(`
+    SELECT id, title, updated_at AS "updatedAt" FROM p1_sessions
+    WHERE workspace_id=$1 AND project_id=$2
+      AND ($3::uuid IS NULL OR (updated_at, id) < (
+        SELECT updated_at, id FROM p1_sessions WHERE workspace_id=$1 AND project_id=$2 AND id=$3
+      ))
+    ORDER BY updated_at DESC, id DESC LIMIT $4`, [workspaceId, projectId, before, limit]);
+  return rows;
+}
+
+// Browsing chats needs neither a project filesystem scan nor a Git worktree lock.
+export async function projectChats(workspaceId, id, before) {
+  if (before !== null && !uuid.test(before)) throw new RequestError("notFound", 404);
+  return transaction(database(), async (client) => {
+    await getProject(client, workspaceId, id);
+    const pageSize = 20;
+    const rows = await chatSummaries(client, workspaceId, id, pageSize + 1, before);
+    const chats = rows.slice(0, pageSize);
+    return { chats, next: rows.length > pageSize ? chats.at(-1).id : null };
+  });
+}
+
 export async function projectView(workspaceId, id, session) {
   return transaction(database(), async (client) => {
     const project = await getProject(client, workspaceId, id);
@@ -275,8 +298,7 @@ export async function projectView(workspaceId, id, session) {
       if (project.git) await recoverDraft(client, project, session, await index(project, session), true);
       files = await projectFiles(project.git ? join(sessionDir(project, session), "files") : root);
     }
-    const { rows: chats } = await client.query(
-      'SELECT id, title, updated_at AS "updatedAt" FROM p1_sessions WHERE project_id=$1 ORDER BY updated_at DESC LIMIT 100', [id]);
+    const chats = await chatSummaries(client, workspaceId, id, 100);
     const { rows: artifacts } = await client.query(`
       SELECT a.id, a.name, a.size, a.format, a.sha256 FROM artifacts a
       JOIN p1_sessions s ON s.id=a.session_id JOIN p1_runs r ON r.id=a.run_id
