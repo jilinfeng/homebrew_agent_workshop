@@ -37,7 +37,7 @@ export async function inspectBatch(job, signal) {
      WHERE j.lease=$1 AND j.expires>now() AND j.requested=$2 AND j.inspection=$3
        AND d.checked IS DISTINCT FROM $3 AND d.state IN ('ready','partial') ORDER BY d.path LIMIT 10
    ), counts AS (
-     SELECT p.id,p.revision_id,min(b.ordinal) AS first_match,count(b.ordinal) AS matches
+     SELECT p.id,p.revision_id,min(b.ordinal) AS first_match,count(DISTINCT coalesce(b.origin,b.ordinal)) AS matches
      FROM pending p LEFT JOIN kb_blocks b
        ON (b.workspace_id,b.collection_id,b.document_id,b.revision_id)=(p.workspace_id,p.collection_id,p.id,p.revision_id)
        AND strpos(lower(b.body),lower($4))>0

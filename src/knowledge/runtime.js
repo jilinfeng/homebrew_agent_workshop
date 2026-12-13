@@ -162,7 +162,7 @@ export async function knowledgeRuntime(run, client, signal) {
   }
   async function evidence(rows, radius = 0) {
     const result = [];
-    let skipped = 0;
+    let skipped = 0, overBudget = 0;
     for (const row of rows) {
       signal.throwIfAborted();
       let data;
@@ -189,6 +189,7 @@ export async function knowledgeRuntime(run, client, signal) {
         const bytes = Buffer.byteLength(JSON.stringify(item));
         if (state.bytes + bytes > 32000 || Object.keys(state.evidence).length >= 16) {
           skipped++;
+          overBudget++;
           continue;
         }
         state.bytes += bytes;
@@ -197,7 +198,7 @@ export async function knowledgeRuntime(run, client, signal) {
         result.push(item);
       }
     }
-    return { evidence: result, skipped, remainingBytes: 32000 - state.bytes };
+    return { evidence: result, skipped, overBudget, unavailable: skipped - overBudget, remainingBytes: 32000 - state.bytes };
   }
   async function search(args) {
     // Only one query can be active in this run. Some providers omit optional IDs.

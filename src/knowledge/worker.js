@@ -64,8 +64,8 @@ async function publish(job, c, old, doc, blocks = []) {
       if (blocks.length)
         await client.query(
           `INSERT INTO kb_blocks
-        SELECT $1,$2,$3,$4,ordinal,heading,body,locator,terms,length FROM jsonb_to_recordset($5::jsonb)
-        AS t(ordinal integer,heading text,body text,locator jsonb,terms jsonb,length integer)`,
+        SELECT $1,$2,$3,$4,ordinal,heading,body,locator,terms,length,origin FROM jsonb_to_recordset($5::jsonb)
+        AS t(ordinal integer,heading text,body text,locator jsonb,terms jsonb,length integer,origin integer)`,
           [...key, JSON.stringify(blocks)]
         );
     }

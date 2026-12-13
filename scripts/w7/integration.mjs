@@ -108,6 +108,17 @@ async function verify(owner) {
     await withDatabaseScope(b, async () => {
       await assert.rejects(inspection(b.workspaceId, id), /knowledgeSourceUnavailable/);
     });
+    await put("长文.md", "甲".repeat(1363) + "特殊例外约定" + "乙".repeat(12000) + "尾部条款");
+    await inspectSources(w, id, "特殊例外约定");
+    await worker();
+    const match = (await inspection(w,id)).rows.find(d => d.path.endsWith("长文.md"));
+    assert.equal(match.matches, 1);
+    const last = (await search(w, id, "尾部条款")).hits[0];
+    assert.ok(last.ordinal > 0);
+    assert.match((await readBlocks(w,last)).blocks[0].body, /尾部条款/);
+    const longDoc = (await documents(w,id)).find(d=>d.id === last.document_id);
+    await writeSource(w,id,"长文.md",null,longDoc.sourceToken);
+    await worker();
     const first = (await search(w, id, "冷链免收")).hits[0];
     assert.equal(first.path, run + "/docs/制度.md");
     assert.match((await readBlocks(w, first)).blocks[0].body, /两次/);
