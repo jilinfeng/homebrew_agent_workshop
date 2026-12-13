@@ -181,11 +181,11 @@ try {
     title: "知识库自动问答",
     topic: "冷链",
     model: "qwen",
-    knowledge: only,
     kind: "once",
     fireAt: new Date(Date.now() + 3500).toISOString(),
   };
   await api("automations/tasks", request);
+  await api("automations/tasks/" + task + "/execution", { keepInputs: true, knowledge: only });
   const history = async () => (await api("automations")).runs.filter((r) => r.task_id === task);
   const first = await until(
     async () => (await history()).find((r) => r.source === "once" && ["failed", "completed"].includes(r.status)),

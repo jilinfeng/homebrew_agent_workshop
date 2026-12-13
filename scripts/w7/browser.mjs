@@ -78,5 +78,29 @@ await withChrome(process.env.P5_TEST_URL, async ({ evaluate, signIn, wait, call 
       "dialog width"
     );
   }
+  // With the chat sandbox off, the library editor is independent of project controls.
+  await click(".kb > header button");
+  await api("knowledge/" + id + "/settings", await settingsFor(api, id, { ...changed, models: ["qwen"] }));
+  const task = crypto.randomUUID();
+  await api("automations/tasks", { id: task, title: "No sandbox", model: "qwen", topic: "资料核查", kind: "manual" });
+  await click(".automation-entry");
+  const card = ".automation-card:first-child";
+  await click(card + " button[aria-expanded]");
+  await click(card + " .kb-trigger");
+  await wait(() => evaluate(`[...document.querySelectorAll(".kb-picker label")].some(l=>l.textContent.includes("${changed.name}"))`), "library option");
+  await evaluate(`[...document.querySelectorAll(".kb-picker label")].find(l=>l.textContent.includes("${changed.name}")).click()`);
+  await click(card + " .kb-picker .new-task:enabled");
+  await click(card + " form .automation-primary");
+  const selected = async () => (await api("automations")).tasks.find(t=>t.id === task).kb_scope;
+  await wait(async () => (await selected())?.sources[0].id === id, "library saved without sandbox");
+  await click(card + " button[aria-expanded=false]");
+  await click(card + " .kb-trigger");
+  await click(card + " .kb-picker .kb-row:nth-child(2) button");
+  await evaluate("window.confirm = () => false");
+  await click(card + " form .automation-primary");
+  assert.ok(await selected());
+  await evaluate("window.confirm = () => true");
+  await click(card + " form .automation-primary");
+  await wait(async () => !(await selected()), "confirmed switch to briefing");
   console.log("W7 browser: sign-in, create, upload, async index, search, open source, mobile and desktop passed");
 });
