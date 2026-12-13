@@ -123,3 +123,24 @@ FROM memory_pending WHERE due<=now();
 - `node scripts/compare-memory.mjs plan full` 仅规划两组请求。使用 `score full <实验目录>` 可离线复算真实模型候选，区分模型选中旧目标和本地校验通过。[v0.7.2 评测记录](../plan/0.7.2实施与验收.md#本轮执行结果)说明抽样、用量和局限。
 - `node scripts/evaluate-memory.mjs` 检查 100 组合成样本。加 `export` 输出 JSONL 测试请求，模型名 offline 需由测试运行器替换。用 `node scripts/evaluate-memory.mjs score responses.json` 对按样本 id 索引的首个 choice 对象评分。仅比较受约束动作和目标匹配，不替代人工标注、真实模型对照和前台使用评测。脚本本身不访问外部端点。
 - `W6_TEST_ORGANIZER=1 bash scripts/verify-workbench.sh` 验证受限 Worker 和模拟模型。`MEMORY_SEMANTIC=1 MEMORY_ORGANIZER_MODEL=qwen bash scripts/verify-workbench.sh` 验证 Web 授权、召回和计量。试用前先执行 `npm run build:web`。
+
+### 开放式改述离线对照
+
+在开发机单独运行 [NLI 评测](../../scripts/nli/evaluate.mjs)。推理仅依赖本地文件，不连接业务数据库或模型 API。Web 和 Worker 不需要安装 Python 包或模型。以下准备步骤会下载公开依赖与模型文件，已准备好时只需运行最后的评测命令。
+
+```sh
+d=.w7-runs/v072/nli
+mkdir -p "$d/model"
+python3.13 -m venv "$d/runtime"
+"$d/runtime/bin/python" -m pip install -r scripts/nli/requirements.txt
+base=https://huggingface.co/MoritzLaurer/mDeBERTa-v3-base-mnli-xnli/resolve/8adb042d524ecd5c26d3e3ba0e3fbcf7e2d0864c
+for file in config.json tokenizer.json onnx/model_quantized.onnx; do
+  curl -fsSL "$base/$file" -o "$d/model/${file##*/}" || exit 1
+done
+node scripts/nli/evaluate.mjs "$d/runtime/bin/python" "$d/model"
+```
+
+- [本地推理脚本](../../scripts/nli/predict.py)在加载前核对三个文件的 SHA-256，从模型配置读取类别顺序。完整句子交换前提与假设，一对输入在 CPU 上同批计算两个方向。输入超长、输出异常或模型文件不匹配时终止。
+- [合成对照](../../scripts/nli/controls.mjs)按主题分组。每个主题包含等价、改值、换对象、改范围和改变强制程度五种表达。可在命令末尾加 `.w7-runs/v072/full`，用原评测脚本核对请求摘要，只回放选对目标但完整含义未获核实的单来源改述。原始标签、模型响应和数据库均保持不变。
+- `verbatim` 使用原句，`withoutMarker` 仅对这些合成新句去掉开头的「以后」或「今后」。两组各报告固定阈值 0.90 和校准结果。单向检查新句是否支持旧句。双向要求两边蕴含概率均严格高于中立和矛盾，且均达到阈值。任一方向打平即拒绝。
+- [评分脚本](../../scripts/nli/scoring.mjs)只在校准集上选取预设档位中无误判且至少命中一条正例的最低阈值。无解时 `calibrated` 为 `null`。留出集报告正反例数、命中数和误判编号，编号按主题从 1 开始。`replayFlags` 是值得复核的原始题号，不能直接累计到记忆召回或写入。
