@@ -1,84 +1,54 @@
-# Agent工作台
+# Agent 工作台
 
-Agent工作台是一个可以自托管的个人 AI 助手，面向家庭和个人的日常任务。你可以在浏览器里整理购物清单、规划周末、起草消息，也可以换一台设备继续之前的会话，或设定定时任务生成每日简报。
+自托管的个人 AI 助手。每个普通账号有一个私有工作区，可以跨设备继续聊天、处理项目文件、让定时任务交付结果。管理员用独立账号配置模型、控制用量和排查运行问题。
 
-工作台复用 Pi 的模型、会话和工具调用能力，通过 PostgreSQL 和常驻 Worker 保存执行状态，让聊天和后台任务在关闭网页后继续运行。 [早期执行计划](archive/Agent工作台执行计划.md)
+**当前基线为 `v0.7.1`（2026-12-13）。** [查看管理端与用户端待办](plan/README.md) · [本地启动](working/p1-workbench.md#compose-启动) · [生产部署与恢复](working/gitflow-and-deploy.md)
 
-## 当前已实现
+## 用户端
 
-### P5 · 多租户与聊天沙箱
-
-2026 年 12 月 11 日发布 `v0.3.0` 并完成生产验收。工作区按租户隔离成员权限、会话、文件、任务和凭据。聊天的文件工具与 Bash 在断网沙箱中执行，并按租户执行默认配额。普通项目共享文件，Git 项目按会话保留工作副本并经审阅合入。已发布的产物可按版本下载，Worker 重启后可以恢复暂存交付。 [P5 验收与发布记录](archive/分阶段执行清单.md#p5--多租户开放) · [v0.3.0 发布](https://github.com/jilinfeng/homebrew_agent_workshop/releases/tag/v0.3.0)
-
-### P4 · 个人版发布
-
-个人版已于 2026 年 12 月 10 日发布 `v0.1.0`，已在部署机验证升级、备份恢复和移动端访问。 [P4 发布验收](working/gitflow-and-deploy.md#v010-发布验收)
-
-### P3 · 工作区能力
-
-- 支持导入、匹配和指定版本的工作区技能，按任务连接 Context7，并管理跨会话记忆。
-- 聊天可发布文件供预览和下载，定时任务可在通过预检的 Linux 沙箱中执行已登记的脚本。
-
-[P3 工作区能力使用手册](working/p3-capabilities.md)
-
-### P2 · 后台任务与每日简报
-
-- 支持一次性、按 Cron 周期和立即运行的任务。可暂停定时触发、取消排队或生成中的运行，并查看运行历史。
-- 内置每日简报可以从聊天或定时任务触发。Worker 搜索并读取公开来源，生成附来源的中文 Markdown，完成后可在运行历史中查看和下载。
-
-[P2 后台任务使用手册](working/p2-automation.md)
-
-### P1 · Web 工作台
-
-| 功能 | 当前体验 |
+| 我要做什么 | 入口与使用说明 |
 | --- | --- |
-| 新建任务与快捷草稿 | 直接输入新任务，或从购物清单、周末安排、消息起草等可编辑草稿开始。 |
-| 模型与工具 | 在已配置的 Qwen、DeepSeek 和 GLM 之间切换。回复可以流式显示 Markdown，支持手动停止。联网搜索和网页读取使用当前工作区的 DeepSeek 凭据。 |
-| 登录与会话 | 登录同一账号即可跨设备查看会话，按标题和消息内容搜索。浏览器断线后可重新打开会话并接续生成。 |
-| 工作区文件 | 上传和下载 TXT、Markdown、CSV、JSON 文件。聊天可以在当前账号的工作区列出、读取和写入这些文件。 |
-| 中英文与移动端 | 界面和新回复跟随浏览器中选择的语言，历史消息保留原文。窄屏使用抽屉导航。 |
+| 继续对话、切换模型、发送截图 | [工作台](working/p1-workbench.md)支持搜索会话、流式回答和断线恢复。[图片输入](working/p1-workbench.md#聊天图片)支持粘贴、拖放和从文件选图。 |
+| 在项目里处理文件 | 左栏按项目浏览会话，另有最近会话。[项目文件与产物](working/p1-workbench.md#项目文件与产物版本)支持普通项目共享目录、Git 工作副本审阅、预览、下载和复用指定版本。 |
+| 离开网页后继续执行 | [定时任务](working/p2-automation.md)支持一次性、周期和立即运行。通过[飞书通知](working/p1-workbench.md#飞书通知)返回工作台，处理[人工确认](working/p1-workbench.md#聊天中的人工确认)或查看结果。 |
+| 复用技能、连接器和偏好 | [能力中心](working/p3-capabilities.md)管理技能版本和 Context7。[记忆](working/w6-memory.md)区分个人与项目，支持授权召回、自动整理、锁定、归档与遗忘。语义整理仍为试用功能。 |
+| 从资料中找依据 | [知识库](working/w7-knowledge.md)支持搜索原文、聊天引用、定时问答、全库盘点和可选的后台 Wiki。 |
 
-PostgreSQL 保存会话索引、运行和事件。Pi 的 JSONL 会话记录保存在工作区卷中，用于恢复对话上下文。 [P1 启动手册](working/p1-workbench.md)
+## 管理端
 
-### P0 · Agent 内核与工具验证
+从 [`/admin`](http://127.0.0.1:3000/admin) 登录。普通账号及管理员通过部署命令创建，普通账号首次登录后才能按工作区配置。后台查看脱敏运行信息，原文和附件由所属账号在工作台查看。
 
-- Pi SDK 以 npm 依赖嵌入 Node.js Worker，提供模型会话、流式工具调用、自动压缩和 JSONL 会话重开。
-- 独立冒烟入口验证 Qwen、DeepSeek 和 GLM 的工具调用、结果回传及会话恢复。联网冒烟通过 DeepSeek Search 和 Fetch 验证来源链接和网页正文。
+| 菜单 | 当前能力 |
+| --- | --- |
+| 工作区管理 | [按邮箱或工作区 ID 查找](working/gitflow-and-deploy.md#开通-a1-管理端)，查看运行、配置、用量、配额与审计，切换账号时保留栏目。 |
+| 平台设置 | [模型与能力](working/gitflow-and-deploy.md#发布-a2-模型与能力配置)支持凭据测试、轮换与撤销，策略可预览差异、发布和回滚。按平台默认值和工作区覆盖值设置[预算](working/gitflow-and-deploy.md#a3-用量账本与预算)和[资源配额](working/gitflow-and-deploy.md#a3-资源配额)。 |
+| 运营与审计 | [概览和运行中心](working/gitflow-and-deploy.md#a4-运行中心和日志告警)提供健康状态、告警、运行时间线与恢复操作。评测查看隔离环境导入的固定回归报告，平台审计可按工作区和运行查询。 |
 
-[P0 冒烟命令与配置](working/p0-worker.md) · [P0 验收记录](archive/p0-validation.md)
+## 本地启动
 
-## 快速开始
+1. 将 [`.env.example`](../.env.example) 复制为 `.env`。设置三个独立的数据库密码、`BETTER_AUTH_SECRET`、浏览器访问地址 `BETTER_AUTH_URL` 和用于工作区凭据的 `P3_CREDENTIAL_SECRET`。
+2. 在仓库根目录执行 `docker compose --profile web up --build -d`。默认 [工作台](http://127.0.0.1:3000/) 仅监听本机。聊天文件与命令工具另需配置 [Linux 沙箱](working/gitflow-and-deploy.md#聊天沙箱宿主配置)。
+3. 按[账号创建步骤](working/p1-workbench.md#compose-启动)开通普通账号并登录一次。再[开通管理员](working/gitflow-and-deploy.md#开通-a1-管理端)并为该工作区绑定模型，或用[部署命令导入初始凭据](working/p1-workbench.md#模型和文件)。
 
-在仓库根目录将 `.env.example` 复制为 `.env`，为迁移、Web 和 Worker 配置各自的数据库密码，并设置 `BETTER_AUTH_SECRET` 和浏览器实际使用的 `BETTER_AUTH_URL`。云模型和每日简报使用所属工作区的凭据。启用聊天文件与命令工具时，按发布手册配置 Linux x86_64 宿主监督程序。 [模型与账号配置](working/p1-workbench.md) · [聊天沙箱宿主配置](working/gitflow-and-deploy.md#聊天沙箱宿主配置)
+## 版本与文档导航
 
-```sh
-docker compose --profile web up --build -d
-```
+| 版本 | 主要变化与记录 |
+| --- | --- |
+| [v0.7.1](https://github.com/jilinfeng/homebrew_agent_workshop/pull/66) | 左栏按项目分页浏览和新建会话，保留独立的最近会话列表。 |
+| [v0.7.0](https://github.com/jilinfeng/homebrew_agent_workshop/pull/63) | W7 本地知识库、混合文档、原文引用与 Wiki。[开发与联验记录](plan/W7-开发与联验记录.md) · [评测基线](plan/W7-评测基线/README.md) |
+| [v0.6.0](https://github.com/jilinfeng/homebrew_agent_workshop/pull/54) 至 v0.6.2 | W6 记忆管理、项目根目录和图片存储，后续改进能力中心与管理端分组。[记忆设计与评审](plan/W6-自动记忆设计评审.md) · [项目迁移](working/gitflow-and-deploy.md#从-v050-升级项目与聊天图片) |
+| [v0.5.0](https://github.com/jilinfeng/homebrew_agent_workshop/releases/tag/v0.5.0) | W5 图片对话与工作区二进制文件上传。 |
+| v0.4.x | [工作台 W1–W4](plan/0.4.0工作台分阶段实施计划.md)和[管理端 A1–A4](plan/0.4.0管理后台分阶段实施计划.md)首版已[签收](plan/0.4.0生产验收清单.md)。当时可选项目子目录，当前执行范围为项目根目录。 |
+| v0.1–v0.3 及更早 | [P0–P5 历史记录](archive/分阶段执行清单.md)包括内核验证、个人版、多租户与沙箱。普通账号的成员管理和工作区切换属于旧版方案。 |
 
-按 [P1 启动手册](working/p1-workbench.md) 创建账号后，打开 [本机工作台](http://127.0.0.1:3000/) 登录。Compose 会启动 PostgreSQL、数据库迁移、Next.js 和常驻 Pi Worker。Web 端口默认监听宿主机的 `127.0.0.1:3000`，可用 `WEB_PORT` 修改，并同步更新 `BETTER_AUTH_URL`。 [Compose 配置](../compose.yaml)
+## 开发与验证
 
-## 后续工作
-
-- **管理后台** · 配额配置和用量查看、凭据发放和轮换、租户开通和停用，以及平台审计。
-
-## 源码目录
+本地使用 Node.js 22.22.0 和 npm 10.9.4。运行 `npm ci --ignore-scripts --no-audit --no-fund` 安装依赖，`npm test` 跑单元测试，`npm run build:web` 检查生产构建。另见 [Worker 冒烟](working/p0-worker.md)、[工作台回归](working/p1-workbench.md#聊天中的人工确认)和[知识库联验](working/w7-knowledge.md#部署与验证)。
 
 | 目录 | 职责 |
 | --- | --- |
-| [`app/`](../app/) | Next.js 页面和 HTTP API 路由。 |
-| [`src/workbench/`](../src/workbench/) | 登录和 HTTP 请求入口。聊天、产物和工作区分别放在 `chat/`、`artifacts/` 和 `workspaces/`。 |
-| [`src/orchestrator/`](../src/orchestrator/) | 后台 Worker 入口，领取和执行聊天任务，启动自动化任务消费者。 |
-| [`src/agent-runtime/`](../src/agent-runtime/) | Pi 会话、模型选项、用量统计和 `web/` 联网工具。 |
-| [`src/automations/`](../src/automations/) | 定时任务、队列、后台简报和报告发布。 |
-| [`src/capabilities/`](../src/capabilities/) | 工作区技能、记忆、MCP 连接器和脚本能力。 |
-| [`src/database/`](../src/database/) | PostgreSQL 连接与事务、数据库初始化和 `migrations/` 下的 SQL。迁移编号独立于文件路径。 |
-| [`scripts/`](../scripts/) | 开发冒烟和数据库升级验收入口。 |
-| [`sandbox/`](../sandbox/) | Linux 脚本沙箱和宿主机运行器。 |
-
-## 开发与文档
-
-本地开发使用 Node.js `22.22.0` 和 npm `10.9.4`。在仓库根目录运行 `npm ci --ignore-scripts --no-audit --no-fund` 安装依赖。`npm test` 运行自动化测试，`npm run build:web` 检查 Web 生产构建。
-
-- [分阶段执行清单](archive/分阶段执行清单.md) 保存 P0 至 P5 的执行与验收记录。[P5 第一阶段验收](archive/P5第一阶段实施与验收清单.md) 单独记录成员授权、迁移和 RLS。
-- [开发和验收手册](working/) 收录启动说明、验收记录及 [Gitflow 发布流程](working/gitflow-and-deploy.md)。日常开发通过功能分支与 PR 合入 `develop`，正式版本从 `main` 打标签。
-- [归档](archive/) 保存已完成或被替代的文档。
+| [app](../app/) · [src/workbench](../src/workbench/) · [src/admin](../src/admin/) | 两端页面、HTTP 路由、身份与工作区访问、管理端服务。 |
+| [src/orchestrator](../src/orchestrator/) · [src/agent-runtime](../src/agent-runtime/) · [src/automations](../src/automations/) · [src/notifications](../src/notifications/) | Worker、Pi 会话与模型、后台任务和通知投递。 |
+| [src/capabilities](../src/capabilities/) · [src/knowledge](../src/knowledge/) · [parser](../parser/) | 技能、连接器、记忆、知识检索与隔离解析。 |
+| [src/database](../src/database/) · [src/config](../src/config/) · [src/usage](../src/usage/) · [src/resources](../src/resources/) | PostgreSQL 迁移、运行配置、计量与资源限制。 |
+| [sandbox](../sandbox/) · [scripts](../scripts/) | 沙箱和宿主监督程序、冒烟测试与验收脚本。 |

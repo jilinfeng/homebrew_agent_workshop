@@ -2,7 +2,7 @@
 
 | 分支 | 起点 | 合入目标 |
 | --- | --- | --- |
-| `feature/<名称>` | `develop` | `develop` |
+| `feature/<名称>`、`codex/<名称>` | `develop` | `develop` |
 | `release/<版本>` | `develop` | `main` 和 `develop` |
 | `hotfix/<版本>` | `main` | `main` 和 `develop` |
 
@@ -11,12 +11,23 @@
 ## 发布镜像与部署
 
 1. 从 `develop` 建发布分支，在 x86 目标机用隔离 Compose 项目验收。经 PR 合入 `main` 后，在实际合并提交打 `vX.Y.Z` 标签，再将发布变更同步到 `develop`。
-2. GitHub Actions 验证标签沿 `main` 可达，执行自动测试，构建 Web、常驻 Worker、冒烟 Worker 和 Bubblewrap 沙箱的 Linux amd64 镜像，并推送 GHCR。工作流同时保存镜像包、镜像 ID 和代码提交。部署机优先按发布记录中的 GHCR 摘要拉取四个版本镜像，也可使用有权访问仓库的客户端执行 `gh run download <RUN_ID> -n workbench-amd64-vX.Y.Z`，再传送镜像包到部署机。
-3. 使用镜像包时，在镜像包目录运行 `sha256sum -c SHA256SUMS` 和 `docker load -i workbench-amd64.tar.gz`。将标签的源码检出到独立版本目录，确认 `revision.txt` 与该标签的提交一致，加载后的镜像与 `images.txt` 一致。
-4. 镜像发布工作流可针对已存在的标签手动补跑，重新生成时使用该标签对应的提交。部署机使用独立的 `production.env`，文件权限设为 `0600`。配置 PostgreSQL 密码、登录密钥、凭据加密密钥、`WORKBENCH_RELEASE_IMAGE` 和 `WORKBENCH_RELEASE_TAG`。局域网服务把 `WORKBENCH_BIND_HOST` 设为主机 LAN IP，`BETTER_AUTH_URL` 设为客户端使用的完整 HTTP 地址和端口。Nginx 是唯一绑定该地址的服务。需要同时从另一条私有网络访问时，增加 `-f compose.additional-interface.yaml`，并为该地址分别配置 `WORKBENCH_ADDITIONAL_BIND_HOST` 和 `WORKBENCH_ADDITIONAL_ORIGIN`。平台默认模型与可用模型由管理端配置。
-5. 在验证过的 x86 主机上，使用随标签发布的 `-sandbox` 镜像和 `sandbox/supervisor.py` 运行预检，然后启动宿主监督程序。用 `--setenv=P3_RUNNER_IMAGE=…` 给 systemd 单元传入版本化镜像名。启用脚本时增加 `-f compose.sandbox.yaml` 并设置 `P3_SANDBOX_HOST_SPOOL`。 [脚本环境与预检](p3-capabilities.md)
+2. 在现有生产主机上将发布标签的源码检出到独立版本目录，核对 `git rev-parse HEAD` 与标签对应的提交一致。使用该源码在主机上构建镜像，沿用现有 Compose 实例。[镜像工作流](../../.github/workflows/release.yml)另行构建和归档五个镜像。
+3. 部署机使用独立的 `production.env`，文件权限设为 `0600`。配置 PostgreSQL 密码、登录密钥、凭据加密密钥、`WORKBENCH_RELEASE_IMAGE` 和 `WORKBENCH_RELEASE_TAG`。局域网服务把 `WORKBENCH_BIND_HOST` 设为主机 LAN IP，`BETTER_AUTH_URL` 设为客户端使用的完整 HTTP 地址和端口。Nginx 是唯一绑定该地址的服务。需要同时从另一条私有网络访问时，增加 `-f compose.additional-interface.yaml`，并为该地址分别配置 `WORKBENCH_ADDITIONAL_BIND_HOST` 和 `WORKBENCH_ADDITIONAL_ORIGIN`。平台默认模型与可用模型由管理端配置。
+4. 在验证过的 x86 主机上，使用下方构建的 `-sandbox` 镜像和 `sandbox/supervisor.py` 运行预检，然后启动宿主监督程序。用 `--setenv=P3_RUNNER_IMAGE=…` 给 systemd 单元传入版本化镜像名。启用聊天沙箱或登记脚本时在下方 Compose 命令中增加 `-f compose.sandbox.yaml` 并设置 `P3_SANDBOX_HOST_SPOOL`。 [脚本环境与预检](p3-capabilities.md)
 
-从版本目录执行以下命令。用该环境固定的项目名和环境文件路径替换示例值，升级前先完成下一节备份。
+在干净的标签源码目录执行构建。将镜像前缀和版本设为与 `production.env` 中 `WORKBENCH_RELEASE_IMAGE` 和 `WORKBENCH_RELEASE_TAG` 一致的值。镜像名称和构建目标对应 [Compose 发布配置](../../compose.release.yaml) 与 [Dockerfile](../../Dockerfile)。
+
+```sh
+prefix="${WORKBENCH_RELEASE_IMAGE:?请先导出实例镜像前缀}"
+version="${WORKBENCH_RELEASE_TAG:?请先导出发布标签}"
+docker build --target web -t "$prefix-web:$version" .
+docker build --target workbench-worker -t "$prefix-workbench:$version" .
+docker build --target pi-worker -t "$prefix-worker:$version" .
+docker build -t "$prefix-parser:$version" parser
+docker build -t "$prefix-sandbox:$version" sandbox
+```
+
+使用现有项目名、环境文件路径和实例启用的 Compose 配置文件。升级时先在旧版本完成[停写、备份与校验](#备份恢复与回滚)，保持停写直至迁移结束。确认每步成功后再继续。
 
 ```sh
 workbench() {
@@ -34,7 +45,7 @@ workbench up -d --no-build
 
 从包含成员管理的旧版本切换到个人工作区版本时，先备份旧实例。使用新的 PostgreSQL 数据库和空的工作区、产物卷启动，再创建账号、登录并导入模型凭据。切换旧入口前完成验证，回滚时使用旧版本和切换前的备份。 [模型凭据导入](p1-workbench.md#模型和文件)
 
-升级时先停止 Web 和 Worker，再执行迁移。确认迁移退出码为 0 后启动服务，并检查登录、聊天和下载。反向代理容器在 Web 重建后重启，以重新解析 Web 服务地址。账号创建使用 `workbench run --rm --no-deps -T migrate create-account <邮箱>`，从标准输入传入密码。
+升级时先停止 Web 和 Worker，再执行迁移。确认迁移退出码为 0 后启动服务，并验证登录、聊天、产物下载和定时任务。启用知识库时补验[搜索、引用与定时问答](w7-knowledge.md#部署与验证)。反向代理容器在 Web 重建后重启，以重新解析 Web 服务地址。账号创建使用 `workbench run --rm --no-deps -T migrate create-account <邮箱>`，从标准输入传入密码。
 
 ### 从 v0.5.0 升级项目与聊天图片
 
@@ -74,13 +85,13 @@ PC 管理端的「平台设置 → 用量与默认预算」按工作区、月份
 
 账本的自然月时区默认是 `Asia/Shanghai`。不同部署可在首次应用账本迁移前设置 `WORKBENCH_BUDGET_TIMEZONE`。一笔调用计入预留时所属月份。实际用量回报后据实结算，缺少回报的成功请求显示估算。已开始但结果不明的调用显示未知，按原预留占用预算。尚未开始的预留在取消、失败或 Worker 恢复时释放。
 
-聊天与定时任务使用同一账本。委托聊天 Worker 执行的定时任务只记在父任务运行下。审批等待期间尚未执行的工具调用不占预算，批准后按当时的额度重新预留。预算触顶时保留已有回复与已生成并待发布的完整产物。管理员可同时查询调用计量、预算预留和触顶原因。
+聊天、定时任务、评测、记忆整理和知识库 Wiki 可在同一账本按运行类型筛选。委托聊天 Worker 执行的定时任务只记在父任务运行下。审批等待期间尚未执行的工具调用不占预算，批准后按当时的额度重新预留。预算触顶时保留已有回复与已生成并待发布的完整产物。管理员可同时查询调用计量、预算预留和触顶原因。
 
 ### A3 资源配额
 
 - 执行数据库迁移，并随同 Web 和 Worker 更新宿主监督程序及其沙箱 Compose 文件。用独立管理员账号在 PC 打开 `/admin/resources`，可查看全局排队和并发用量。选定工作区后可修改覆盖值，填写原因后保存，变更进入平台审计。
 - 默认每个工作区并发 1、等待 2，全局并发 2。全局队列上限默认留空。聊天执行时长 180 秒，定时任务 140 秒。沙箱默认 1 核、256 MiB、64 个进程及线程。已有脚本和 Bash 自身的单次运行超时仍生效。人工审批和等待并发期间不计执行时长。批准后按最新配额重新准入。
-- 存储上限默认留空，按工作区文件、项目工作文件、去重后的历史图片原件及已发布产物的文件字节计量。Git 元数据、会话日志和沙箱临时输出使用各自的存储机制。超出上限时，已存在的文件和产物可以读取及下载，缩小文件和等长覆盖仍可进行。项目沙箱先在独立副本执行写入，再在配额内替换项目目录。
+- 存储上限默认留空，按工作区文件、项目工作文件、历史图片原件、记忆、知识库原件及已发布产物等文件字节计量。知识库索引、页图和批注另计逻辑大小，详见[存储核算](../../src/resources/storage.js)。Git 元数据、会话日志和沙箱临时输出使用各自的存储机制。超出上限时，已存在的文件和产物可以读取及下载，缩小文件和等长覆盖仍可进行。项目沙箱先在独立副本执行写入，再在配额内替换项目目录。
 - 用 `npm run build:web` 和 `bash scripts/verify-workbench.sh` 验证 HTTP、两套 Worker 准入和数据库规则。在符合下节要求的 Linux x86_64 测试宿主上构建沙箱镜像，设置 `P3_RUNNER_IMAGE` 和 `P5_TEST_REAL_SANDBOX=1` 后执行同一验收脚本，检查容器 CPU、内存、进程数限制及项目写入拦截。
 
 ### A4 运行中心和日志告警
@@ -99,11 +110,11 @@ PC 管理端的「平台设置 → 用量与默认预算」按工作区、月份
 
 ## 备份、恢复与回滚
 
-升级前记录正在运行的镜像 ID 和发布标签。停止 Web 和 Worker，保持 PostgreSQL 运行，在同一个停写窗口备份数据库、工作区和产物。数据库用 `pg_dump -Fc`，工作区卷覆盖会话 JSONL、上传文件及旧报告文件，产物卷保存已发布的文件。备份保存在访问受限的独立目录，并生成 SHA-256 校验文件。
+升级前记录正在运行的镜像 ID 和发布标签。停止 Web 和 Worker，保持 PostgreSQL 运行，在同一个停写窗口备份数据库、工作区和产物。数据库用 `pg_dump -Fc`，工作区卷覆盖会话 JSONL、上传文件及旧报告文件，产物卷保存已发布的文件。将 `backup` 设为本次备份专用的新目录绝对路径。沿用旧实例的 `workbench` 函数，并核对项目名和卷名。任一命令失败时停止升级，保留已有备份。
 
 ```sh
 umask 077
-mkdir -p "$backup"
+mkdir -p "${backup:?请先设置备份目录}"
 workbench stop web worker monitor
 workbench exec -T postgres sh -c 'pg_dump -Fc -U "$POSTGRES_USER" "$POSTGRES_DB"' \
   > "$backup/postgres.dump"
@@ -114,9 +125,13 @@ for volume in workspace-data artifact-data; do
     -C /data -czf - . > "$backup/$volume.tar.gz"
 done
 (cd "$backup" && sha256sum postgres.dump workspace-data.tar.gz artifact-data.tar.gz > SHA256SUMS)
-workbench start worker web monitor
-workbench restart nginx
+(cd "$backup" && sha256sum -c SHA256SUMS)
+workbench exec -T postgres pg_restore --list < "$backup/postgres.dump" > /dev/null
+tar -tzf "$backup/workspace-data.tar.gz" > /dev/null
+tar -tzf "$backup/artifact-data.tar.gz" > /dev/null
 ```
+
+核对三份备份均成功生成且校验通过。升级时保持停写并回到[部署步骤](#发布镜像与部署)。仅做日常备份时，使用原版本执行 `workbench start worker web monitor` 和 `workbench restart nginx` 恢复服务。
 
 恢复演练使用独立 Compose 项目、新数据库和新数据卷。恢复含 P5 的数据库备份时，在目标集群用对应版本运行 `workbench run --rm --no-deps migrate configure-roles`，为备份中的授权记录预建角色。保留 `pg_restore` 的权限恢复。核对备份校验值，通过 `pg_restore --exit-on-error --no-owner` 导入空数据库，再将两个压缩包分别解到对应空卷，保留其中原有的数字 UID 和 GID。启动指定版本，实际打开旧会话并下载工作区文件和产物，确认记录与文件配对。
 
