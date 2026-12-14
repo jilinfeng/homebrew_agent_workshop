@@ -29,6 +29,7 @@ assert.equal(process.env.P5_TEST_FIXTURE, join(process.env.P1_DATA_DIR, "../fixt
 const fixture = JSON.parse(await readFile(process.env.P5_TEST_FIXTURE, "utf8"));
 const frozen = process.env.W6_P2_FROZEN;
 const { holdout, holdoutFingerprint, retrieved, name } = await dataset();
+const eventSet = name === "P4.5" && await import("./p45-events.mjs");
 const extra = name === "P4.5" ? await import("./p45-contrast.mjs") : name === "P4" ? await import("./p4-contrast.mjs") : null;
 if (frozen) execFileSync(process.execPath, ["scripts/compare-memory.mjs", "score", "full", frozen]);
 const model = "deepseek";
@@ -65,6 +66,7 @@ const historical = cases.map((s, i) => ({
 }));
 
 async function run(arm, account, set, predictions) {
+  const forced = arm === "contrast" || arm === "events";
   const w = fixture[account].workspaceId;
   const scope = (fn) => withDatabaseScope({ workspaceId: w }, fn);
   const projectId = randomUUID();
@@ -185,7 +187,7 @@ async function run(arm, account, set, predictions) {
         }
         const input = JSON.parse(JSON.parse(body).messages[1].content);
         assert.deepEqual(Object.values(input.sources), s.prompts);
-        const op = arm === "contrast" ? "REINFORCE" : s.group === "DISTINCT" ? "ADD" : s.group;
+        const op = forced ? "REINFORCE" : s.group === "DISTINCT" ? "ADD" : s.group;
         const action = { op, refs: Object.keys(input.sources) };
         if (["UPDATE", "REINFORCE"].includes(action.op)) {
           const position = predictions ? predictions[s.id] : s.target;
@@ -222,8 +224,8 @@ async function run(arm, account, set, predictions) {
     assert.equal((await sql("SELECT FROM p3_memories WHERE workspace_id=$1", w)).rowCount, after.length);
     const expectation = arm === "wrong" ? { ...s, group: "IGNORE" } : s;
     const row = {
-      number: s.id && arm !== "contrast" ? (holdout.includes(s) ? holdout : samples).indexOf(s) + 1 : index + 1,
-      ...(arm === "contrast" && { variant: s.variant }),
+      number: s.id && !forced ? (holdout.includes(s) ? holdout : samples).indexOf(s) + 1 : index + 1,
+      ...(forced && { variant: s.variant }),
       id: s.id,
       group: s.group,
       noOverlap: s.noOverlap,
@@ -344,6 +346,10 @@ try {
     } else if (retrieved) await run("retrieved", "a", targets, {});
     if (extra) {
       await run("contrast", "a", extra.contrast);
+      if (eventSet) {
+        await run("events", "a", eventSet.events);
+        assert.ok(groups.events.rows.every(r => r.sent));
+      }
       // Consent and sensitivity filters run before transport. Never bypass
       // those filters to manufacture a forced proposal for a negative case.
       const screened = groups.contrast.rows.filter(r => !r.sent);
@@ -391,6 +397,7 @@ try {
     // All notes are owned by this disposable test. Reset between full libraries.
     for (const { workspaceId } of Object.values(fixture))
       await sql("DELETE FROM p3_memories WHERE workspace_id=$1", workspaceId);
+    if (eventSet) result.eventFingerprint = eventSet.eventFingerprint;
     if (extra) result.contrastFingerprint = extra.contrastFingerprint;
     result.holdoutName = name;
     result.holdoutFingerprint = holdoutFingerprint;

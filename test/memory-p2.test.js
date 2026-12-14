@@ -10,6 +10,7 @@ import { holdout as p4, holdoutFingerprint as p4Fingerprint } from "../scripts/p
 import { contrast, contrastFingerprint } from "../scripts/p2/p4-contrast.mjs";
 import { holdout as p45, holdoutFingerprint as p45Fingerprint } from "../scripts/p2/p45.mjs";
 import { contrast as extra, contrastFingerprint as extraFingerprint } from "../scripts/p2/p45-contrast.mjs";
+import { events, eventFingerprint } from "../scripts/p2/p45-events.mjs";
 import { cases, pilot } from "../scripts/memory-cases.mjs";
 import { controls } from "../scripts/nli/controls.mjs";
 import { judge, summarize } from "../scripts/p2/results.mjs";
@@ -178,4 +179,19 @@ test("P2 requires an actual evidence vote, intact old body and correct scope of 
   const unexpected = judge({ group: "IGNORE" }, [old], [valid], ["c"]);
   assert.equal(summarize([unexpected]).wrong, 1);
   assert.equal(summarize([check(valid), check(old)]).recall, 0.5);
+});
+
+test("post-fix event pairs use fresh examples and the same old note for each pair", () => {
+  assert.equal(eventFingerprint, "840861589e51615fbbc012e97e3d7624e551fecf71cad0a29abfda9b5658f14c");
+  const previous = new Set(
+    [...cases, ...pilot, ...samples, ...holdout, ...p3, ...p35, ...p35b, ...p4, ...contrast, ...p45, ...extra]
+      .flatMap((s) => [...s.prompts, ...s.notes.map((n) => n.content)])
+      .concat(controls.flatMap((c) => [c.old, c.next]))
+  );
+  assert.equal(new Set(events.map((s) => s.id)).size, 80);
+  for (const [i, s] of events.entries()) {
+    assert.ok(!previous.has(s.prompts[0]) && !previous.has(s.notes[0].content));
+    assert.equal(s.group, i % 2 ? "IGNORE" : "REINFORCE");
+    if (i % 2) assert.deepEqual(s.notes, events[i - 1].notes);
+  }
 });

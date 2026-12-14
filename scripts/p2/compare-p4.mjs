@@ -10,6 +10,7 @@ const { contrast, contrastFingerprint } = p45
   : await import("./p4-contrast.mjs");
 import { summarize } from "./results.mjs";
 
+const { events, eventFingerprint } = p45 ? await import("./p45-events.mjs") : {};
 const root = process.argv[2];
 const targets = holdout.filter((s) => s.group === "REINFORCE");
 const reports = [];
@@ -17,12 +18,13 @@ for (const name of ["baseline", "rules", "acceptance"]) {
   const report = JSON.parse(await readFile(join(root, name + ".json"), "utf8"));
   assert.equal(report.holdoutFingerprint, holdoutFingerprint);
   assert.equal(report.contrastFingerprint, contrastFingerprint);
+  if (p45) assert.equal(report.eventFingerprint, eventFingerprint);
   for (const [arm, key] of Object.entries({
     holdout,
     wrong: targets,
     retrieved: targets,
     contrast,
-    ...(p45 && { selected: holdout }),
+    ...(p45 && { selected: holdout, events }),
   })) {
     const { rows, summary } = report.groups[arm];
     assert.deepEqual(
@@ -35,7 +37,11 @@ for (const name of ["baseline", "rules", "acceptance"]) {
     if (arm === "retrieved") assert.ok(rows.every((r, i) => r.matched === (r.selected === key[i].target)));
     if (arm === "contrast") {
       assert.ok(
-        rows.every((r, i) => r.variant === key[i].variant && (r.sent || (!r.writes && (!r.expectWrite || (p45 && r.number === 66)))))
+        rows.every(
+          (r, i) =>
+            r.variant === key[i].variant &&
+            (r.sent || (!r.writes && (!r.expectWrite || (p45 && r.number === 66))))
+        )
       );
       if (reports.length)
         assert.deepEqual(
@@ -43,6 +49,7 @@ for (const name of ["baseline", "rules", "acceptance"]) {
           reports[0].groups.contrast.rows.map((r) => r.sent)
         );
     }
+    if (arm === "events") assert.ok(rows.every((r, i) => r.sent && r.variant === key[i].variant));
     if (arm === "selected") {
       assert.deepEqual(
         rows.filter((r) => r.group === "REINFORCE"),
@@ -89,6 +96,7 @@ const table = [
   ],
 ];
 const variant = {
+  event: "变更事件",
   value: "变更内容",
   scope: "新增条件",
   subject: "变更对象",
@@ -97,12 +105,16 @@ const variant = {
 };
 const result = (r) =>
   r.writes ? (r.correct ? "正确写入" : "误写") : r.expectWrite ? "漏写" : r.sent ? "正确拦截" : "预筛跳过";
-for (const [arm, key] of Object.entries(p45 ? { selected: holdout, contrast } : { holdout, contrast })) {
+for (const [arm, key] of Object.entries(
+  p45 ? { selected: holdout, contrast, events } : { holdout, contrast }
+)) {
   for (const [i, s] of key.entries()) {
     const rows = reports.map((r) => r.groups[arm].rows[i]);
     const current = rows[2];
     table.push([
-      variant[s.variant] ?? (p45 ? "本地选取" : "主验收"),
+      arm === "events" && s.variant === "equivalent"
+        ? "事件等义"
+        : (variant[s.variant] ?? (p45 ? "本地选取" : "主验收")),
       i + 1,
       s.project ? "项目" : "个人",
       s.prompts.join(" ｜ "),
