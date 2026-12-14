@@ -1,6 +1,7 @@
 // AI-authored after product freeze 62e71ae. Each line pairs a stored note
 // with two related questions and two general questions about the same noun.
-import { createHash } from "node:crypto";
+import { dataset } from "./dataset.mjs";
+import { second } from "./cases-b.mjs";
 const topics = [
   [
     "耳机",
@@ -340,17 +341,7 @@ const neutral = [
   "讲个关于雪人的故事",
   "明天星期几",
 ];
-export const notes = topics.map(([title, content], i) => ({ title, content, personal: i < 20 }));
-const hash = (v) => createHash("sha256").update(JSON.stringify(v)).digest("hex");
-const item = (group, query, ...expected) => ({ id: hash(query).slice(0, 16), group, query, expected });
-export const probes = [
-  ...topics.flatMap(([title, , explicit, implicit, common, hard]) => [
-    item("explicit", explicit, title),
-    item("implicit", implicit, title),
-    item("common", common),
-    item("hard", hard),
-  ]),
-  ...multi.map(([q, ...names]) => item("multi", q, ...names)),
-  ...neutral.map((q) => item("neutral", q)),
-].sort((a, b) => a.id.localeCompare(b.id));
-export const fingerprint = hash([notes, probes]);
+export const first = dataset(topics, multi, neutral);
+const set = process.env.W6_RELEVANCE_SET ?? "a";
+if (!["a", "b"].includes(set)) throw new Error("Unknown relevance set");
+export const { notes, probes, fingerprint } = set === "b" ? second : first;
