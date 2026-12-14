@@ -2,7 +2,9 @@
 
 import hashlib
 import json
+import os
 import resource
+import socketserver
 import sys
 from pathlib import Path
 from time import perf_counter
@@ -88,5 +90,48 @@ def main():
     json.dump({"stats": stats, "scores": scores}, sys.stdout, allow_nan=False)
 
 
+class Handler(socketserver.StreamRequestHandler):
+    """Only score full, bounded pairs. No identifiers, text logging or cache."""
+
+    def handle(self):
+        self.request.settimeout(2)
+        try:
+            line = self.rfile.readline(32769)
+            if len(line) > 32768 or not line.endswith(b"\n"):
+                return
+            pairs = json.loads(line)
+            if not isinstance(pairs, list) or not 1 <= len(pairs) <= 32:
+                return
+            for pair in pairs:
+                if not isinstance(pair, list) or len(pair) != 2 or not all(
+                    isinstance(s, str) and 0 < len(s) <= 80 for s in pair
+                ):
+                    return
+            scores = [
+                [row["entailment"] for row in predict(self.server.model, *pair)]
+                for pair in pairs
+            ]
+            self.wfile.write(json.dumps(scores, allow_nan=False).encode() + b"\n")
+        except (ValueError, KeyError, TypeError, OSError):
+            return
+
+
+def serve(root, path):
+    os.umask(0o077)
+    model = load(root)
+    predict(model, "红花", "红花")
+    if path.is_socket():
+        path.unlink()
+    with socketserver.UnixStreamServer(str(path), Handler) as server:
+        server.model = model
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
+
+
 if __name__ == "__main__":
-    main()
+    if len(sys.argv) == 4 and sys.argv[2] == "--socket":
+        serve(Path(sys.argv[1]), Path(sys.argv[3]))
+    else:
+        main()

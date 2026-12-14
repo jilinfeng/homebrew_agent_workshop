@@ -144,8 +144,8 @@ const domains = [
     attribute: "配料",
     titles: ["饮品", "饮料"],
     parse(rest) {
-      const m = rest.match(/^(不加|不放|免|省去|加|放|加入)(糖|冰|冰块|牛奶|奶精|蜂蜜|盐|白糖|奶|柠檬)$/u);
-      if (m) return (["加", "放", "加入"].includes(m[1]) ? "加" : "不加") + (m[2] === "冰块" ? "冰" : m[2]);
+      const m = rest.match(/^(不加|不放|免|省去|加|放|加入)(糖|冰|冰块|牛奶|牛乳|奶精|蜂蜜|盐|白糖|奶|柠檬)$/u);
+      if (m) return (["加", "放", "加入"].includes(m[1]) ? "加" : "不加") + ({ 冰块: "冰", 牛乳: "牛奶" }[m[2]] ?? m[2]);
     },
   },
   {
@@ -173,7 +173,7 @@ const domains = [
     subjects: lexicon("命令行程序|终端工具|命令行工具|CLI程序", "脚本", "测试程序", "编译器", "服务进程"),
     attribute: "输出流",
     parse(rest) {
-      const m = rest.match(
+      const m = rest.replace(/^正常结束/u, "成功").match(
         /^(失败|出错|成功)(?:时)?(?:(?:把|将)(?:错误信息|报错信息|结果))?(?:输出到|写入|写)(标准错误流|标准输出流|stderr|stdout)$/u
       );
       if (!m || (rest.includes("信息") && m[1] === "成功") || (rest.includes("结果") && m[1] !== "成功"))
@@ -270,6 +270,10 @@ const modes = lexicon(
   "偏好",
   "统一"
 );
+export function phraseNames(name) {
+  const groups = domains.flatMap(({subjects}) => subjects.get(name) ?? []);
+  return [...new Set(groups)];
+}
 const names = domains.flatMap((domain) => [...domain.subjects.keys()]).sort((a, b) => b.length - a.length);
 const head = new RegExp(
   "^(本地|云端|线上|线下|国内|国际|月度|年度|工作日|周末|默认)?(" + names.join("|") + ")(.+)$",
@@ -372,7 +376,9 @@ export function parsePhrase(text) {
   const named = namedSetting(text);
   if (named?.value != null) return named;
   for (const { domain, rest, claim } of parts(text) ?? []) {
-    const value = domain.parse(rest);
+    // A selection modal may take a material directly ("首选羊毛").
+    const value = domain.parse(rest) ?? (claim.attribute === "材质" &&
+      ["优先", "偏好"].includes(claim.strength) ? domain.parse("选" + rest) : undefined);
     if (!value) continue;
     if (claim.attribute === "提交策略" && claim.strength !== "禁止") continue;
     return { ...claim, value };

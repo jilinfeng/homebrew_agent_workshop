@@ -296,6 +296,12 @@ export function subjectHint(query, claim) {
   if (!query || !claim?.structured) return 0;
   const names = claim.names ?? claim.topics.map(t => t.slice(0, -claim.attribute.length));
   if (!names.some(n => n.length >= 2 && query.includes(n))) return 0;
+  // Only disambiguate comparable positive requirements. Keep both when
+  // the question is asking about the distinction itself.
+  const hard = /硬性|硬要求|强制|必须|务必|一定要/u.test(query);
+  const soft = /尽量|最好|软性|建议|非强制|非必须/u.test(query);
+  if (hard !== soft && ["必须","尽量","最好"].includes(claim.strength) &&
+      hard !== (claim.strength === "必须")) return -1;
   if (claim.attribute === "输出流") {
     const failed = /失败|出错|报错/u.test(query);
     const success = query.includes("成功");
@@ -316,11 +322,12 @@ export function subjectHint(query, claim) {
 function impersonalQuestion(topic) {
   const text = topic.trim().replace(/^请?(?:帮我|帮忙)?/u, "");
   // Explicit ownership, history, and task constraints outrank generic wording.
-  if (/我|咱|之前|上次|记得|偏好|习惯|默认|约定|记忆|项目|本库|团队|按原|以前|规则|惯例|以后|今后|当初|配置|设置|定的|规定/u.test(text))
+  if (/我|咱|之前|上次|记得|偏好|习惯|默认|约定|记忆|项目|本库|团队|按原|以前|规则|惯例|以后|今后|当初|配置|设置|定的|规定|上回|记住|原来|平时|通常|要求/u.test(text))
     return false;
   // In an assignment question the preposition 为 and the interrogative
   // 什么 are separate words. Do not suppress retrieval as a causal question.
   if (/(?:设定|设置|设|定|改|替换|导出|保存|另存|存|转换|输出|选择|选|显示|标记|命名|指定|统一)为什么/u.test(text)) return false;
+  if (/是谁(?:发明|发现|提出)|有(?:什么|哪些)用(?:途)?[?？。]?$|(?:是)?(?:怎样|如何).+的[?？。]?$|(?:工作|基本|实现|运行)原理|(?:怎样|如何)(?:辨别|区分|判断|鉴别)|(?:发明|发展)史/u.test(text)) return true;
   return /^(?:介绍一下|科普|解释一下|解释什么是|什么是|普通人|一般人|成年人)|换算(?:成|为)|等于多少|为什么|一般(?:怎么|如何|需要)|(?:产区|种类|品种|成分|起源|原理|用途|区别|好处|危害)(?:有哪|是什么|在哪)/u.test(text);
 }
 

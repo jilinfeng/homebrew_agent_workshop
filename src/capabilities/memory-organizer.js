@@ -6,7 +6,8 @@ import { modelBinding } from "../agent-runtime/model-credentials.js";
 import { modelProfile } from "../agent-runtime/pi-session.js";
 import { decryptCredential } from "./credentials.js";
 import { aliasTitles, compatibleNeighbour } from "./memory-claims.js";
-import { conflictingTopics, semanticActions, semanticGroups, rankedSemanticRequest, signalFor, topicTitle } from "./memory-semantic.js";
+import { competingNote } from "./memory-nli.js";
+import { conflictingTopics, reviewedActions, semanticGroups, rankedSemanticRequest, signalFor, topicTitle } from "./memory-semantic.js";
 import { candidate, extractionBody, selectedEvidence } from "./memory-extraction.js";
 import { maintainScope, listMemories, memoryTopic, saveLearnedMemory } from "./memory.js";
 import { memorySettings, organizerModel } from "./memory-settings.js";
@@ -166,10 +167,12 @@ export async function prepareSemantic(db, project, rows, notes, blocked, apply, 
   // Do not keep spending a batch on older singletons when no new signal fits.
   const first = entries.findIndex((m) => m.sources.some((r) => !r.awaiting));
   entries.unshift(...entries.splice(first, 1));
-  return rankedSemanticRequest(model, profile.id, entries, eligible, process.env.MEMORY_EXPAND_BATCH === "1", scope);
+  const plan = await rankedSemanticRequest(model, profile.id, entries, eligible, process.env.MEMORY_EXPAND_BATCH === "1", scope);
+  if (plan) plan.signals = items;
+  return plan;
 }
 
-async function organize({ workspace, project }, signal) {
+async function organize({ workspace, project }, signal, diagnostics) {
   const db = database();
   // Rotate only scopes we actually visit, including idle or uncorroborated ones.
   await db.query(`UPDATE memory_pending SET checked_at=clock_timestamp()
@@ -198,11 +201,13 @@ async function organize({ workspace, project }, signal) {
       // different titles, and a block could have arrived during inference.
       for (const row of source.rows) {
         if (forbidden(limits, project, entry, row.created_at, semantic)) return false;
+        if (entry.openNames?.some(title => forbidden(limits, project, {title, explicit:true}, row.created_at))) return false;
         if (semantic && limits.size) {
           const original = signalFor(row.prompt, project);
           if (!original || forbidden(limits, project, original, row.created_at, true)) return false;
         }
       }
+      if (entry.openNames && current.some(m => competingNote(m,entry.id,entry.openNames))) return false;
       const titles = m => semantic ? aliasTitles(m.title, m.content) : [m.title];
       const topics = new Set(titles(entry).map(name => memoryTopic(project, name)));
       const others = current.filter(m => m.id !== entry.id && (m.content === entry.content ||
@@ -261,7 +266,6 @@ async function organize({ workspace, project }, signal) {
   let tokens = null;
   let success = false;
   const waiting = [];
-  const diagnostics = {};
   try {
     const response = await fetch(profile.baseUrl.replace(/\/$/, "") + "/chat/completions", {
       method: "POST", redirect: "error", signal: AbortSignal.any([signal, AbortSignal.timeout(45000)]),
@@ -277,7 +281,7 @@ async function organize({ workspace, project }, signal) {
     }
     const data = JSON.parse(Buffer.concat(chunks).toString("utf8"));
     if (Number.isSafeInteger(data.usage?.total_tokens) && data.usage.total_tokens > 0) tokens = data.usage.total_tokens;
-    const keep = semantic ? semanticActions(data.choices[0], plan, diagnostics) : selectedEvidence(data.choices[0].message.content, batch);
+    const keep = semantic ? await reviewedActions(data.choices[0], plan, diagnostics) : selectedEvidence(data.choices[0].message.content, batch);
     for (const entry of keep) {
       if (semantic && !entry.id && !entry.explicit && new Set(entry.sources.map((r) => r.session_id)).size < 2) {
         waiting.push(entry.runs[0]);
@@ -306,7 +310,7 @@ async function organize({ workspace, project }, signal) {
   }
 }
 
-export async function checkMemories(signal) {
+export async function checkMemories(signal, diagnostics = {}) {
   if (!organizerModel() || signal.aborted) return;
   const lock = await rawDatabase().connect();
   const lost = new AbortController();
@@ -321,7 +325,7 @@ export async function checkMemories(signal) {
       if (signal.aborted || lost.signal.aborted) return;
       try {
         const result = await withDatabaseScope({ workspaceId: scope.workspace },
-          () => organize(scope, AbortSignal.any([signal, lost.signal])));
+          () => organize(scope, AbortSignal.any([signal, lost.signal]), diagnostics));
         if (["global", "busy", "sent"].includes(result)) return result;
       } catch {
         console.warn("Memory batch skipped");

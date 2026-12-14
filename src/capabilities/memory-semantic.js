@@ -1,5 +1,7 @@
 import { candidate, extractionBody, hasCredential } from "./memory-extraction.js";
 import { aliasTitles, compatibleNeighbour, compareClaims, parseClaim, supportsClaim } from "./memory-claims.js";
+import { checkPairs, openFrame, openPair } from "./memory-nli.js";
+import { duration } from "./memory-quantity.js";
 import { vectorScores } from "./memory-vectors.js";
 import { searchMemories } from "./memory.js";
 
@@ -151,7 +153,7 @@ export function semanticRequest(model, id, entries, notes, expand = false, vecto
       catalog[i].full = true;
     } else rows[i] = prior;
   }
-  return { body, batch, catalog, expanded, conflicts: conflictingTopics(eligible) };
+  return { body, batch, catalog, expanded, signals: eligible, conflicts: conflictingTopics(eligible) };
 }
 
 function check(ok) {
@@ -226,12 +228,19 @@ function canReplace(old, next) {
   if (form) return form.test(old.content) && form.test(next.content);
   const before = assignedValue(old.content, old.title);
   const after = assignedValue(next.content, old.title);
+  // Replacing a duration requires a different exact value. Never convert a
+  // bound or allow a mere restatement in another unit to erase evidence.
+  if (before && after && (duration(before) || duration(after))) {
+    const from = duration(before), to = duration(after);
+    return !/分$/u.test(before) && !/分$/u.test(after) && /^\d+ms$/u.test(from) && /^\d+ms$/u.test(to) && from !== to &&
+      (/改为|改用|更正/u.test(next.text) || /^\d/u.test(before) && /^\d/u.test(after));
+  }
   return before && after && before !== after && valueForms.some((pattern) => pattern.test(before) && pattern.test(after));
 }
 
 // Called only after the response shape and references have been validated.
 // An unverifiable suggestion is a normal no-write outcome.
-function resolveWrite(op, items, old, catalog, reasons) {
+function resolveWrite(op, items, old, catalog, reasons, review) {
   const first = [...items].sort((a,b) => Number(b.explicit) - Number(a.explicit) ||
     a.sources[0].created_at - b.sources[0].created_at)[0];
   // Existing titles and their deletion fences remain intact. A newly learned
@@ -239,7 +248,8 @@ function resolveWrite(op, items, old, catalog, reasons) {
   const derived = topicTitle(first);
   const claim = parseClaim(first.content);
   const canonical = claim && (claim.structured || !claim.titles.includes(derived));
-  const title = old?.title ?? (canonical ? claim.titles[0] : derived);
+  const openTitle = !old && !claim && !first.title && first.explicit && openFrame(first.content)?.name;
+  const title = old?.title ?? (canonical ? claim.titles[0] : openTitle || derived);
   if (op === "ADD" && !safe(title)) return;
   if (op === "UPDATE" && !(items.length === 1 && first.explicit && change.test(first.text) &&
       canReplace(old, first))) return;
@@ -248,13 +258,17 @@ function resolveWrite(op, items, old, catalog, reasons) {
   const structured = op === "REINFORCE" && (parseClaim(content)?.structured ||
     items.some((m) => parseClaim(m.text)?.structured || parseClaim(m.content)?.structured));
   const direct = !structured && items.every((m) => (!m.title || m.title === title) && sameClaim(m.content, content, title));
-  let neighbour;
+  let neighbour, openNames;
   if (!direct) {
     if (op !== "REINFORCE") return;
     const priorTitle = subject(clean(old.content)).slice(0, 100);
     if (!supportsClaim(items, old, priorTitle)) {
-      reasons?.add("unverifiedClaim");
-      return;
+      if (review && items.length === 1 && !claim && !parseClaim(content))
+        openNames = review(first, old, priorTitle);
+      if (!openNames) {
+        reasons?.add("unverifiedClaim");
+        return;
+      }
     }
     const aliases = aliasTitles(title, content);
     const others = catalog.filter(({note}) => note.id !== old.id &&
@@ -269,12 +283,44 @@ function resolveWrite(op, items, old, catalog, reasons) {
     }
   }
   const sources = items.flatMap((m) => m.sources);
-  return { id: old?.id, revision: old?.revision, title, content, summary: content, ...(neighbour && { neighbour }),
+  return { id: old?.id, revision: old?.revision, title, content, summary: content, ...(neighbour && { neighbour }), ...(openNames && { openNames }),
     kind: old?.kind ?? first.kind, sources, explicit: first.explicit,
     runs: sources.map((r) => r.run_id), explicitRuns: items.filter((m) => m.explicit).flatMap((m) => m.sources.map((r) => r.run_id)) };
 }
 
-export function semanticActions(choice, { batch, catalog, conflicts }, diagnostics = {}) {
+export function semanticActions(choice, plan, diagnostics = {}) {
+  return evaluateActions(choice, plan, diagnostics);
+}
+
+// First validate the proposed actions without granting any new permission.
+// A second pass over the unchanged batch can accept only explicitly reviewed
+// pairs. Invalid references, conflicts and neighbours are checked both times.
+export async function reviewedActions(choice, plan, diagnostics = {}) {
+  if (!process.env.MEMORY_NLI_SOCKET) return semanticActions(choice, plan, diagnostics);
+  const candidates = [];
+  const first = {};
+  const fallback = evaluateActions(choice, plan, first, (item, old, legacyTitle) => {
+    const pair = openPair(item, old, plan, legacyTitle);
+    if (pair) candidates.push({ item, old, ...pair });
+  });
+  if (!candidates.length || first.rejected) {
+    Object.assign(diagnostics, first);
+    return fallback;
+  }
+  const decisions = await checkPairs(candidates);
+  diagnostics.checked = decisions.length;
+  diagnostics.unavailable = !decisions.length;
+  if (!decisions.some(Boolean)) {
+    Object.assign(diagnostics, first);
+    return fallback;
+  }
+  const results = evaluateActions(choice, plan, diagnostics, (item, old) =>
+    candidates.find((c,i) => decisions[i] && c.item === item && c.old === old)?.names);
+  diagnostics.supported = results.filter(r => r.openNames).length;
+  return results;
+}
+
+function evaluateActions(choice, { batch, catalog, conflicts }, diagnostics, review) {
   check(choice?.finish_reason === "stop");
   const result = JSON.parse(choice.message.content);
   check(Object.keys(result).length === 1 && Array.isArray(result.actions) && result.actions.length <= 2 * batch.length);
@@ -314,7 +360,7 @@ export function semanticActions(choice, { batch, catalog, conflicts }, diagnosti
       for (const topic of topics) blocked.add(topic);
       continue;
     }
-    const entry = resolveWrite(op, items, matched?.note, catalog, reasons);
+    const entry = resolveWrite(op, items, matched?.note, catalog, reasons, review);
     if (!entry || (!entry.id && catalog.some(m => m.text === entry.content ||
         aliasTitles(m.title, m.text).some(name => topics.has(key(name)))))) {
       skipped++;

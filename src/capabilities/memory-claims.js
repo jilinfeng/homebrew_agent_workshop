@@ -1,3 +1,4 @@
+import { openFrame } from "./memory-nli.js";
 import { compatibleBounds, duration } from "./memory-quantity.js";
 import { parsePhrase, phraseVetoes } from "./memory-phrases.js";
 import { objectAliases, parseStructure } from "./memory-structure.js";
@@ -55,7 +56,8 @@ export function parseClaim(raw) {
 function possibleTopics(raw) {
   if (!raw || raw.length > 160) return;
   const text = normalizeSentence(raw);
-  const topics = new Set([...(phraseVetoes(text) ?? []), ...(objectAliases(text) ?? [])]);
+  const topics = new Set([...(phraseVetoes(text) ?? []), ...(objectAliases(text) ?? []),
+    ...(openFrame(text)?.names ?? [])]);
   if (topics.size) return [...topics];
 }
 

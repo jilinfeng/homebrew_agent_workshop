@@ -23,6 +23,7 @@ const objects = [
   ["出差", "商务旅行"], ["旅行"], ["通勤"], ["发版", "发布"], ["订票", "买票"], ["订餐"],
 ];
 const names = new Map(objects.flatMap((group) => group.map((name) => [name, group])));
+export const structureNames = (name) => names.get(name);
 const subjects = [...names.keys()].sort((a, b) => b.length - a.length).join("|");
 const head = new RegExp(
   "^(本地|云端|离线|线上|国内|国际|长途|月度|年度|旅行)?(" + subjects +
@@ -74,7 +75,7 @@ export function objectAliases(text) {
   }
   const { aliases, scope, rest } = item;
   const attributes = [
-    ["动作顺序", /衣服|衣物|寄存|寄放|洗澡|淋浴/u],
+    ["动作顺序", /衣服|衣物|寄存|寄放|洗澡|沐浴|淋浴/u],
     ["触发动作", /响|立刻|马上/u],
     ["拆分周期", /拆分|分割|一个文件/u],
     ["页码位置", /页码|序号|编号/u],
@@ -117,9 +118,9 @@ export function parseStructure(text) {
 
   if (item.interval) return claim("频率", item.interval);
   if (["运动", "游泳", "跑步", "晨练"].includes(subject)) {
-    const m = rest.match(/^(之前|前|之后|后|结束后?|完)(立刻|立即|马上)?(换衣服|更换衣物|更换身上穿的衣物|洗澡|淋浴)$/u);
+    const m = rest.match(/^(之前|前|之后|后|结束后?|完)(立刻|立即|马上)?(换衣服|更换衣物|更换身上穿的衣物|洗澡|沐浴|淋浴)$/u);
     if (m) {
-      const action = m[3].startsWith("更换") ? "换衣服" : m[3];
+      const action = m[3].startsWith("更换") ? "换衣服" : m[3] === "沐浴" ? "洗澡" : m[3];
       const phase = m[1].endsWith("前") ? "前" : "后";
       return claim("动作顺序", phase + (m[2] ? "立即" : "") + action, ["洗护习惯", subject + phase]);
     }
@@ -152,8 +153,8 @@ export function parseStructure(text) {
     if (m) return claim("失败处理", m[2] === "重试" ? "立即重试" : "立即停止", subject === "打包" ? ["构建"] : []);
   }
   if (["入睡", "起床", "出门", "回家"].includes(subject)) {
-    const m = rest.match(/^之?(前|后)(熄灯|关灯|开灯)$/u);
-    if (m) return claim("照明", m[1] + (m[2] === "开灯" ? "开" : "关"), subject === "入睡" ? ["夜间照明"] : []);
+    const m = rest.match(/^之?(前|后)(熄灯|关灯|开灯|把灯打开|把灯关掉|打开灯|关掉灯)$/u);
+    if (m) return claim("照明", m[1] + (m[2].includes("开") ? "开" : "关"), subject === "入睡" ? ["夜间照明"] : []);
   }
   if (["日期", "文件名日期", "生效日期", "截止日期"].includes(subject)) {
     const m = rest.match(/^(?:先([年月日])再([年月日])最后([年月日])|(?:按|遵循)(YMD|MDY|DMY)(?:的)?(?:次序|顺序))$/u);
@@ -203,6 +204,7 @@ export function parseStructure(text) {
     }
   }
   if (["报告", "讲义", "文档", "合同", "发票", "收据"].includes(subject)) {
+    if (/^只印在纸(?:张)?的一侧$/u.test(rest)) return claim("打印方式", "单面", ["打印方式", "打印约定"]);
     const match = rest.match(/^(?:(单面|双面)打印|印在纸的(正反两面|单面))$/u);
     if (match) return claim("打印方式", match[1] ?? (match[2] === "单面" ? "单面" : "双面"), ["打印方式", "打印约定"]);
   }
@@ -220,10 +222,14 @@ export function parseStructure(text) {
     }
   }
   if (["纸质书", "电子书", "书单", "期刊目录", "照片", "录像"].includes(subject)) {
-    const match = rest.match(/^(?:按|依)(出版日期|出版时间|作者|作者姓氏|写作人家族名|书名|拍摄时间|拍摄时刻|大小)(升序|降序)?(?:排序|排列)$/u);
+    const match = rest.match(/^(?:按|依照?)(出版日期|出版时间|作者|作者姓氏|写作人家族名|书名|拍摄时间|拍摄时刻|相机按下快门的时间|大小)(升序|降序|由早到晚|由晚到早|从早到晚|从晚到早|从小到大|从大到小)?(?:排序|排列)$/u);
     if (match) {
-      const key = ({ 拍摄时刻: "拍摄时间", 写作人家族名: "作者姓氏" })[match[1]] ?? match[1];
-      return claim("排序", key + (match[2] ?? ""), subject.endsWith("书") ? ["书籍"] : []);
+      const key = ({ 拍摄时刻: "拍摄时间", 相机按下快门的时间: "拍摄时间", 写作人家族名: "作者姓氏" })[match[1]] ?? match[1];
+      let order = match[2] ?? "";
+      if (/早|晚/u.test(order) && !/日期|时间/u.test(key)) return;
+      if (order.endsWith("到早") || order.endsWith("到小")) order = "降序";
+      if (order.endsWith("到晚") || order.endsWith("到大")) order = "升序";
+      return claim("排序", key + order, subject.endsWith("书") ? ["书籍"] : []);
     }
   }
   if (["出差", "旅行", "通勤"].includes(subject)) {
