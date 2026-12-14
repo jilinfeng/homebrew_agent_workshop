@@ -10,6 +10,7 @@ import { rawDatabase, withDatabaseScope } from "../src/database/client.js";
 import { prepareMemory } from "../src/capabilities/memory-runtime.js";
 import { memoryEndpoint } from "../src/capabilities/memory-settings.js";
 import { activeTools } from "../src/usage/memory.js";
+import { validateToolArguments } from "@earendil-works/pi-ai";
 
 async function temporaryMemoryRoot(t) {
   const root = await mkdtemp(join(tmpdir(), "w6-store-"));
@@ -42,7 +43,7 @@ test("chat prompt recalls personal and current project memories only", async (t)
       if (sql.includes("FROM memory_settings")) return { rows: [settings] };
       if (sql.includes("FROM p5_projects")) return { rowCount: rows.has(params[1]) ? 1 : 0 };
       if (sql.includes("SELECT id,revision FROM p3_memories")) return { rows: [rows.get(null), rows.get(params[1])] };
-      if (sql.includes("FROM p3_memories")) return { rows: params[1] ? [rows.get(params[1]), rows.get(null)] : [rows.get(null)] };
+      if (sql.includes("FROM p3_memories")) return { rows: [rows.get(params[1]), rows.get(null)].filter(Boolean) };
       return {};
     },
   }));
@@ -68,10 +69,35 @@ test("chat prompt recalls personal and current project memories only", async (t)
   const override = await load(project, true, "这次周报改成周一");
   assert.deepEqual(override.tools.map((t) => t.name), ["memory_search", "memory_read"]);
   assert.deepEqual(override.files.project, {});
+  const prepare = async (memory, messages = []) => {
+    const profile = {};
+    memory.bind(profile);
+    return profile.prepareContext({ tools: [{ name: "other" }], messages: [
+      { role: "system", toolsAdded: memory.tools }, { role: "user" }, ...messages,
+    ] }, { contextWindow: 16384, input: ["text"] });
+  };
+  assert.deepEqual(activeTools(await prepare(override)).map(t => t.name), ["other"]);
+  const lookup = await load(project, true, "整理这次的需求");
+  const searchTool = lookup.tools.find(t => t.name === "memory_search");
+  const args = { query: "买家", limit: 20 };
+  const validate = args => validateToolArguments(searchTool, { name: searchTool.name,
+    arguments: searchTool.prepareArguments(args) });
+  assert.deepEqual(validate(args), { query: "买家", limit: 10 });
+  assert.equal(args.limit, 20);
+  assert.equal(validate({ ...args, limit: 3 }).limit, 3);
+  for (const invalid of [{ limit: 0 }, { limit: 11.5 }, { scope: "other" }, { query: "" }]) {
+    assert.throws(() => validate({ ...args, ...invalid }));
+  }
   const invoke = async (memory, name, args) => withDatabaseScope({ workspaceId: workspace }, async () => {
     const result = await memory.tools.find((t) => t.name === name).execute("test", args);
     return JSON.parse(result.content[0].text);
   });
+  assert.deepEqual(await invoke(override, "memory_search", { query: "周报" }), []);
+  await assert.rejects(invoke(override, "memory_read", { scope: "project", id: rows.get(project).id }), /notFound/);
+  assert.deepEqual(await invoke(lookup, "memory_search", validate(args)), []);
+  const miss = await prepare(lookup);
+  assert.deepEqual(activeTools(miss).map(t => t.name), ["other", "memory_edit"]);
+  assert.match(miss.systemPrompt, /current message/);
   for (const [topic, managing] of [["周报", false], ['"memory_search","memory_read"', false],
     ["查看周报记忆", true], ["Search my memories", true]]) {
     const memory = await load(project, true, topic);
@@ -105,6 +131,10 @@ test("chat prompt recalls personal and current project memories only", async (t)
     if (topic === "周报") assert.match(recovery.systemPrompt, /lookup failed/);
     assert.equal(activeTools(await prepare(failed, { role: "user" })).length, topic === "什么是周报" ? 1 : 3);
   }
+  rows.clear();
+  const empty = await prepare(await load(null, true, "新客户只说明想买二手房。列出已知需求。"));
+  assert.deepEqual(activeTools(empty).map(t => t.name), ["other", "memory_edit"]);
+  assert.ok(activeTools(await prepare(await load(null, true, "查看记忆"))).some(t => t.name === "memory_search"));
   settings.excluded = [project];
   assert.deepEqual((await load(project, true)).tools, []);
   settings.enabled = false;

@@ -20,8 +20,16 @@ async function consent(client, workspace, project, version) {
   return config.tools.memory_edit !== 2;
 }
 
+// A name is only corroboration. Never choose a project by name. Read the
+// session's actual project again before sending and when committing a vote.
+const projectProof = `CASE WHEN s.project_id IS NOT NULL AND r.prompt LIKE '%内部代号%' THEN (
+  SELECT p.name FROM p5_projects p WHERE p.id=s.project_id AND p.workspace_id=r.workspace_id
+    AND NOT EXISTS (SELECT FROM p5_projects other WHERE other.workspace_id=p.workspace_id
+      AND other.name=p.name AND other.id<>p.id)
+) END AS project_name`;
+
 async function ready(client, project, version, ids = null, trial = null) {
-  const { rows } = await client.query(`SELECT q.run_id,q.awaiting,r.prompt,r.session_id,r.created_at,
+  const { rows } = await client.query(`SELECT q.run_id,q.awaiting,r.prompt,r.session_id,r.created_at,${projectProof},
     q.queued <= now()-interval '24 hours' AS aged
     FROM memory_pending q JOIN p1_runs r ON r.id=q.run_id JOIN p1_sessions s ON s.id=r.session_id
     WHERE q.project_id IS NOT DISTINCT FROM $1 AND q.consent=$2 AND (q.due<=now() OR ($4::boolean AND q.initial_wait))
@@ -190,13 +198,13 @@ async function organize({ workspace, project }, signal, diagnostics, trial = nul
     return saveLearnedMemory(workspace, { ...entry, projectId: project }, async (client, current) => {
       signal.throwIfAborted();
       if (!await consent(client, workspace, project, version)) return false;
-      const source = await client.query(`SELECT r.id,r.prompt,r.created_at FROM p1_runs r JOIN p1_sessions s ON s.id=r.session_id
+      const source = await client.query(`SELECT r.id,r.prompt,r.created_at,${projectProof} FROM p1_runs r JOIN p1_sessions s ON s.id=r.session_id
         JOIN p5_model_credentials k ON k.workspace_id=r.workspace_id AND k.enabled AND k.model=$3
         WHERE r.id=ANY($1) AND s.project_id IS NOT DISTINCT FROM $2 AND r.status='completed'
           AND NOT s.temporary AND NOT r.cancel_requested AND ($4::uuid IS NULL OR k.revision=$4)`,
       [entry.runs, project, model, revision ?? null]);
       if (source.rows.length !== entry.runs.length || source.rows.some((r) =>
-        entry.sources ? !entry.sources.some((v) => v.run_id === r.id && v.prompt === r.prompt) :
+        entry.sources ? !entry.sources.some((v) => v.run_id === r.id && v.prompt === r.prompt && v.project_name === r.project_name) :
           candidate(r.prompt, project)?.content !== entry.content)) return false;
       const limits = await barriers(client);
       // Check both the target and each original source: the two may have
@@ -205,7 +213,7 @@ async function organize({ workspace, project }, signal, diagnostics, trial = nul
         if (forbidden(limits, project, entry, row.created_at, semantic)) return false;
         if (entry.openNames?.some(title => forbidden(limits, project, {title, explicit:true}, row.created_at))) return false;
         if (semantic && limits.size) {
-          const original = signalFor(row.prompt, project);
+          const original = signalFor(row.prompt, project, row.project_name);
           if (!original || forbidden(limits, project, original, row.created_at, true)) return false;
         }
       }
@@ -238,7 +246,8 @@ async function organize({ workspace, project }, signal, diagnostics, trial = nul
     if (semantic) {
       // Recheck all outgoing references under the same lock as edits and clears.
       if (batch.some((m) => m.sources.some((src) => !current.some((r) =>
-        r.run_id === src.run_id && r.prompt === src.prompt && !forbidden(limits, project, m, r.created_at, true))))) return;
+        r.run_id === src.run_id && r.prompt === src.prompt && r.project_name === src.project_name &&
+        !forbidden(limits, project, m, r.created_at, true))))) return;
       const active = await client.query(`SELECT id,revision FROM p3_memories
         WHERE workspace_id=$1 AND project_id IS NOT DISTINCT FROM $2 AND stage<>'archived'
         AND (deadline IS NULL OR deadline>now())`, [workspace,project]);
