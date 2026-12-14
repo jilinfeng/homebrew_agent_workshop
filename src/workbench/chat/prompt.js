@@ -1,3 +1,30 @@
+const fieldLimit = /(?:仅|只)(?:需|要)?(?:看|展示|显示|列出|列|输出|汇报|报告|报|保留|返回|提供|给出|写)|(?:不要|禁止|勿|别|不需(?:要)?|不)(?:再)?(?:列出|列|展示|显示|输出|包含|附带|提及|报|写)|\b(?:only (?:show|list|report|include|return|output)|(?:do not|don't|never) (?:show|list|include|mention))\b/iu;
+
+export function limitsOutput(text) {
+  return fieldLimit.test(text);
+}
+
+// The public daily briefing skill requires web searches and extra sections.
+// It must not override a request to summarize supplied figures or define a preference.
+export function needsPublicBriefing(text) {
+  if (!/简报|\bbriefing\b/iu.test(text)) return false;
+  if (limitsOutput(text) || /(?:不|不要|无需|不用|别|禁止|勿)(?:联网|搜索|上网)|\b(?:do not|don't) (?:search|browse)\b/iu.test(text)) return false;
+  if (/联网|搜(?:索|集)|公开(?:来源|网页|资料)|查阅|\b(?:search|browse|research)\b/iu.test(text)) return true;
+  return /新闻|资讯|热点|舆情|每日简报|早间简报|\b(?:daily|news|morning) briefing\b/iu.test(text) &&
+    !/虚构|如下|以下|根据.{0,12}(?:数据|材料|记录)|\b(?:fictional|provided)\b/iu.test(text);
+}
+
+export function outputGuidance(text, locale) {
+  const strict = limitsOutput(text);
+  if (!strict && !/简报|报表|报告|汇报|清单|统计|汇总|\b(?:report|briefing|summary)\b/iu.test(text)) return "";
+  if (locale === "en") return "Honor field restrictions in the current request before relevant saved preferences. " +
+    (strict ? "Return only the requested fields. Omit excluded fields even in explanations, headings, tables and derived metrics. Check the answer before sending." :
+      "Apply relevant report preferences when the current request leaves the format open. Do not invent data.");
+  return "字段范围以本轮明确要求为先，其次沿用适用的用户偏好。输入中给出的数据不代表都要展示。" +
+    (strict ? "严格按“只展示”等要求限定输出。在标题、表格、解释中都省略被排除的字段。未要求时不补总数、分项、比率、推导过程或附注。发送前逐项检查，只给最终结果。" :
+      "按相关的简报口径取舍字段，不虚构明细。");
+}
+
 export function workbenchPrompt(locale, sandbox = false) {
   if (sandbox) {
     return locale === "en"

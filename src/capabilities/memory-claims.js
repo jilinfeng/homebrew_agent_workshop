@@ -22,10 +22,29 @@ function normalizeSentence(raw) {
     .replace(/^(以后|今后|请记住|长期),? */u, "$1")
     .replace(/^(以后|今后|请记住|长期)请(?=把|将)/u, "$1");
 }
+
+// Closed two-column preferences. Both the list's purpose and the order
+// must be proved by the whole sentence. Never infer a missing qualifier.
+const columnNames = new Map([
+  ["几楼", "楼层"], ["在几楼", "楼层"], ["整套多少钱", "总价"],
+  ["每平米价格", "单价"], ["房间布局", "户型"],
+]);
+function columnOrder(text) {
+  const match = text.match(/^(?:补一条我的习惯, *)?(?:以后|今后|往后)(?:我的|我|列出|列|写)?(购房候选清单|买房备选|租房候选清单|租房备选|房源对比表)(?:时|里)?[,]? *(必须|尽量|默认)?先(?:列出|列|写|展示)([\p{Script=Han}]{2,8}), *(?:再|后)(?:列出|列|写|展示)([\p{Script=Han}]{2,8})$/u);
+  if (!match) return;
+  const names = match.slice(3).map(v => columnNames.get(v) ?? v);
+  if (names[0] === names[1] || !names.every(v => /^(楼层|总价|单价|面积|户型|租金|朝向)$/u.test(v))) return;
+  const aliases = [["购房候选清单", "买房备选"], ["租房候选清单", "租房备选"], ["房源对比表"]]
+    .find(group => group.includes(match[1]));
+  const topics = aliases.map(name => name + "字段顺序");
+  return { structured: true, subject: aliases[0], attribute: "字段顺序", strength: match[2] ?? "", scope: "",
+    value: names.join("、"), topics, titles: [...topics, ...aliases] };
+}
+
 export function parseClaim(raw) {
   if (!raw || raw.length > 160) return;
   const sentence = normalizeSentence(raw);
-  const structured = parseStructure(sentence) ?? parsePhrase(sentence);
+  const structured = parseStructure(sentence) ?? parsePhrase(sentence) ?? columnOrder(sentence);
   if (structured) return structured;
   const text = sentence.replace(/^(?:以后|今后|请记住|长期)?(?:默认)?/u, "");
   // The original six canonical forms encode a single unqualified preference

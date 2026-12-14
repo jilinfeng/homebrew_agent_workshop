@@ -128,10 +128,21 @@ async function stubs(spool, port, mode) {
     }
     const chunks = [];
     for await (const chunk of request) chunks.push(chunk);
-    const { model, messages, tools, max_tokens: maxTokens, max_completion_tokens: maxCompletionTokens } = JSON.parse(Buffer.concat(chunks));
+    const { model, messages, tools, stream, max_tokens: maxTokens, max_completion_tokens: maxCompletionTokens } = JSON.parse(Buffer.concat(chunks));
     const userAt = messages.findLastIndex(({ role }) => role === "user");
     const original = messages[userAt]?.content;
     const prompt = typeof original === "string" ? original : original?.map(({ text }) => text).join("") ?? "";
+    if (stream === false && process.env.P5_MEMORY_FLOW === "1") {
+      const { notes, sources } = JSON.parse(prompt);
+      const target = notes.split("\n").find(row => row.includes("|购房候选清单字段顺序|"))?.split("|")[0];
+      const actions = Object.entries(sources).map(([ref, text]) =>
+        target && text.includes("买房备选") ? { op: "REINFORCE", target, refs: [ref] } : { op: "ADD", refs: [ref] });
+      response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({
+        choices: [{ finish_reason: "stop", message: { content: JSON.stringify({ actions }) } }],
+        usage: { total_tokens: 411 },
+      }));
+      return;
+    }
     if (prompt === "W4 synthetic chat failure") {
       response.writeHead(200, { "content-type": "text/event-stream" }).end("data: [DONE]\n\n");
       return;
@@ -146,7 +157,21 @@ async function stubs(spool, port, mode) {
     send({ role: "assistant" });
     let steps = [];
     let final = "P5 synthetic reply";
-    if (prompt.startsWith("P5 A2 binding ")) {
+    if (process.env.P5_MEMORY_FLOW === "1" && prompt.startsWith("请记住我喜欢短句")) {
+      const edit = tools?.some(t => t.function.name === "memory_edit");
+      if (!results.length && edit) steps = [{ name: "memory_edit", args: {
+        scope: "personal", revision: 0, kind: "preference", title: "句式", content: "我喜欢短句",
+      } }];
+      else final = !edit && JSON.stringify(results).includes("declined saving") ? "未保存。四。" : "Unexpected edit policy";
+    } else if (process.env.P5_MEMORY_FLOW === "1") {
+      const system = JSON.stringify(messages.filter(m => ["system", "developer"].includes(m.role)));
+      const edit = tools?.some(t => t.function.name === "memory_edit");
+      if (edit || system.includes("调用 `web_search`")) final = "Unexpected editor or research instructions";
+      else if (prompt.includes("只报总来访")) final = system.includes("逐项检查") ? "总来访七组" : "Missing restriction";
+      else if (prompt.startsWith("整理门店来访简报")) final = system.includes("只报有效来访数") ? "有效来访三组" : "Missing preference";
+      else if (prompt.startsWith("列一份购房候选清单")) final = system.includes("先列楼层,再列总价") ? "楼层、总价" : "Missing column order";
+      else final = "OK";
+    } else if (prompt.startsWith("P5 A2 binding ")) {
       const binding = prompt.slice("P5 A2 binding ".length);
       const expected = { a: "synthetic-model-a", rotated: "synthetic-model-a-a2", b: "synthetic-model-b" }[binding];
       final = expected && request.headers.authorization === `Bearer ${expected}` ? "A2 binding verified" : "A2 incorrect binding";

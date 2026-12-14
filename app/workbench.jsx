@@ -640,7 +640,8 @@ function PersonalWorkbench({ workspaceId, chatSandbox, locale, toggleLanguage, e
               knowledgeRefs: event.knowledgeRefs ?? run.knowledgeRefs,
               memoryRefs: event.memoryRefs ?? run.memoryRefs, status: event.status || run.status,
               approvalState: event.status && !activeStatuses.includes(event.status) ? null :
-                event.approval ? "waitingApproval" : event.approvalDecision === "approve" ? "resuming" : run.approvalState,
+                event.approval ? "waitingApproval" : event.approvalDecision === "approve" ||
+                  (event.approvalDecision === "reject" && run.approval?.tool === "memory_edit") ? "resuming" : run.approvalState,
               approvalDecision: event.approval !== undefined ? null : event.approvalDecision ?? run.approvalDecision,
               approval: event.approval === undefined ? run.approval : event.approval,
               approvalRecords: record ? [...approvalRecords, record] : approvalRecords,

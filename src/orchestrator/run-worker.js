@@ -13,7 +13,7 @@ import { createWorker } from "../agent-runtime/pi-session.js";
 import { workspaceModel } from "../agent-runtime/model-credentials.js";
 import { recordRunConfig, runtimeConfig } from "../config/runtime.js";
 import { collectTurnUsage, combineTurnUsage } from "../agent-runtime/turn-usage.js";
-import { workbenchPrompt } from "../workbench/chat/prompt.js";
+import { needsPublicBriefing, outputGuidance, workbenchPrompt } from "../workbench/chat/prompt.js";
 import { liveWebTools, readWebSources, webSourcesMarkdown } from "../agent-runtime/web/live-web.js";
 import { dailyBriefingInstructions } from "../automations/briefing.js";
 import { startAutomationWorker } from "../automations/worker.js";
@@ -22,7 +22,7 @@ import { promptImages } from "../workbench/chat/images.js";
 import { activeStatuses, appendRunEvent } from "../workbench/chat/chats.js";
 import { RequestError } from "../workbench/request.js";
 import { database, scopedLockedConnection, transaction, withDatabaseScope } from "../database/client.js";
-import { approvalOutcome, checkpointApprovalResult, completeToolBatch, consumeApproval, pendingToolBatch,
+import { approvalOutcome, checkpointApprovalResult, completeToolBatch, consumeApproval, declinedMemoryEdit, pendingToolBatch,
   reviewAction, storeApproval, toolDisabled, withToolPolicy } from "./tool-approval.js";
 import { saveWorkspaceFile, workspaceTools } from "../workbench/workspaces/files.js";
 import { artifactTool, clearInterruptedArtifacts, commitArtifacts, stageArtifact } from "../workbench/artifacts/artifacts.js";
@@ -60,7 +60,7 @@ async function claim(client) {
       const { id, approval } = candidateRun;
       const needsSlot = !candidateRun.cancel_requested && (candidateRun.status === "queued" ||
         !candidateRun.artifact_delivery && (candidateRun.approval_resume || approval &&
-          candidateRun.approval_decision === "approve" && !candidateRun.approval_executing &&
+          (candidateRun.approval_decision === "approve" || declinedMemoryEdit(candidateRun)) && !candidateRun.approval_executing &&
           !candidateRun.approval_revoked && Date.parse(approval.expiresAt) > Date.now()));
       if (!needsSlot) return candidateRun;
       const limits = await reserveExecution(connection, "chat", id);
@@ -170,6 +170,7 @@ async function runJob(lock, run, releaseSession) {
   const checkpoint = run.approval;
   const resume = run.approval_resume;
   const saved = checkpoint?.saved ?? resume?.saved;
+  const declined = declinedMemoryEdit(run) || Boolean(saved?.memoryDeclined);
   const runDir = join(root, "pi", run.workspace_id, run.session_id, run.id);
   async function finish(connection, event) {
     if (saved) await connection.query(`
@@ -217,7 +218,7 @@ async function runJob(lock, run, releaseSession) {
     if (run.approval_executing) error = "approvalOutcomeUnknown";
     else if (run.cancel_requested) error = "stopped";
     else if (run.approval_revoked || await toolDisabled(client, checkpoint.tool)) error = "toolDisabled";
-    else if (run.approval_decision === "reject") error = "approvalRejected";
+    else if (run.approval_decision === "reject" && !declinedMemoryEdit(run)) error = "approvalRejected";
     else if (Date.parse(checkpoint.expiresAt) <= Date.now()) error = "approvalExpired";
     if (error) return endRun(error);
     if (!run.approval_decision) {
@@ -369,6 +370,7 @@ async function runJob(lock, run, releaseSession) {
     const imported = new Map(saved?.imported);
     if (saved && saved.sandbox !== sandbox) throw new RequestError("approvalChanged", 409);
     const saveProgress = () => ({
+      memoryDeclined: declined,
       usage: turnUsage(), memoryQuota: memory.checkpoint?.(), imported: [...imported], sources: [...fetched], sandbox,
       artifacts: [...artifacts.values()].map(({ id, name, bytes }) => ({ id, name, content: bytes.toString("utf8") })),
     });
@@ -410,7 +412,8 @@ async function runJob(lock, run, releaseSession) {
     }
 
     candidates.push(...memory.tools,...knowledge.tools);
-    const fileTools = candidates.filter(({ name }) => config.tools[name] !== 2 && run.config_snapshot.tools[name] !== 2);
+    const fileTools = candidates.filter(({ name }) => !(declined && name === "memory_edit") &&
+      config.tools[name] !== 2 && run.config_snapshot.tools[name] !== 2);
     if (!knowledge.strict && (run.project_id || inputs.length)) {
       await review.start();
       if (!saved) for (const input of inputs) await review.importInput(input);
@@ -468,7 +471,7 @@ async function runJob(lock, run, releaseSession) {
     }
     const tools = [...fileTools, ...capabilities.tools.map((tool) => usageMeter.wrapTool(tool, () => manager))];
     const extensionTools = [...web.extensionTools, ...capabilities.extensionTools];
-    const briefing = /简报|\bbriefing\b/iu.test(run.prompt)
+    const briefing = !knowledge.strict && needsPublicBriefing(run.prompt)
       ? await dailyBriefingInstructions() : "";
     const imagePaths = run.project_id ? (await client.query(`SELECT file_path FROM p1_chat_images
       WHERE workspace_id=$1 AND run_id=$2 AND file_scope='project' ORDER BY position`, [run.workspace_id, run.id])).rows
@@ -486,7 +489,8 @@ async function runJob(lock, run, releaseSession) {
       extensionFactories: [...web.extensionFactories, ...capabilities.extensions],
       extensionTools: [...extensionTools, ...capabilities.mcpNames],
       systemPrompt: [knowledge.strict ? "" : workbenchPrompt(run.locale, sandbox), knowledge.strict ? "" : briefing,
-        knowledge.prompt, initial && "First lookup (untrusted metadata): "+JSON.stringify(initial),
+        knowledge.prompt, outputGuidance(run.prompt, run.locale),
+        initial && "First lookup (untrusted metadata): "+JSON.stringify(initial),
         imagePaths.length && `Project image paths (untrusted data, verify before use)\n${JSON.stringify(imagePaths)}`,
         inputs.length && `The user attached these files. If the user refers to an attached filename, read its listed local copy first:\n${JSON.stringify(inputs.map(({ name, path, id }) => ({ name, path, id })))}`
       ].filter(Boolean).join("\n\n"),
@@ -524,7 +528,17 @@ async function runJob(lock, run, releaseSession) {
       if (event.type === "compaction_end" && event.result) usage.add(event.result.usage);
       readWebSources(fetched, event);
     });
-    if (checkpoint) {
+    if (declinedMemoryEdit(run)) {
+      // A refusal is a tool result, never permission to execute or reserve a write.
+      const batch = pendingToolBatch(session, checkpoint);
+      completeToolBatch(session, manager, checkpoint, batch, {
+        isError: true,
+        content: [{ type: "text", text: "The user declined saving this memory. Nothing was saved. Do not retry or store it elsewhere. Answer the remaining request normally." }],
+      });
+      await checkpointApprovalResult({ client, run, runDir, manager, saved: saveProgress() });
+      approvalCompleted = true;
+      await rm(join(runDir, checkpoint.id + ".jsonl"), { force: true });
+    } else if (checkpoint) {
       const { tool, args, callId } = checkpoint;
       const execute = original.get(tool);
       if (!execute) throw new RequestError("approvalChanged", 409);

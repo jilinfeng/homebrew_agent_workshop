@@ -10,6 +10,8 @@ import { frameMatch, openFrame } from "./memory-nli.js";
 import { vectorScores } from "./memory-vectors.js";
 import { visibleMemory, recallForRun, saveMemory, searchMemories, searchPlan, outsideScope, subjectHint, validateMemory } from "./memory.js";
 import { memoryEndpoint, memorySettings } from "./memory-settings.js";
+import { memoryIntent } from "./memory-intent.js";
+import { limitsOutput } from "../workbench/chat/prompt.js";
 
 const recallHint = "\nAnswer directly from relevant notes when sufficient. Search once only for missing past agreements. Read only a matching subject with its exact scope and ID. Respect current overrides. Never mention unrelated notes or print tool markup.";
 const scopeOf = (item) => item.projectId ? "project" : "personal";
@@ -126,7 +128,10 @@ async function loadMemory(run, topic, writable, checkpoint, deadline) {
   if (!snapshot || performance.now() >= deadline) return disabled;
   const { items, settings } = snapshot;
   const managing = /(?:搜索|查询|列出|管理|编辑|修改|查看|删除|写入|保存).{0,8}记忆|请记住|\b(?:search|list|edit|manage|show|delete)\b[\w ]{1,12}\bmemor(?:y|ies)\b/iu.test(topic);
-  const overrides = writable && !managing && /(?:这次|本次|临时|this time).{0,40}(?:改为|改成|换成|instead)/iu.test(topic);
+  const intent = memoryIntent(topic);
+  const overrides = writable && !managing && (
+    /(?:这次|本次|临时|this time).{0,40}(?:改为|改成|换成|instead)/iu.test(topic) ||
+    (/这次|本次|本轮|this time/iu.test(topic) && limitsOutput(topic)));
   const visible = overrides ? [] : visibleNotes(items, topic);
   const scopeKey = settings.semantic && !overrides && [workspace, run.project_id, settings.version];
   const plan = searchPlan(visible, topic);
@@ -211,7 +216,7 @@ async function loadMemory(run, topic, writable, checkpoint, deadline) {
       return { ...reference(m), title: m.title, kind: m.kind, summary: m.summary, content: m.content };
     }),
   ];
-  if (writable && !overrides) tools.push(tool("memory_edit",
+  if (writable && !overrides && intent !== "skip" && (!settings.automatic || intent === "manual")) tools.push(tool("memory_edit",
     "Only when the user explicitly requests a memory change. Requires human approval. Provide complete Markdown. Omit id and use revision 0 to create. Otherwise read first.",
     { scope, id: Type.Optional(id), revision: Type.Integer({ minimum: 0 }),
       kind: Type.Union(["fact", "preference", "decision"].map((value) => Type.Literal(value))),
@@ -249,7 +254,9 @@ async function loadMemory(run, topic, writable, checkpoint, deadline) {
       const canGuide = writable && (failed || activeTools(request).some((t) => t.name === "memory_search")) &&
         model.contextWindow - tokenEstimate(request, model) > 1024;
       const hint = failed ? "\nMemory lookup failed. Answer using only confirmed relevant facts. State what remains unknown. Do not retry, invent IDs or print tool markup."
-        : overrides ? "\nFollow the user's one-time override directly. Do not search or change stored defaults." : recallHint;
+        : overrides ? "\nFollow the user's one-time override directly. Do not search or change stored defaults."
+        : recallHint + (settings.automatic && intent === "automatic"
+          ? "\nAutomatic memory review runs separately. Answer the current request without trying to save preferences or claiming they have been saved." : "");
       const guidance = canGuide ? hint : "";
       const base = guidance ? { ...request, systemPrompt: (request.systemPrompt ?? "") + guidance } : request;
       const { prompt, refs } = fitMemory(selection.values, base, model);
