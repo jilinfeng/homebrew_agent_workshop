@@ -5,6 +5,7 @@ const globalTitle =
 export const generalPreference = (item) => item.kind === "preference" && globalTitle.test(item.title.trim());
 
 const knowledge = [
+  /^(?:翻译 +|计算[0-9一二三四五六七八九十]|怎样理解)|(?:如何|怎样|怎么)(?:擦拭?|去渍|画一)|适合做什么运动/u,
   // Definitions, origin, composition and common classifications.
   /^(?:介绍一下|科普|解释一下|解释什么是|什么是|何为|普通人|一般人|成年人)|换算(?:成|为)|等于多少|为什么|一般(?:怎么|如何|需要)/u,
   /(?:谁|哪(?:个|位|一年|年)[^，。？]{0,8})(?:最早|首先)?(?:发明|发现|提出|创造|设计)|(?:发明|发展)史|(?:由谁|何时)(?:发明|提出|创造)|(?:起源|源自|诞生)于/u,

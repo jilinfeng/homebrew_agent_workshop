@@ -29,7 +29,53 @@ const formats = lexicon(
 );
 const formatNames = new Map([...formats].map(([k, [v]]) => [k.toLowerCase(), v]));
 
+// Only normalize a full predicate in a known subject family. Preserve the
+// modal, qualifiers, and distinctions such as "sugar" versus "white sugar".
 const domains = [
+  {
+    subjects: lexicon("压缩包|打好的文件包", "安装盘", "安装包", "归档包", "交付物"),
+    attribute: "使用说明",
+    parse(rest) {
+      if (/^(?:附上|附带|配有|包含)(?:使用指南|使用说明书|说明书)$/u.test(rest)) return "附带说明书";
+    },
+  },
+  {
+    subjects: lexicon("演示文稿|幻灯片", "教案", "教材", "手册", "讲义", "报告", "方案", "说明书"),
+    attribute: "目录",
+    parse(rest) {
+      if (/^(?:附带|包含|附上|列出|列明|提供)(?:章节目录|章节索引|目录)$/u.test(rest)) return "包含目录";
+    },
+  },
+  {
+    subjects: lexicon("出差|商务旅行", "旅行", "郊游", "通勤", "徒步", "露营"),
+    attribute: "随身物品",
+    parse(rest) {
+      const m = rest.match(/^(?:带上|带|携带|随身携带)(雨伞|伞|折叠伞|雨衣|水壶|手电筒|背包|毛巾)$/u);
+      if (m) return m[1] === "伞" ? "雨伞" : m[1];
+    },
+  },
+  {
+    subjects: lexicon("衬衫|衬衣", "长裤", "上衣", "外套", "夹克", "围裙", "大衣", "背包"),
+    attribute: "口袋",
+    parse(rest) {
+      if (/^(?:带有|有|配有|设有)(?:口袋|衣兜|衣袋)$/u.test(rest)) return "有口袋";
+    },
+  },
+  {
+    subjects: lexicon("租车|租用汽车", "购车", "住宿", "订票", "订房", "采购"),
+    attribute: "开票",
+    parse(rest) {
+      if (/^(?:开票|开具发票|开发票)$/u.test(rest)) return "开具发票";
+    },
+  },
+  {
+    subjects: lexicon("购书|买书|购买图书|购入图书", "教材", "图书", "画册", "绘本", "词典"),
+    attribute: "装帧",
+    parse(rest) {
+      const m = rest.match(/^(?:选用|选择|选|买|购买)?(精装本|硬皮本|平装本|精装版|平装版)$/u);
+      if (m) return m[1].startsWith("平装") ? "平装" : "精装";
+    },
+  },
   {
     subjects: lexicon(
       "插图|配图",
@@ -309,7 +355,7 @@ const modes = lexicon(
   "必须|务必|一定要|一定得",
   "优先|首选",
   "仅|只",
-  "只能",
+  "只能|只允许",
   "默认",
   "禁止|不允许|不得",
   "尽量|尽可能",

@@ -137,6 +137,7 @@ export function parseStructure(text) {
     if(m)return claim("页码位置",({正中央:"居中",左侧:"靠左",右侧:"靠右"})[m[1]]??m[1]);
   }
   if (["合并","上线","部署","提交代码","发版"].includes(subject)) {
+    if (/^(?:接受|经过)(?:审核|审查)$/u.test(rest)) return claim("审核", "经过审核");
     const m=rest.match(/^之?(前|后)(必须|一定要|务必|尽量)?(?:有)?([0-9一二两三四五六七八九十]{1,3})(?:人|位人员)(?:复核|检查)$/u);
     if(m && integer(m[3]) && !strength){
       const result=claim("复核人数",m[1]+integer(m[3])+"人",["审阅"]);
@@ -209,12 +210,12 @@ export function parseStructure(text) {
     if (match) return claim("打印方式", match[1] ?? (match[2] === "单面" ? "单面" : "双面"), ["打印方式", "打印约定"]);
   }
   if (["包裹", "行李"].includes(subject)) {
-    const match = rest.match(/^(?:重量)?(必须|一定要|最好|尽量)?(低于|轻于|不超过|高于|重于|至少)([0-9一二两三四五六七八九十]{1,3})(公斤|千克|斤)$/u);
+    const match = rest.match(/^(?:重量)?(必须|一定要|最好|尽量)?(低于|轻于|少于|小于|不超过|至多|高于|重于|超过|大于|不低于|至少)([0-9一二两三四五六七八九十]{1,3})(公斤|千克|斤)$/u);
     if (match) {
       const [, modal, op, amount, unit] = match;
       const n = integer(amount);
       if (!n || (modal && strength)) return;
-      const comparison = { 轻于: "低于", 重于: "高于" }[op] ?? op;
+      const comparison = { 轻于: "低于", 少于: "低于", 小于: "低于", 至多: "不超过", 重于: "高于", 超过: "高于", 大于: "高于", 不低于: "至少" }[op] ?? op;
       const result = claim("重量", comparison + n + (unit === "千克" ? "公斤" : unit));
       if (modal) result.strength = strengthNames.get(modal) ?? modal;
       if (["低于", "不超过"].includes(comparison) && !result.strength.includes("禁止")) result.titles.push("重量上限");

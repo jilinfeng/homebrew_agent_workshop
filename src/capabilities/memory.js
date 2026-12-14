@@ -379,6 +379,21 @@ function subjectNames(claim, frame) {
   return claim.names ?? claim.topics.map(t => t.slice(0, -claim.attribute.length));
 }
 
+// A scope mismatch is a veto only for the same named object. Never
+// infer equivalence from these pairs, or choose when both are requested.
+const scopes = [["室内","室外"],["工作日","周末"],["线上","线下"],["国内","国际"],["本地","云端"]];
+export function outsideScope(query, item) {
+  const text = item.content.replace(/^(?:以后|今后|默认)/u, "");
+  for (const pair of scopes) {
+    const own = pair.find(word => text.startsWith(word));
+    if (!own || query.includes(own)) continue;
+    const other = pair.find(word => word !== own);
+    const name = item.title.startsWith(own) ? item.title.slice(own.length) : item.title;
+    if (name.length >= 2 && text.startsWith(own + name) && query.includes(other + name)) return true;
+  }
+  return false;
+}
+
 // A question may mention a known subject alias without stating its value.
 // Preserve event direction on follow-ups. A title is not proof of a vote.
 export function subjectHint(query, claim, frame) {
@@ -398,7 +413,11 @@ export function subjectHint(query, claim, frame) {
     const success = query.includes("成功");
     if (failed !== success && !claim.value.startsWith(failed ? "失败" : "成功")) return -1;
   }
-  if (/^(?:至少|最多)\d/u.test(claim.value)) {
+  if (claim.attribute === "重量") {
+    const lower = /下限|至少|最低|最轻|重于|超过/u.test(query) && !/不超过/u.test(query);
+    const upper = /上限|至多|最多|最高|最重|轻于|低于|不超过/u.test(query);
+    if (lower !== upper && lower !== /^(?:高于|至少)/u.test(claim.value)) return -1;
+  } else if (/^(?:至少|最多)\d/u.test(claim.value)) {
     const lower = /最少|至少|最低|最短|下限/u.test(query);
     const upper = /最多|至多|最高|最长|上限/u.test(query);
     if (lower !== upper && !claim.value.startsWith(lower ? "至少" : "最多")) return -1;
@@ -454,7 +473,7 @@ export function searchPlan(items, topic, preferences = true, withVectors = false
       }
       const match = frameMatch(statement, frame);
       const hint = match || subjectHint(topic, old, frame);
-      if (hint < 0 && !generalPreference(row.item)) {
+      if ((hint < 0 || outsideScope(topic, row.item)) && !generalPreference(row.item)) {
         row.score = 0;
         row.veto = true;
         continue;
@@ -495,5 +514,10 @@ export function searchPlan(items, topic, preferences = true, withVectors = false
       return row.score || clear ? {item:row.item,score:row.score + vectorBoost(similarity)} : row;
     }).filter(row => row.score > 0).sort(descending).map(row => row.item);
   }
-  return { get needsVectors() { return needsVectors(); }, rank };
+  // A broad model-generated keyword must not undo an explicit subject
+  // selection. Leave open questions and management searches unrestricted.
+  const focused = relevant.length < ranked.length || relevant.some(row => row.veto);
+  return { get needsVectors() { return needsVectors(); }, rank,
+    focusedIds: focused && preferences && !parsed && !statement
+      ? new Set(relevant.filter(row => !row.veto).map(row => row.item.id)) : null };
 }

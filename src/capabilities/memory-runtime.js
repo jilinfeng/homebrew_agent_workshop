@@ -1,3 +1,4 @@
+import { impersonalQuestion } from "./memory-relevance.js";
 import { activeTools } from "../usage/memory.js";
 import Type from "typebox";
 import { tokenEstimate } from "../usage/runtime.js";
@@ -7,10 +8,10 @@ import { digest } from "./memory-files.js";
 import { compareClaims, parseClaim } from "./memory-claims.js";
 import { frameMatch, openFrame } from "./memory-nli.js";
 import { vectorScores } from "./memory-vectors.js";
-import { visibleMemory, recallForRun, saveMemory, searchMemories, searchPlan, subjectHint, validateMemory } from "./memory.js";
+import { visibleMemory, recallForRun, saveMemory, searchMemories, searchPlan, outsideScope, subjectHint, validateMemory } from "./memory.js";
 import { memoryEndpoint, memorySettings } from "./memory-settings.js";
 
-const recallHint = "\nUse relevant notes directly. For missing past agreements search once with related terms, then read only if needed. Respect current overrides. Never mention unrelated notes.";
+const recallHint = "\nAnswer directly from relevant notes when sufficient. Search once only for missing past agreements. Read only a matching subject with its exact scope and ID. Respect current overrides. Never mention unrelated notes or print tool markup.";
 const scopeOf = (item) => item.projectId ? "project" : "personal";
 const reference = (item) => ({ scope: scopeOf(item), id: item.id, revision: item.revision });
 const conflict = () => new RequestError("memoryConflict", 409);
@@ -29,6 +30,7 @@ function visibleNotes(items, topic) {
   const claim = topic && parseClaim(topic);
   const statement = topic && !claim && openFrame(topic);
   const relevance = m => {
+    if (outsideScope(topic, m)) return -1;
     const old = parseClaim(m.content);
     if (claim) return Number(compareClaims(claim, old) === "equivalent");
     const frame = !old && openFrame(m.content);
@@ -147,8 +149,12 @@ async function loadMemory(run, topic, writable, checkpoint, deadline) {
     if (items.some((m) => versions.get(m.id) !== m.revision)) throw conflict();
   }
 
-  function get(args) {
-    const item = visibleNotes(items, topic).find((m) => m.id === args.id && scopeOf(m) === args.scope);
+  function readable() {
+    const notes = visibleNotes(items, topic);
+    return managing || !plan.focusedIds ? notes : notes.filter(m => plan.focusedIds.has(m.id));
+  }
+  function get(args, notes = visibleNotes(items, topic)) {
+    const item = notes.find((m) => m.id === args.id && scopeOf(m) === args.scope);
     if (!item) throw new RequestError("notFound", 404);
     return item;
   }
@@ -169,9 +175,11 @@ async function loadMemory(run, topic, writable, checkpoint, deadline) {
   let reads = checkpoint?.reads ?? 0;
   // Pi may supply tools directly or as system-message deltas. Hide exhausted
   // tools on follow-ups without mutating the transcript or other capabilities.
-  function remainingTools(request) {
-    if (managing || (!searches && reads < 2)) return request;
-    const available = (t) => !(t.name === "memory_search" && searches) && !(t.name === "memory_read" && reads >= 2);
+  const general = !managing && impersonalQuestion(topic);
+  function remainingTools(request, failed) {
+    if (managing || (!general && !failed && !searches && reads < 2)) return request;
+    const available = (t) => !(t.name === "memory_search" && (general || failed || searches)) &&
+      !(t.name === "memory_read" && (general || failed || reads >= 2));
     return {
       ...request,
       ...(request.tools && { tools: request.tools.filter(available) }),
@@ -185,7 +193,7 @@ async function loadMemory(run, topic, writable, checkpoint, deadline) {
         limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 10 })) }, async (args) => {
         if (!managing && ++searches > 1) return { exhausted: true, results: [] };
         await guard();
-        const allowed = visibleNotes(items, topic).filter((m) => !args.scope || args.scope === scopeOf(m));
+        const allowed = readable().filter((m) => !args.scope || args.scope === scopeOf(m));
         const [scores] = await vectorScores([args.query], allowed, scopeKey, 100);
         if (scopeKey && process.env.MEMORY_VECTOR_SOCKET) await guard();
         return searchMemories(allowed, args.query, false, scores)
@@ -199,7 +207,7 @@ async function loadMemory(run, topic, writable, checkpoint, deadline) {
     tool("memory_read", "Read the current Markdown note by scope and ID.", { scope, id }, async (args) => {
       if (!managing && ++reads > 2) return { exhausted: true };
       await guard();
-      const m = get(args);
+      const m = get(args, readable());
       return { ...reference(m), title: m.title, kind: m.kind, summary: m.summary, content: m.content };
     }),
   ];
@@ -233,10 +241,15 @@ async function loadMemory(run, topic, writable, checkpoint, deadline) {
     profile.authorize = async () => { await authorize(); await guard(); };
     let first = true;
     profile.prepareContext = async (request, model, measure) => {
-      request = remainingTools(request);
-      const canGuide = writable && activeTools(request).some((t) => t.name === "memory_search") &&
+      // Restrict recovery to the current turn, including parallel tool results.
+      const messages = request.messages ?? [];
+      const failed = !managing && messages.slice(messages.findLastIndex(m => m.role === "user") + 1)
+        .some(m => m.role === "toolResult" && m.isError && ["memory_search", "memory_read"].includes(m.toolName));
+      request = remainingTools(request, failed);
+      const canGuide = writable && (failed || activeTools(request).some((t) => t.name === "memory_search")) &&
         model.contextWindow - tokenEstimate(request, model) > 1024;
-      const hint = overrides ? "\nFollow the user's one-time override directly. Do not search or change stored defaults." : recallHint;
+      const hint = failed ? "\nMemory lookup failed. Answer using only confirmed relevant facts. State what remains unknown. Do not retry, invent IDs or print tool markup."
+        : overrides ? "\nFollow the user's one-time override directly. Do not search or change stored defaults." : recallHint;
       const guidance = canGuide ? hint : "";
       const base = guidance ? { ...request, systemPrompt: (request.systemPrompt ?? "") + guidance } : request;
       const { prompt, refs } = fitMemory(selection.values, base, model);
