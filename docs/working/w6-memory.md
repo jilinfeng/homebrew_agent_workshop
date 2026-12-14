@@ -342,3 +342,39 @@ node scripts/p2/p45-followup.mjs > "$out/P45问句.json"
 - `groups.holdout` 给定动作和目标，作为诊断上限。`groups.retrieved` 是 `selected` 中的 40 条补证，不能相加。`groups.wrong` 强制指定另一条近似记忆。[额外 80 题](../../scripts/p2/p45-contrast.mjs)与每库 60 条无关问题均单独计分。满载测试用已存的旧目标，写入后的新会话复用另测。
 - [事件集](../../scripts/p2/p45-events.mjs)每对共用一条旧记忆，等义和事件变更各 40 条，强制提出补证，核对 `groups.events`。[问句集](../../scripts/p2/p45-followup.mjs)使用 40 条可见记忆、80 条追问与 20 条常识问题，独立调用实际向量服务和前台选择函数，仅测排序与选中情况。
 - 三组对照表按本地选取后的实际结果、额外对照和事件集输出。逐题表同时列出给定目标与本地首选结果。盲审模板须由独立人员填好副本，再运行 `node scripts/review-memory.mjs --p45 audit <副本路径>`。详见[验收记录](../plan/0.7.2实施与验收.md#p45-语义召回与判定协同优化)。
+
+### P5 记忆相关性判定与误召回治理
+
+P5 调整前台自动选择记忆的过程，沿用已有的可见范围、手工锁定、项目覆盖和上下文预算。无需迁移旧记忆或新增服务。只要启用记忆，自动召回就使用本地规则。向量检索继续受用户授权和可选服务配置控制。
+
+- [问题意图](../../src/capabilities/memory-relevance.js)区分常识解释和个人、项目约定。识别为常识问题时，自动选择只保留明确的全局回复偏好，跳过该次自动向量请求。「报价单输出格式」等特定对象的设置不会因为标题含有「输出格式」而自动成为全局偏好。用户显式调用的搜索保留原有关键词和授权范围内的向量能力。
+- [主题匹配](../../src/capabilities/memory.js)在短追问中优先保留完整标题或别名，先处理覆盖同一段文字的长标题。比如「旅行箱」不会同时命中「旅行」，而「旅行箱和旅行」可以分别命中。没有完整对象、超过 512 个字符或能解析成完整陈述时，沿用原有排序和语义检查。已知标题别名可用于找回无法解析正文的条目。别名无法授权写入。
+- [上下文构造](../../src/capabilities/memory-runtime.js)仍按实际预算截取完整条目。短语歧义、跨主题复合问题和没有明说对象的指代仍可能误判。只有目标进入上下文才计为自动注入，工具补搜和最终回答分开评估。
+
+#### P5 独立复验
+
+先按 P2.5 启动向量服务，导出绝对路径 `MEMORY_VECTOR_SOCKET`，确保 Docker 可用。在仓库根目录运行。使用 `c` 跑最终独立集，改为 `a` 或 `b` 可跑两批回归集。基线使用 P4.5 产品与相同的 P5 测试脚本。每组新建隔离 PostgreSQL 和工作区，不调用云端模型。
+
+```bash
+set -eu
+test -S "$MEMORY_VECTOR_SOCKET"
+mkdir -p .w7-runs/v072
+out=$(mktemp -d "$PWD/.w7-runs/v072/p5.XXXXXX")
+export W6_TEST_RELEVANCE=1 W6_RELEVANCE_SET=c
+mkdir "$out/base"
+git archive cbee9d6 src package.json | tar -x -C "$out/base"
+cp -R scripts "$out/base/"
+(
+  cd "$out/base"
+  sed '/^cd "\$(git rev-parse --show-toplevel)"/d' scripts/verify-workbench.sh > check.sh
+  W6_RELEVANCE_REPORT="$out/baseline.json" bash check.sh
+)
+MEMORY_VECTOR_SOCKET= W6_RELEVANCE_REPORT="$out/fallback.json" bash scripts/verify-workbench.sh
+W6_RELEVANCE_REPORT="$out/acceptance.json" bash scripts/verify-workbench.sh
+node scripts/p5-memory/compare.mjs "$out" > "$out/三组对照.csv"
+unset W6_TEST_RELEVANCE W6_RELEVANCE_SET
+```
+
+[隔离脚本](../../scripts/p5-memory/verify.mjs)写入 40 条个人和 100 条项目记忆，包含 40 条主题、1 条全局回复语言和 99 条填充记录。每题从新会话调用实际读取和上下文构造函数，交叉检查引用 ID、正文、挂载文件与范围。另测 40 次显式搜索和 20 次在个人会话尝试搜索项目条目。启用向量时先校验本地服务，逐题仍受前台超时和回退策略约束。
+
+[评分](../../scripts/p5-memory/metrics.mjs)以每题应选的主题集合为准。缺项、多选、读取不可用均不算完全正确。全局回复语言单列。单目标首选、应选目标全部到齐、相关题带入多余条目和无关题带入主题分别统计。[导出工具](../../scripts/p5-memory/compare.mjs)复核题组指纹、逐题 ID、模式、原始引用结果与汇总。见[验收记录](../plan/0.7.2实施与验收.md#p5-记忆相关性判定与误召回治理)。
