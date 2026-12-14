@@ -2,8 +2,10 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { fingerprint, samples as original } from "./samples.mjs";
-const p3 = process.argv.includes("--p3");
-const { holdout, holdoutFingerprint } = p3 ? await import("./p3.mjs") : await import("./holdout.mjs");
+const p35 = process.argv.includes("--p35");
+const p3 = p35 || process.argv.includes("--p3");
+const { holdout, holdoutFingerprint } = p35 ? await import("./p35.mjs")
+  : p3 ? await import("./p3.mjs") : await import("./holdout.mjs");
 
 const report = JSON.parse(await readFile(process.argv[2], "utf8"));
 assert.equal(report.fingerprint, fingerprint);

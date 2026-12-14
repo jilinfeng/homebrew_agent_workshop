@@ -130,7 +130,7 @@ export async function capacity(sql, workspace, project, dataset = samples) {
     "诗歌怎么押韵",
     "晚霞为什么是红的",
     "介绍一下峡谷地貌",
-    ...(process.env.W6_TEST_P3 === "1"
+    ...(process.env.W6_TEST_P3 === "1" || process.env.W6_TEST_P35 === "1"
       ? [
           "显示器的刷新率如何设置",
           "周末哪里能看日出",
@@ -142,6 +142,20 @@ export async function capacity(sql, workspace, project, dataset = samples) {
           "如何制作水果拼盘",
           "把45分钟换算成秒",
           "为什么天空看起来是蓝色的",
+        ]
+      : []),
+    ...(process.env.W6_TEST_P35 === "1"
+      ? [
+          "什么是采样间隔",
+          "成年人一般需要睡多久",
+          "牛奶为什么呈白色",
+          "解释一下页码的起源",
+          "怎样分辨纯棉和化纤",
+          "三个小时等于多少分钟",
+          "植物需要多少光照",
+          "红茶的产区有哪些",
+          "印刷术是哪个朝代发明的",
+          "铁和钢有什么区别",
         ]
       : []),
   ]) {

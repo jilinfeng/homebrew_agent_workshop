@@ -4,6 +4,7 @@ import { execFileSync } from "node:child_process";
 import { samples, fingerprint } from "../scripts/p2/samples.mjs";
 import { holdout, holdoutFingerprint } from "../scripts/p2/holdout.mjs";
 import { holdout as p3, holdoutFingerprint as p3Fingerprint } from "../scripts/p2/p3.mjs";
+import { holdout as p35, holdoutFingerprint as p35Fingerprint } from "../scripts/p2/p35.mjs";
 import { cases, pilot } from "../scripts/memory-cases.mjs";
 import { controls } from "../scripts/nli/controls.mjs";
 import { judge, summarize } from "../scripts/p2/results.mjs";
@@ -34,14 +35,17 @@ test("P2 stays frozen, separate from development, with 30 paraphrases without sh
 for (const [flag, data, digest, previous] of [
   ["--p25", holdout, holdoutFingerprint, []],
   ["--p3", p3, p3Fingerprint, holdout],
+  ["--p35", p35, p35Fingerprint, [...holdout, ...p3]],
 ])
   test(flag + " pairs stay frozen, balanced, distinct from old prompts, and blind to the runner", () => {
     const holdout = data;
     assert.equal(
       digest,
-      flag === "--p25"
-        ? "92ac383451a372668ce163dfd620f866c76e9cad99a09c2ac6dc2c3c3897249c"
-        : "ad2e2d5657e52a39fff4b5294810745aeea32c61252d4e42d17861fccba0a6a3"
+      {
+        "--p25": "92ac383451a372668ce163dfd620f866c76e9cad99a09c2ac6dc2c3c3897249c",
+        "--p3": "ad2e2d5657e52a39fff4b5294810745aeea32c61252d4e42d17861fccba0a6a3",
+        "--p35": "a8de95f0e554805c13e2b2aeb883e6738399aed3aeb071e2ebb59239665455dd",
+      }[flag]
     );
     const dev = new Set(
       [...cases, ...pilot, ...samples, ...previous]

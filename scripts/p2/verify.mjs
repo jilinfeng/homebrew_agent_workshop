@@ -27,9 +27,11 @@ assert.equal(process.env.PGHOST, "127.0.0.1");
 assert.equal(process.env.P5_TEST_FIXTURE, join(process.env.P1_DATA_DIR, "../fixture.json"));
 const fixture = JSON.parse(await readFile(process.env.P5_TEST_FIXTURE, "utf8"));
 const frozen = process.env.W6_P2_FROZEN;
-const p3 = process.env.W6_TEST_P3 === "1";
+const p35 = process.env.W6_TEST_P35 === "1";
+const p3 = p35 || process.env.W6_TEST_P3 === "1";
 const p25 = p3 || process.env.W6_TEST_P25 === "1";
-const { holdout, holdoutFingerprint } = p3 ? await import("./p3.mjs") : await import("./holdout.mjs");
+const { holdout, holdoutFingerprint } = p35 ? await import("./p35.mjs")
+  : p3 ? await import("./p3.mjs") : await import("./holdout.mjs");
 if (frozen) execFileSync(process.execPath, ["scripts/compare-memory.mjs", "score", "full", frozen]);
 const model = "deepseek";
 process.env.MEMORY_ORGANIZER_MODEL = model;
@@ -362,7 +364,7 @@ try {
     // All notes are owned by this disposable test. Reset between full libraries.
     for (const { workspaceId } of Object.values(fixture))
       await sql("DELETE FROM p3_memories WHERE workspace_id=$1", workspaceId);
-    result.holdoutName = p3 ? "P3" : "P2.5";
+    result.holdoutName = p35 ? "P3.5" : p3 ? "P3" : "P2.5";
     result.holdoutFingerprint = holdoutFingerprint;
     result.holdoutLoad = [
       await capacity(sql, fixture.a.workspaceId, null, holdout),
