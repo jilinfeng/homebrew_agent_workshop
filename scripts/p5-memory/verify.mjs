@@ -52,7 +52,11 @@ async function setup() {
   for (const personal of [true, false]) {
     const count = library.filter((n) => n.personal === personal).length;
     for (let i = count; i < (personal ? 40 : 100); i++)
-      library.push({ title: "样品柜" + i, content: "样品柜" + i + "配备防潮隔板", personal });
+      library.push({
+        title: (personal ? "个人样品柜" : "项目样品柜") + i,
+        content: "样品柜" + i + "配备防潮隔板",
+        personal,
+      });
   }
   for (const { title, content, personal } of library)
     await scope(() =>
