@@ -349,7 +349,7 @@ function evaluateActions(choice, { batch, catalog, conflicts }, diagnostics, rev
     const duplicate = refs.some(ref => seen.has(ref)) || new Set(refs).size !== refs.length;
     if (duplicate) {
       for (const topic of topics) blocked.add(topic);
-      if (action.op !== "REINFORCE") recoverable = false;
+      if (!["REINFORCE","CONFLICT","IGNORE"].includes(action.op)) recoverable = false;
     }
     for (const ref of refs) {
       if (seen.has(ref) && inputs.has(ref)) {

@@ -38,7 +38,7 @@ test("quarantine malformed abstentions and duplicate votes without repairing bad
   const old = [note("出差", "出差必须带上伞")];
   const request = plan("以后出差务必携带雨伞", old);
   const conflict = { ...vote, op: "CONFLICT" };
-  for (const r of [response(conflict), response(vote, vote)]) {
+  for (const r of [response(conflict), response(conflict, conflict), response(vote, vote)]) {
     assert.throws(() => semanticActions(r, request));
     const diagnostic = {};
     assert.deepEqual(await reviewedActions(r, request, diagnostic), []);
