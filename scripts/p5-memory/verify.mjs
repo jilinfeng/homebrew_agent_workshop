@@ -78,21 +78,32 @@ async function setup() {
   return items;
 }
 
-async function ask(query, byId, projectId = project) {
+async function sessions(count) {
+  const ids = Array.from({ length: count }, () => randomUUID());
+  await admin.query(
+    "INSERT INTO p1_sessions(id,workspace_id,title,project_id) SELECT unnest($1::uuid[]),$2,'probe',$3",
+    [ids, workspaceId, project]
+  );
+  return ids;
+}
+
+async function ask(query, byId, projectId = project, session) {
   const run = {
     workspace_id: workspaceId,
     project_id: projectId,
-    session_id: randomUUID(),
+    session_id: session ?? randomUUID(),
     id: randomUUID(),
     model,
   };
-  await admin.query("INSERT INTO p1_sessions(id,workspace_id,title,project_id) VALUES($1,$2,'probe',$3)", [
-    run.session_id,
-    workspaceId,
-    projectId,
-  ]);
+  if (!session)
+    await admin.query("INSERT INTO p1_sessions(id,workspace_id,title,project_id) VALUES($1,$2,'probe',$3)", [
+      run.session_id,
+      workspaceId,
+      projectId,
+    ]);
   const start = performance.now();
   const memory = await scope(() => prepareMemory(run, query, true));
+  const contextStart = performance.now();
   const profile = {};
   let refs = [];
   memory.bind?.(profile, async (ctx) => {
@@ -102,7 +113,8 @@ async function ask(query, byId, projectId = project) {
     { messages: [{ role: "user", content: query }] },
     { contextWindow: 32000 }
   );
-  const ms = +(performance.now() - start).toFixed(2);
+  const end = performance.now();
+  const ms = +(end - start).toFixed(2);
   const prompt = request?.systemPrompt ?? "";
   const mounted = Object.values(memory.files ?? {}).flatMap((group) => Object.keys(group));
   for (const id of new Set([...mounted, ...refs.map((r) => r.id)])) {
@@ -119,6 +131,7 @@ async function ask(query, byId, projectId = project) {
     memory,
     row: {
       ms,
+      contextMs: +(end - contextStart).toFixed(3),
       available: !!request,
       style: titles.includes("回复语言"),
       hits: titles.filter((t) => t !== "回复语言"),
@@ -128,11 +141,18 @@ async function ask(query, byId, projectId = project) {
 try {
   const items = await setup();
   const byId = new Map(items.map((n) => [n.id, n]));
-  const rows = [];
-  for (const { query, id } of probes) {
-    const { row } = await ask(query, byId);
-    rows.push({ id, ...row });
-  }
+  const batches =
+    process.env.W6_RELEVANCE_LOAD === "1"
+      ? await (
+          await import("./load.mjs")
+        ).loadTest((query, session) => ask(query, byId, project, session), sessions)
+      : null;
+  const rows = batches?.[0].rows ?? [];
+  if (!batches)
+    for (const { query, id } of probes) {
+      const { row } = await ask(query, byId);
+      rows.push({ id, ...row });
+    }
   const { summary } = evaluate(rows);
   // A general question does not revoke explicit search permission. Check
   // exact-title searches and confirm private chats cannot search the project.
@@ -165,6 +185,7 @@ try {
   }
   const report = {
     fingerprint,
+    ...(batches && { batches }),
     vectors: !!process.env.MEMORY_VECTOR_SOCKET,
     rows,
     summary,
