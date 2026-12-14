@@ -4,6 +4,7 @@ const sets = [
   ["p3", "P3", () => import("./p3.mjs")],
   ["p35", "P3.5", () => import("./p35.mjs")],
   ["p35b", "P3.5-B", () => import("./p35b.mjs")],
+  ["p4", "P4", () => import("./p4.mjs")],
 ];
 export const flags = sets.map(([id]) => "--" + id);
 export async function dataset(args) {

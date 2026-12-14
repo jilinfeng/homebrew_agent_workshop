@@ -29,6 +29,7 @@ assert.equal(process.env.P5_TEST_FIXTURE, join(process.env.P1_DATA_DIR, "../fixt
 const fixture = JSON.parse(await readFile(process.env.P5_TEST_FIXTURE, "utf8"));
 const frozen = process.env.W6_P2_FROZEN;
 const { holdout, holdoutFingerprint, retrieved, name } = await dataset();
+const extra = name === "P4" ? await import("./p4-contrast.mjs") : null;
 if (frozen) execFileSync(process.execPath, ["scripts/compare-memory.mjs", "score", "full", frozen]);
 const model = "deepseek";
 process.env.MEMORY_ORGANIZER_MODEL = model;
@@ -184,7 +185,8 @@ async function run(arm, account, set, predictions) {
         }
         const input = JSON.parse(JSON.parse(body).messages[1].content);
         assert.deepEqual(Object.values(input.sources), s.prompts);
-        const action = { op: s.group === "DISTINCT" ? "ADD" : s.group, refs: Object.keys(input.sources) };
+        const op = arm === "contrast" ? "REINFORCE" : s.group === "DISTINCT" ? "ADD" : s.group;
+        const action = { op, refs: Object.keys(input.sources) };
         if (["UPDATE", "REINFORCE"].includes(action.op)) {
           const position = predictions ? predictions[s.id] : s.target;
           if (position === -1) {
@@ -207,7 +209,10 @@ async function run(arm, account, set, predictions) {
         throw error;
       }
     };
-    const status = await checkMemories(signal);
+    const diagnostics = {};
+    const status = await checkMemories(signal, diagnostics);
+    if (diagnostics.unavailable && process.env.W6_TEST_P4 === "1")
+      throw new Error("Local NLI requested but failed to return scores");
     if (transportError) throw transportError;
     assert.equal(status, sent ? "sent" : undefined, arm + " " + (index + 1) + " " + status);
     if (replay) assert.equal(sent, !!plan);
@@ -217,7 +222,8 @@ async function run(arm, account, set, predictions) {
     assert.equal((await sql("SELECT FROM p3_memories WHERE workspace_id=$1", w)).rowCount, after.length);
     const expectation = arm === "wrong" ? { ...s, group: "IGNORE" } : s;
     const row = {
-      number: s.id ? (holdout.includes(s) ? holdout : samples).indexOf(s) + 1 : index + 1,
+      number: s.id && arm !== "contrast" ? (holdout.includes(s) ? holdout : samples).indexOf(s) + 1 : index + 1,
+      ...(arm === "contrast" && { variant: s.variant }),
       id: s.id,
       group: s.group,
       noOverlap: s.noOverlap,
@@ -225,6 +231,10 @@ async function run(arm, account, set, predictions) {
       sent,
       ...judge(expectation, before, after, runs),
     };
+    if (diagnostics.checked) {
+      row.nliChecked = diagnostics.checked;
+      row.nliSupported = diagnostics.supported ?? 0;
+    }
     if (predictions) row.selected = predictions[s.id];
     if (s.group === "REINFORCE" && !row.correct) {
       const prior = before[s.target];
@@ -326,6 +336,13 @@ try {
     assert.equal(groups.wrong.rows.filter((r) => r.sent && !r.matched).length, targets.length);
     assert.equal(groups.wrong.summary.writes, 0, "an incorrect target received a vote");
     if (retrieved) await run("retrieved", "a", targets, {});
+    if (extra) {
+      await run("contrast", "a", extra.contrast);
+      assert.ok(groups.contrast.rows.every(r => r.sent), "missing forced proposals");
+      if (process.env.MEMORY_NLI_SOCKET) {
+        assert.ok(groups.contrast.rows.some(r => r.nliChecked), "local model was never exercised");
+      }
+    }
   }
   if (process.env.W6_P2_NLI) {
     const targets = samples.filter((s) => s.group === "REINFORCE");
@@ -361,6 +378,7 @@ try {
     // All notes are owned by this disposable test. Reset between full libraries.
     for (const { workspaceId } of Object.values(fixture))
       await sql("DELETE FROM p3_memories WHERE workspace_id=$1", workspaceId);
+    if (extra) result.contrastFingerprint = extra.contrastFingerprint;
     result.holdoutName = name;
     result.holdoutFingerprint = holdoutFingerprint;
     result.holdoutLoad = [

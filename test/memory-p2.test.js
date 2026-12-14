@@ -6,6 +6,8 @@ import { holdout, holdoutFingerprint } from "../scripts/p2/holdout.mjs";
 import { holdout as p3, holdoutFingerprint as p3Fingerprint } from "../scripts/p2/p3.mjs";
 import { holdout as p35, holdoutFingerprint as p35Fingerprint } from "../scripts/p2/p35.mjs";
 import { holdout as p35b, holdoutFingerprint as p35bFingerprint } from "../scripts/p2/p35b.mjs";
+import { holdout as p4, holdoutFingerprint as p4Fingerprint } from "../scripts/p2/p4.mjs";
+import { contrast, contrastFingerprint } from "../scripts/p2/p4-contrast.mjs";
 import { cases, pilot } from "../scripts/memory-cases.mjs";
 import { controls } from "../scripts/nli/controls.mjs";
 import { judge, summarize } from "../scripts/p2/results.mjs";
@@ -38,6 +40,7 @@ for (const [flag, data, digest, previous] of [
   ["--p3", p3, p3Fingerprint, holdout],
   ["--p35", p35, p35Fingerprint, [...holdout, ...p3]],
   ["--p35b", p35b, p35bFingerprint, [...holdout, ...p3, ...p35]],
+  ["--p4", p4, p4Fingerprint, [...holdout, ...p3, ...p35, ...p35b]],
 ])
   test(flag + " pairs stay frozen, balanced, distinct from old prompts, and blind to the runner", () => {
     const holdout = data;
@@ -46,6 +49,7 @@ for (const [flag, data, digest, previous] of [
       {
         "--p25": "92ac383451a372668ce163dfd620f866c76e9cad99a09c2ac6dc2c3c3897249c",
         "--p3": "ad2e2d5657e52a39fff4b5294810745aeea32c61252d4e42d17861fccba0a6a3",
+        "--p4": "8cb4b9cfcc613d4f41714055ad5e8b7e0782e2b2576df45b3ab9b627e53bb85d",
         "--p35b": "c7a8e5fd4299cb50d6d545341a43c4fc34f53fce2e1f03c6f8b22c31f7e66808",
         "--p35": "a8de95f0e554805c13e2b2aeb883e6738399aed3aeb071e2ebb59239665455dd",
       }[flag]
@@ -81,6 +85,22 @@ for (const [flag, data, digest, previous] of [
         assert.ok(!title.includes(pair) && !content.includes(pair));
     }
   });
+test("P4 contrast stays independent and balanced across four negative variants", () => {
+  assert.equal(contrastFingerprint, "aea306a714ea217090d976c3c0b5d09a1e978e0e118a7c1a2d1310a748f13a23");
+  const previous = new Set(
+    [...cases, ...pilot, ...samples, ...holdout, ...p3, ...p35, ...p35b, ...p4]
+      .flatMap((s) => [...s.prompts, ...s.notes.map((n) => n.content)])
+      .concat(controls.flatMap((c) => [c.old, c.next]))
+  );
+  assert.equal(new Set(contrast.map((s) => s.id)).size, 80);
+  for (const variant of ["equivalent", "value", "scope", "subject", "strength"])
+    assert.equal(contrast.filter((s) => s.variant === variant).length, 16);
+  for (const s of contrast) {
+    assert.ok(!previous.has(s.prompts[0]), s.prompts[0]);
+    assert.ok(!previous.has(s.notes[0].content), s.notes[0].content);
+  }
+});
+
 test("P2 blind export matches the AI key but hides targets and diagnostic fields", () => {
   const run = (mode) =>
     execFileSync(process.execPath, ["scripts/review-memory.mjs", "--p2", mode], { encoding: "utf8" })
