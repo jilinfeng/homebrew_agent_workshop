@@ -5,7 +5,7 @@ import { mkdir, mkdtemp, link, rm, symlink, writeFile, utimes, stat } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { digest, entryName, memoryDocument } from "../src/capabilities/memory-files.js";
-import { readRecallFile } from "../src/capabilities/memory-recall-cache.js";
+import { readRecallFile, readRecallFiles } from "../src/capabilities/memory-recall-cache.js";
 import { searchPlan, searchMemories } from "../src/capabilities/memory.js";
 
 async function fixture(t) {
@@ -81,6 +81,22 @@ test("warm reads reject edited, linked and missing files, and recover after a fa
   await writeFile(alias, text);
   await symlink(alias, path);
   await assert.rejects(read(), { code: "ELOOP" });
+});
+
+test("only identical batches share in-flight checks and failed attempts can retry", async (t) => {
+  const { dir, row, path } = await fixture(t);
+  const batch = (rows, deadline = performance.now() + 1000) => readRecallFiles(dir, rows, "v", deadline);
+  await assert.rejects(batch([row], 0), /deadline/);
+  const first = batch([row]);
+  assert.equal(batch([{ ...row }]), first);
+  const changed = batch([{ ...row, hash: digest("invalid") }]);
+  assert.notEqual(changed, first);
+  await assert.rejects(changed, /memoryConflict/);
+  assert.ok(Object.isFrozen(await first));
+  assert.notEqual(batch([row]), first);
+  await batch([row]);
+  await rm(path);
+  await assert.rejects(batch([row]), { code: "ENOENT" });
 });
 
 test("warm hits cannot extend the verification lifetime", async (t) => {

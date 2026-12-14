@@ -88,3 +88,29 @@ export function readRecallFile(dir, row, version) {
   }
   return reading;
 }
+
+// Concurrent readers can arrive several file batches apart. Join only
+// identical, freshly authorized pointer lists while validation is in flight.
+const groups = new Map();
+export function readRecallFiles(dir, rows, version, deadline) {
+  const key = JSON.stringify([dir, version, rows]);
+  const current = groups.get(key);
+  if (current) {
+    current.deadline = Math.max(current.deadline, deadline);
+    return current.result;
+  }
+  const group = { deadline };
+  async function load() {
+    const items = [];
+    for (let i = 0; i < rows.length; i += 4) {
+      if (performance.now() >= group.deadline) throw new Error("Memory recall deadline");
+      items.push(
+        ...(await Promise.all(rows.slice(i, i + 4).map((row) => readRecallFile(dir, row, version))))
+      );
+    }
+    return Object.freeze(items);
+  }
+  group.result = load().finally(() => groups.delete(key));
+  groups.set(key, group);
+  return group.result;
+}

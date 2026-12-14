@@ -42,7 +42,7 @@ test("chat prompt recalls personal and current project memories only", async (t)
       if (sql.includes("FROM memory_settings")) return { rows: [settings] };
       if (sql.includes("FROM p5_projects")) return { rowCount: rows.has(params[1]) ? 1 : 0 };
       if (sql.includes("SELECT id,revision FROM p3_memories")) return { rows: [rows.get(null), rows.get(params[1])] };
-      if (sql.includes("FROM p3_memories")) return { rows: [rows.get(params[1])] };
+      if (sql.includes("FROM p3_memories")) return { rows: params[1] ? [rows.get(params[1]), rows.get(null)] : [rows.get(null)] };
       return {};
     },
   }));

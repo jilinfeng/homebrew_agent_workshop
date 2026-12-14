@@ -1,4 +1,4 @@
-import { readRecallFile } from "./memory-recall-cache.js";
+import { readRecallFiles } from "./memory-recall-cache.js";
 import { memorySettings } from "./memory-settings.js";
 import { phraseNames } from "./memory-phrases.js";
 import { structureNames } from "./memory-structure.js";
@@ -28,28 +28,23 @@ export function validateMemory(input) {
 
 export const visibleMemory = "stage <> 'archived' AND (deadline IS NULL OR deadline > now())";
 
-async function scopeFiles(client, workspace, projectId, visibleOnly = false, run) {
+async function scopeFiles(client, workspace, projectId, visibleOnly = false) {
   if (projectId !== null && (!uuid.test(projectId) || !(await client.query(
     "SELECT FROM p5_projects WHERE workspace_id=$1 AND id=$2", [workspace, projectId])).rowCount)) {
     throw new RequestError("notFound", 404);
   }
-  const columns = run ? "" : `, deadline, evidence, standing, explicit_evidence AS "explicitEvidence",
-      supported_at AS "supportedAt",previous_hash AS "previousHash",deadline<=now() AS expired,
-      previous_hash IS NOT NULL AND undo_until>now() AS "canUndo", source_run AS "sourceRun", updated_at AS "updatedAt"`;
   const { rows } = await client.query(`
-    SELECT id, kind, revision, locked, hash, stage, project_id AS "projectId"${columns}
+    SELECT id, kind, revision, locked, hash, stage, deadline, evidence, standing, explicit_evidence AS "explicitEvidence",
+      supported_at AS "supportedAt",previous_hash AS "previousHash",deadline<=now() AS expired,
+      previous_hash IS NOT NULL AND undo_until>now() AS "canUndo", source_run AS "sourceRun", project_id AS "projectId", updated_at AS "updatedAt"
     FROM p3_memories WHERE workspace_id=$1 AND project_id IS NOT DISTINCT FROM $2
     ${visibleOnly ? "AND " + visibleMemory : ""}
     ORDER BY updated_at DESC, id`, [workspace, projectId]);
-  run?.check();
-  if (run && !rows.length) return { items: [] };
-  const dir = await memoryDirectory(workspace, projectId, { create: !run });
-  const read = run ? row => readRecallFile(dir, row, run.version) : row => readMemoryFile(dir, row);
+  const dir = await memoryDirectory(workspace, projectId);
   const items = [];
   // Bound open files per scope while preserving the database ranking.
   for (let i = 0; i < rows.length; i += 4) {
-    run?.check();
-    items.push(...await Promise.all(rows.slice(i, i + 4).map(read)));
+    items.push(...await Promise.all(rows.slice(i, i + 4).map((row) => readMemoryFile(dir, row))));
   }
   return { dir, items };
 }
@@ -79,12 +74,26 @@ export async function recallForRun(workspace, projectId, model, deadline) {
     const timeout = Math.max(1, Math.floor(deadline - performance.now()));
     await client.query("SELECT set_config('lock_timeout',$1,true)", [timeout + "ms"]);
     await client.query("SELECT pg_advisory_xact_lock_shared(hashtextextended($1,421809))", [workspace]);
-    const items = [];
-    for (const scope of projectId === null ? [null] : [projectId, null]) {
-      check();
-      const data = await scopeFiles(client, workspace, scope, true, { check, version: settings.version });
-      items.push(...data.items);
+    check();
+    if (projectId !== null && (!uuid.test(projectId) || !(await client.query(
+      "SELECT FROM p5_projects WHERE workspace_id=$1 AND id=$2", [workspace, projectId])).rowCount)) {
+      throw new RequestError("notFound", 404);
     }
+    const { rows } = await client.query(`
+      SELECT id, kind, revision, locked, hash, project_id AS "projectId"
+      FROM p3_memories WHERE workspace_id=$1 AND (project_id IS NULL OR project_id=$2) AND ${visibleMemory}
+      ORDER BY updated_at DESC, id`, [workspace, projectId]);
+    check();
+    const scopes = projectId === null ? [null] : [projectId, null];
+    const groups = await Promise.all(scopes.map(async scope => {
+      const pointers = rows.filter(row => row.projectId === scope);
+      if (!pointers.length) return [];
+      const dir = await memoryDirectory(workspace, scope, { create: false });
+      check();
+      return readRecallFiles(dir, pointers, settings.version, deadline);
+    }));
+    // Each run can edit its own array. Project entries win equal scores.
+    const items = groups.flat();
     return { items, settings };
   });
 }
