@@ -16,6 +16,7 @@ import { modelProfile } from "../../src/agent-runtime/pi-session.js";
 import { cases } from "../memory-cases.mjs";
 import { samples, fingerprint } from "./samples.mjs";
 import { vectorScores } from "../../src/capabilities/memory-vectors.js";
+import { dataset } from "./dataset.mjs";
 import { capacity } from "./capacity.mjs";
 import { rank } from "./rank.mjs";
 import { aliasTitles, parseClaim, compareClaims } from "../../src/capabilities/memory-claims.js";
@@ -27,11 +28,7 @@ assert.equal(process.env.PGHOST, "127.0.0.1");
 assert.equal(process.env.P5_TEST_FIXTURE, join(process.env.P1_DATA_DIR, "../fixture.json"));
 const fixture = JSON.parse(await readFile(process.env.P5_TEST_FIXTURE, "utf8"));
 const frozen = process.env.W6_P2_FROZEN;
-const p35 = process.env.W6_TEST_P35 === "1";
-const p3 = p35 || process.env.W6_TEST_P3 === "1";
-const p25 = p3 || process.env.W6_TEST_P25 === "1";
-const { holdout, holdoutFingerprint } = p35 ? await import("./p35.mjs")
-  : p3 ? await import("./p3.mjs") : await import("./holdout.mjs");
+const { holdout, holdoutFingerprint, retrieved, name } = await dataset();
 if (frozen) execFileSync(process.execPath, ["scripts/compare-memory.mjs", "score", "full", frozen]);
 const model = "deepseek";
 process.env.MEMORY_ORGANIZER_MODEL = model;
@@ -322,13 +319,13 @@ try {
     );
   }
   await run("ideal", "a", samples);
-  if (p25) {
+  if (holdout) {
     await run("holdout", "a", holdout);
     const targets = holdout.filter((s) => s.group === "REINFORCE");
     await run("wrong", "a", targets, Object.fromEntries(targets.map((s) => [s.id, s.near])));
     assert.equal(groups.wrong.rows.filter((r) => r.sent && !r.matched).length, targets.length);
     assert.equal(groups.wrong.summary.writes, 0, "an incorrect target received a vote");
-    if (p3) await run("retrieved", "a", targets, {});
+    if (retrieved) await run("retrieved", "a", targets, {});
   }
   if (process.env.W6_P2_NLI) {
     const targets = samples.filter((s) => s.group === "REINFORCE");
@@ -360,11 +357,11 @@ try {
     await capacity(sql, fixture.b.workspaceId, project),
   ];
   const result = { fingerprint, labelSource: "AI", groups, rankStats, load };
-  if (p25) {
+  if (holdout) {
     // All notes are owned by this disposable test. Reset between full libraries.
     for (const { workspaceId } of Object.values(fixture))
       await sql("DELETE FROM p3_memories WHERE workspace_id=$1", workspaceId);
-    result.holdoutName = p35 ? "P3.5" : p3 ? "P3" : "P2.5";
+    result.holdoutName = name;
     result.holdoutFingerprint = holdoutFingerprint;
     result.holdoutLoad = [
       await capacity(sql, fixture.a.workspaceId, null, holdout),

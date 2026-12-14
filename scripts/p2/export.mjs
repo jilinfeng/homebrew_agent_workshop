@@ -2,14 +2,12 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { fingerprint, samples as original } from "./samples.mjs";
-const p35 = process.argv.includes("--p35");
-const p3 = p35 || process.argv.includes("--p3");
-const { holdout, holdoutFingerprint } = p35 ? await import("./p35.mjs")
-  : p3 ? await import("./p3.mjs") : await import("./holdout.mjs");
+import { dataset } from "./dataset.mjs";
+const { holdout, holdoutFingerprint, retrieved } = await dataset(process.argv);
 
 const report = JSON.parse(await readFile(process.argv[2], "utf8"));
 assert.equal(report.fingerprint, fingerprint);
-const fresh = p3 || process.argv.includes("--p25");
+const fresh = !!holdout;
 if (fresh) assert.equal(report.holdoutFingerprint, holdoutFingerprint);
 const samples = fresh ? holdout : original;
 const library = fresh ? report.holdoutLoad : report.load;
@@ -60,7 +58,7 @@ const table = [
     "40 条库换词搜索找回",
     "100 条库自动注入",
     "100 条库换词搜索找回",
-    ...(p3 ? ["本地检索首选", "首选是否正确", "首选补证结果", "首选未写原因"] : []),
+    ...(retrieved ? ["本地检索首选", "首选是否正确", "首选补证结果", "首选未写原因"] : []),
   ],
 ];
 for (const [i, s] of samples.entries()) {
@@ -90,7 +88,7 @@ for (const [i, s] of samples.entries()) {
     flag(fresh && rank ? !!rank.writes : rank?.matched),
     rank ? (fresh && !rank.writes ? "已拦截" : outcome(rank)) : "",
     ...load,
-    ...(p3
+    ...(retrieved
       ? [
           top ? (top.selected < 0 ? "无" : "M" + (top.selected + 1)) : "",
           flag(top?.matched),

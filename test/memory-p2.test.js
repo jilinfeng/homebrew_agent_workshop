@@ -5,6 +5,7 @@ import { samples, fingerprint } from "../scripts/p2/samples.mjs";
 import { holdout, holdoutFingerprint } from "../scripts/p2/holdout.mjs";
 import { holdout as p3, holdoutFingerprint as p3Fingerprint } from "../scripts/p2/p3.mjs";
 import { holdout as p35, holdoutFingerprint as p35Fingerprint } from "../scripts/p2/p35.mjs";
+import { holdout as p35b, holdoutFingerprint as p35bFingerprint } from "../scripts/p2/p35b.mjs";
 import { cases, pilot } from "../scripts/memory-cases.mjs";
 import { controls } from "../scripts/nli/controls.mjs";
 import { judge, summarize } from "../scripts/p2/results.mjs";
@@ -36,6 +37,7 @@ for (const [flag, data, digest, previous] of [
   ["--p25", holdout, holdoutFingerprint, []],
   ["--p3", p3, p3Fingerprint, holdout],
   ["--p35", p35, p35Fingerprint, [...holdout, ...p3]],
+  ["--p35b", p35b, p35bFingerprint, [...holdout, ...p3, ...p35]],
 ])
   test(flag + " pairs stay frozen, balanced, distinct from old prompts, and blind to the runner", () => {
     const holdout = data;
@@ -44,6 +46,7 @@ for (const [flag, data, digest, previous] of [
       {
         "--p25": "92ac383451a372668ce163dfd620f866c76e9cad99a09c2ac6dc2c3c3897249c",
         "--p3": "ad2e2d5657e52a39fff4b5294810745aeea32c61252d4e42d17861fccba0a6a3",
+        "--p35b": "c7a8e5fd4299cb50d6d545341a43c4fc34f53fce2e1f03c6f8b22c31f7e66808",
         "--p35": "a8de95f0e554805c13e2b2aeb883e6738399aed3aeb071e2ebb59239665455dd",
       }[flag]
     );
