@@ -13,6 +13,7 @@ const actions = {
   cancelQueuedChat: "取消排队", tool_policy: "更新工具策略", publish_config: "发布配置", rollback_config: "回滚配置",
   credential_bind: "绑定凭据", credential_rotate: "轮换凭据", credential_enable: "启用凭据",
   credential_disable: "停用凭据", credential_revoke: "撤销凭据",
+  memoryTrial: "记忆评测调度",
   credential_test: "测试连接",
 };
 
@@ -26,6 +27,7 @@ function AuditTable({ items }) {
         {["succeeded", "applied"].includes(entry.result) && <span className="admin-status admin-status-completed admin-audit-result">成功</span>}
         {entry.result === "requested" && <span className="admin-status admin-audit-result">已请求</span>}
         {entry.result === "failed" && <span className="admin-status admin-status-failed admin-audit-result">失败</span>}
+        {entry.action === "memoryTrial" && <span className="admin-cell-note">空闲 / 账号 / 范围（秒） {entry.changeSummary.idle} / {entry.changeSummary.account} / {entry.changeSummary.scope} · {entry.changeSummary.outcome ?? "等待处理"}</span>}
         {entry.changeSummary.tool && <span className="admin-cell-note">{entry.changeSummary.tool} · {entry.changeSummary.disabled ? "停用" : "启用"}</span>}
         {entry.changeSummary.afterVersion && <span className="admin-cell-note admin-id">{entry.changeSummary.provider && `${entry.changeSummary.provider} · `}{entry.changeSummary.afterVersion}</span>}
         {entry.changeSummary.before?.status === "queued" && entry.changeSummary.after?.status === "cancelled" &&
@@ -34,7 +36,7 @@ function AuditTable({ items }) {
         : entry.action === "usage_budget" ? <Link href="/admin/usage">平台默认预算</Link>
         : entry.action === "resource_policy" ? <Link href="/admin/resources">平台资源配额</Link>
         : <Link href="/admin/configuration">平台模型与能力</Link>}
-        {entry.runId && <Link href={url("/admin", { workspace: entry.workspaceId, run: entry.runId })} className="admin-id admin-cell-note">{entry.runId}</Link>}</td>
+        {entry.action === "memoryTrial" ? <Link href="/admin/evaluations" className="admin-cell-note">查看评测</Link> : entry.runId && <Link href={url("/admin", { workspace: entry.workspaceId, run: entry.runId })} className="admin-id admin-cell-note">{entry.runId}</Link>}</td>
       <td className="admin-reason">{entry.reason}</td>
     </tr>)}</tbody>
   </table>;

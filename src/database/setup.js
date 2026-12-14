@@ -228,6 +228,9 @@ try {
       if (!applied.has("knowledge-windows.sql")) {
         await applyMigration(client, "knowledge-windows.sql", "./migrations/knowledge-windows.sql");
       }
+      if (!applied.has("memory-trials.sql")) {
+        await applyMigration(client, "memory-trials.sql", "./migrations/memory-trials.sql");
+      }
       // PgBoss keeps queue metadata separate from tenant data. Only Worker consumes jobs.
       await client.query(`
         GRANT USAGE ON SCHEMA pgboss TO workbench_web, workbench_worker;
@@ -240,6 +243,12 @@ try {
       // End this dedicated connection to release the migration lock on both success and failure.
       client.release(true);
     }
+  } else if (process.argv[2] === "memory-trial") {
+    const [workspace, project, idle, account, scope] = process.argv.slice(3);
+    const { rows: [row] } = await pool.query("SELECT workbench_scope.request_memory_trial($1,$2,$3,$4,$5) AS ticket",
+      [workspace, project === "personal" ? null : project, idle, account, scope]);
+    if (!row.ticket) throw new Error("No eligible evaluation queue or a request is already active");
+    console.log(row.ticket);
   } else if (process.argv[2] === "import-model-credential") {
     const chunks = [];
     for await (const chunk of process.stdin) chunks.push(chunk);
@@ -259,7 +268,7 @@ try {
     });
     console.log(admin ? "Administrator account created" : "Account created");
   } else {
-    throw new Error("Use migrate, configure-roles, create-account, create-admin or import-model-credential");
+    throw new Error("Use migrate, configure-roles, create-account, create-admin, memory-trial or import-model-credential");
   }
 } catch (error) {
   console.error(error instanceof Error ? error.message : "Workbench database setup failed");

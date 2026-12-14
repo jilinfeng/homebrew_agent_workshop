@@ -1,0 +1,20 @@
+import { database } from "../database/client.js";
+import { RequestError } from "../workbench/request.js";
+import { checkedId } from "./operations.js";
+
+export async function memoryTrials({ token }) {
+  const { rows } = await database().query("SELECT trial FROM workbench_admin.memory_trials($1) trial", [token]);
+  return rows.map(row => row.trial);
+}
+
+export async function requestMemoryTrial({ token }, input) {
+  const { workspace, project, idle, account, scope } = input ?? {};
+  for (const [value, max] of [[idle, 1800], [account, 21600], [scope, 43200]]) {
+    if (!Number.isInteger(value) || value < 0 || value > max) throw new RequestError("invalidWait", 400);
+  }
+  const { rows: [{ ticket }] } = await database().query(
+    "SELECT workbench_admin.memory_trial($1,$2,$3,$4,$5,$6) ticket",
+    [token, checkedId(workspace), project === null ? null : checkedId(project), idle, account, scope]);
+  if (!ticket) throw new RequestError("trialUnavailable", 409);
+  return { ticket };
+}
