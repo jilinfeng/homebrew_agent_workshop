@@ -7,7 +7,7 @@ import { meter } from "../scripts/p6-memory/ledger.mjs";
 
 const url = "https://api.deepseek.com/chat/completions";
 const fixtureKey = "sk-offline-fixture";
-function setup(t, response) {
+function setup(t, response, folder = ".") {
   const root = mkdtempSync(join(tmpdir(), "p6-test-"));
   const original = globalThis.fetch;
   const cwd = process.cwd();
@@ -29,7 +29,7 @@ function setup(t, response) {
     assert.equal(opts.headers.authorization, "Bearer " + fixtureKey);
     return new Response(response);
   };
-  const ledger = meter("pilot", root);
+  const ledger = meter("pilot", join(root, folder));
   ledger.begin({ arm: "semantic", index: 0, type: "chat" });
   const request = (patch = {}) =>
     fetch(url, {
@@ -109,4 +109,35 @@ test("P6 resumes paid organizer receipts locally and refuses duplicate chats", a
   assert.equal(sent(), 0);
   assert.deepEqual(ledger.totals(), { used: 2, input: 240, output: 40 });
   assert.throws(() => ledger.begin({ ...tag, type: "chat" }), /Cannot resend/);
+});
+
+for (const [name, used, input, output] of [
+  ["requests", 600, 1, 1],
+  ["input", 1, 2500000, 1],
+  ["output", 1, 1, 249000],
+]) {
+  test("P6.5 stops before dispatch at the independent " + name + " limit", async (t) => {
+    const folder = ".w7-runs/p65";
+    const { request, sent } = setup(t, "", folder);
+    const dir = join(folder, "requests");
+    for (let i = 1; i <= used; i++) {
+      writeFileSync(join(dir, String(i)), "{}");
+      writeFileSync(join(dir, i + ".json"), JSON.stringify({ stage: "pilot", input, output }));
+    }
+    const ledger = meter("main", folder);
+    ledger.begin({ arm: "basic", index: 0, type: "chat" });
+    await assert.rejects(request(), /limit reached/);
+    assert.equal(sent(), 0);
+    assert.equal(readdirSync(dir).length, used * 2);
+    assert.equal(readFileSync(".w7-runs/v072/requests/stop", "utf8"), "budget");
+  });
+}
+
+test("P6.5 holds out complete statements, notes and questions from the previous main set", async () => {
+  const { holdout: previous } = await import("../scripts/p2/p45.mjs");
+  const { holdout, controls } = await import("../scripts/p6-memory/p65.mjs");
+  const content = (rows) => rows.flatMap((s) => [...s.prompts, ...s.notes.map((n) => n.content), s.query]).filter(Boolean);
+  const old = new Set(content(previous));
+  assert.ok([...content(holdout), ...controls].every((s) => !old.has(s)));
+  assert.equal(new Set([...holdout.map((s) => s.query).filter(Boolean), ...controls]).size, 100);
 });

@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import { modelProfile } from "../../src/agent-runtime/pi-session.js";
 import { prepareBasic, prepareSemantic } from "../../src/capabilities/memory-organizer.js";
 import { pilot } from "../memory-cases.mjs";
-import { holdout, holdoutFingerprint } from "../p2/p45.mjs";
+const separate = process.argv.includes("--p65");
+const { holdout, holdoutFingerprint } = separate ? await import("./p65.mjs") : await import("../p2/p45.mjs");
 
 globalThis.fetch = async () => {
   throw Error("Offline estimate only");
@@ -73,7 +74,7 @@ function scenario(extra, inputPerChat, outputPerChat) {
   return estimate(base + extra, 40000 + chats * inputPerChat, 10000 + chats * outputPerChat);
 }
 const pilotCap = estimate(60, 250000, 25000);
-const totalCap = estimate(480, 2500000, 250000);
+const totalCap = estimate(separate ? 600 : 480, 2500000, 250000);
 assert.ok(preflight.base <= pilotCap.requests && base <= totalCap.requests);
 console.log(
   JSON.stringify(
