@@ -318,6 +318,9 @@ function impersonalQuestion(topic) {
   // Explicit ownership, history, and task constraints outrank generic wording.
   if (/我|咱|之前|上次|记得|偏好|习惯|默认|约定|记忆|项目|本库|团队|按原|以前|规则|惯例|以后|今后|当初|配置|设置|定的|规定/u.test(text))
     return false;
+  // In an assignment question the preposition 为 and the interrogative
+  // 什么 are separate words. Do not suppress retrieval as a causal question.
+  if (/(?:设定|设置|设|定|改|替换|导出|保存|另存|存|转换|输出|选择|选|显示|标记|命名|指定|统一)为什么/u.test(text)) return false;
   return /^(?:介绍一下|科普|解释一下|解释什么是|什么是|普通人|一般人|成年人)|换算(?:成|为)|等于多少|为什么|一般(?:怎么|如何|需要)|(?:产区|种类|品种|成分|起源|原理|用途|区别|好处|危害)(?:有哪|是什么|在哪)/u.test(text);
 }
 

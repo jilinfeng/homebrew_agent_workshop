@@ -190,6 +190,11 @@ test("general knowledge and conversions keep global style while personal and dir
     assert.deepEqual(memorySelection([saved],query,dense).refs,[]);
     assert.equal(memorySelection([saved],"按我之前的约定，"+query,dense).refs[0]?.id,saved.id);
   }
+  const format = note("账单", "账单保存为PDF");
+  for (const query of ["账单保存为什么格式", "账单类型设为什么", "账单导出为什么文件"]) {
+    assert.deepEqual(memorySelection([format], query).refs.map(m => m.id), [format.id]);
+  }
+  assert.deepEqual(memorySelection([format], "账单为什么要保留", dense).refs, []);
   const failure = note("脚本", "脚本出错时写stderr");
   const success = note("脚本", "脚本成功时写stdout", "success");
   assert.equal(memorySelection([failure, success], "脚本成功写到哪儿").refs[0]?.id, success.id);
