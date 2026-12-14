@@ -231,3 +231,30 @@ node scripts/review-memory.mjs --p3 labels > "$out/AI标注.jsonl"
 ```
 
 `groups.holdout` 给定正确动作和目标。`groups.wrong` 强制指向相近错误项。`groups.retrieved` 固定强化动作，使用本地排序首项，未选目标记为 -1。检索对照给向量服务 1200 ms，实际前台仍执行 24 ms 等待限制。`holdoutLoad` 另测每个范围 20 条无关问题。P3 与 P2.5 使用不同样本，分别运行，回归 P2.5 时取消 `W6_TEST_P3`，使用 `W6_TEST_P25=1` 与 `--p25`。不得直接用不同题组的百分比计算同题增益。
+
+### P3.5 语义判定与复验
+
+[时长与界限](../../src/capabilities/memory-quantity.js)将可精确换算的时长换成毫秒，分别保留定值、至少和最多。例如「至少两刻钟」可与「下限是半小时」互证，不能用来证明「最多半小时」。同主题上下限只有区间非空才可以并存，补证只指向原句支持的那一条。近似值、严格不等式、模糊数字和缺少单位的值没有这条捷径。原来的凭据过滤仍然先执行。
+
+[整句匹配](../../src/capabilities/memory-claims.js)允许「请记住，今后」等引导语和部分中英文单位、属性、事件语序的变化。可以识别未预先收录的对象名，但两句必须写出相同对象和相容的字段。无法完整解析时，同时收集可能冲突的主题用于拦截。颜色更正和冲突检测共用一个有限色名表，整项更正仍需同主题、可写旧记录和明确表达。
+
+[前台召回](../../src/capabilities/memory.js)在追问中区分上限与下限、成功与失败、事件前与后。对能识别的常识问题和单位换算，只自动带入全局回答偏好。提及个人、项目、历史约定时仍正常检索。显式工具搜索不受这一限制。判定依赖有限句式，仍可能漏掉间接追问，或在知识问答中带入同名偏好。
+
+#### 本地复现
+
+按 P2.5 的步骤准备本地向量服务并导出绝对路径 `MEMORY_VECTOR_SOCKET`。在仓库根目录执行以下命令。每次新建结果目录，报告拒绝覆盖。临时 PostgreSQL 需要 Docker。
+
+```bash
+out=$(mktemp -d)
+unset W6_TEST_P25 W6_TEST_P3 W6_TEST_P35 W6_TEST_P35B W6_P2_FROZEN W6_P2_NLI
+export W6_TEST_P2=1 W6_TEST_P35B=1
+MEMORY_VECTOR_SOCKET= W6_P2_REPORT="$out/lexical.json" bash scripts/verify-workbench.sh
+test -S "$MEMORY_VECTOR_SOCKET" && W6_P2_REPORT="$out/acceptance.json" bash scripts/verify-workbench.sh
+node scripts/p2/export.mjs "$out/acceptance.json" --p35b > "$out/逐题验收.csv"
+node scripts/review-memory.mjs --p35b export > "$out/盲审.jsonl"
+node scripts/review-memory.mjs --p35b labels > "$out/AI标注.jsonl"
+```
+
+- [第二批](../../scripts/p2/p35b.mjs)用 `W6_TEST_P35B=1` 与 `--p35b`，每库 40 条无关问题。回放[第一批](../../scripts/p2/p35.mjs)时改用 `W6_TEST_P35=1` 与 `--p35`，每库 30 条。题组选项互斥。人工盲审须另填导出副本后运行 `node scripts/review-memory.mjs --p35b audit <副本路径>`。
+- 同题基线使用 `git archive e30f36d src package.json` 导出 P3 产品到仓库内的临时目录，复制同一套测试脚本到该目录。仅移除测试入口返回仓库根目录的那行 `cd`，从导出目录运行，使用相同的本地向量服务及独立的报告路径。核对 `holdoutFingerprint`、行 ID 和无关问题顺序一致后再比较。
+- 给定动作、目标首选、错误目标拦截、真实写入后的跨会话复用及满载注入各自计分，口径见上节。两批测试均由 AI 出题和标注，不能替代人工盲审或真实模型联验。详见[验收结果](../plan/0.7.2实施与验收.md#p35-语义判定与复验)。
