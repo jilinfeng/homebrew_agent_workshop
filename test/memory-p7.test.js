@@ -205,3 +205,17 @@ test("a mistaken add can be vetoed but never promoted to reinforcement", async (
   assert.equal((await reviewedActions(proposal, request(a, b.with(2, "尽量")))).length, 1);
   assert.equal(f.received.length, 2);
 });
+
+test("review headcounts select the requested phase in either order", async () => {
+  const { memorySelection } = await import("../src/capabilities/memory-runtime.js");
+  const before = note("上线", "上线前必须四人复核");
+  const after = note("上线", "上线后必须两人检查", "b");
+  for (const notes of [
+    [before, after],
+    [after, before],
+  ]) {
+    assert.equal(memorySelection(notes, "上线后几人复核").refs[0]?.id, "b");
+    assert.equal(memorySelection(notes, "上线之前需要几人检查").refs[0]?.id, "a");
+  }
+  assert.deepEqual(memorySelection([before], "上线之后谁复核", new Map([["a", 1]])).refs, []);
+});

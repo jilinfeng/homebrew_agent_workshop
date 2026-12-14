@@ -422,7 +422,7 @@ export function subjectHint(query, claim, frame) {
     const upper = /最多|至多|最高|最长|上限/u.test(query);
     if (lower !== upper && !claim.value.startsWith(lower ? "至少" : "最多")) return -1;
   }
-  if (["照明", "动作顺序"].includes(claim.attribute)) {
+  if (["照明", "动作顺序", "复核人数"].includes(claim.attribute)) {
     const phase = names.map(n => query.split(n)[1]?.match(/^之?(前|后)/u)?.[1]).find(Boolean);
     if (phase && !claim.value.startsWith(phase)) return -1;
   }

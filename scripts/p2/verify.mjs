@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import pg from "pg";
 import { database, rawDatabase, withDatabaseScope } from "../../src/database/client.js";
@@ -50,6 +50,25 @@ globalThis.fetch = async (url, { body, headers }) => {
 const sql = (text, ...args) => admin.query(text, args);
 const signal = new AbortController().signal;
 const groups = {};
+const recorded = process.env.W6_TEST_P7_REPLAY === "1";
+const captures = new Map();
+let replaySet;
+if (recorded) {
+  assert.ok(process.env.MEMORY_NLI_SOCKET && !frozen && !holdout);
+  const { holdout: cases, holdoutFingerprint: hash } = await import("../p6-memory/p7.mjs");
+  replaySet = cases;
+  const dir = ".w7-runs/p7";
+  const summary = JSON.parse(await readFile(join(dir, "summary.json"), "utf8"));
+  assert.equal(summary.holdoutFingerprint, hash);
+  for (const name of await readdir(join(dir,"requests"))) {
+    if (!name.endsWith(".json")) continue;
+    const r = JSON.parse(await readFile(join(dir,"requests",name),"utf8"));
+    if (r.stage !== "main" || r.arm !== "semantic" || r.type !== "organizer") continue;
+    assert.ok(!captures.has(r.index) && r.finish && typeof r.result === "string");
+    captures.set(r.index,r);
+  }
+  assert.equal(captures.size, summary.semantic.organizer.calls);
+}
 let rankStats;
 const canonical = [
   "默认使用中文回复",
@@ -187,6 +206,15 @@ async function run(arm, account, set, predictions) {
         }
         const input = JSON.parse(JSON.parse(body).messages[1].content);
         assert.deepEqual(Object.values(input.sources), s.prompts);
+        if (arm === "recorded") {
+          const receipt = captures.get(index);
+          assert.ok(receipt);
+          const unmasked = input.notes.split("\n");
+          assert.equal(unmasked.length, s.notes.length);
+          for (const [i,n] of s.notes.entries())
+            assert.equal(unmasked[i], ["M"+(i+1),n.title,n.content].join("|"));
+          return { choice:{finish_reason:receipt.finish,message:{content:receipt.result}}, tokens:receipt.input+receipt.output };
+        }
         const op = forced ? "REINFORCE" : s.group === "DISTINCT" ? "ADD" : s.group;
         const action = { op, refs: Object.keys(input.sources) };
         if (["UPDATE", "REINFORCE"].includes(action.op)) {
@@ -213,7 +241,8 @@ async function run(arm, account, set, predictions) {
     };
     const diagnostics = {};
     const status = await checkMemories(signal, diagnostics);
-    if (diagnostics.unavailable && extra)
+    if (arm === "recorded") assert.equal(sent, captures.has(index));
+    if (diagnostics.unavailable && (extra || recorded))
       throw new Error("Local NLI requested but failed to return scores");
     if (transportError) throw transportError;
     assert.equal(status, sent ? "sent" : undefined, arm + " " + (index + 1) + " " + status);
@@ -224,7 +253,7 @@ async function run(arm, account, set, predictions) {
     assert.equal((await sql("SELECT FROM p3_memories WHERE workspace_id=$1", w)).rowCount, after.length);
     const expectation = arm === "wrong" ? { ...s, group: "IGNORE" } : s;
     const row = {
-      number: s.id && !forced ? (holdout.includes(s) ? holdout : samples).indexOf(s) + 1 : index + 1,
+      number: s.id && !forced && !recorded ? (holdout?.includes(s) ? holdout : samples).indexOf(s) + 1 : index + 1,
       ...(forced && { variant: s.variant }),
       id: s.id,
       group: s.group,
@@ -330,6 +359,17 @@ try {
       1
     );
   }
+  if (recorded) {
+    await run("recorded", "a", replaySet);
+    if (process.env.W6_P2_REPORT)
+      await writeFile(process.env.W6_P2_REPORT, JSON.stringify(groups.recorded, null, 2)+"\n", {flag:"wx", mode:0o600});
+  } else await verifyHistorical();
+} finally {
+  await admin.end();
+  await rawDatabase().end();
+}
+
+async function verifyHistorical() {
   await run("ideal", "a", samples);
   if (holdout) {
     await run("holdout", "a", holdout);
@@ -414,7 +454,4 @@ try {
       flag: "wx",
       mode: 0o600,
     });
-} finally {
-  await admin.end();
-  await rawDatabase().end();
 }
