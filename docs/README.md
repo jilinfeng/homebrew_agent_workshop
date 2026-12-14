@@ -2,7 +2,7 @@
 
 自托管的个人 AI 助手。每个普通账号有一个私有工作区，可以跨设备继续聊天、处理项目文件、让定时任务交付结果。管理员用独立账号配置模型、控制用量和排查运行问题。
 
-**当前基线为 `v0.7.1`（2026-12-13）。** [查看管理端与用户端待办](plan/README.md) · [v0.7.2 开发进度与评测](plan/0.7.2实施与验收.md#本轮执行结果) · [本地启动](working/p1-workbench.md#compose-启动) · [生产部署与恢复](working/gitflow-and-deploy.md)
+**当前基线为 `v0.7.2`（2026-12-14）。** [查看管理端与用户端待办](plan/README.md) · [v0.7.2 交付范围与评测](plan/0.7.2实施与验收.md#本轮执行结果) · [本地启动](working/p1-workbench.md#compose-启动) · [生产部署与恢复](working/gitflow-and-deploy.md)
 
 ## 用户端
 
@@ -34,6 +34,7 @@
 
 | 版本 | 主要变化与记录 |
 | --- | --- |
+| [v0.7.2](plan/0.7.2实施与验收.md#p8-线上交付范围) | 改进定时问答选库、长文引用、Wiki 批注和列表加载。语义整理保持按工作区授权试用。 |
 | [v0.7.1](https://github.com/jilinfeng/homebrew_agent_workshop/pull/66) | 左栏按项目分页浏览和新建会话，保留独立的最近会话列表。 |
 | [v0.7.0](https://github.com/jilinfeng/homebrew_agent_workshop/pull/63) | W7 本地知识库、混合文档、原文引用与 Wiki。[开发与联验记录](plan/W7-开发与联验记录.md) · [评测基线](plan/W7-评测基线/README.md) |
 | [v0.6.0](https://github.com/jilinfeng/homebrew_agent_workshop/pull/54) 至 v0.6.2 | W6 记忆管理、项目根目录和图片存储，后续改进能力中心与管理端分组。[记忆设计与评审](plan/W6-自动记忆设计评审.md) · [项目迁移](working/gitflow-and-deploy.md#从-v050-升级项目与聊天图片) |
