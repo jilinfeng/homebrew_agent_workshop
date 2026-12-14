@@ -7,20 +7,20 @@ import { RequestError, uuid } from "../workbench/request.js";
 export const digest = (data) => createHash("sha256").update(data).digest("hex");
 export const entryName = ({ id, revision }) => `${id}.${revision}.md`;
 
-export async function memoryDirectory(workspace, project) {
+export async function memoryDirectory(workspace, project, { create = true } = {}) {
   if (!uuid.test(workspace) || (project !== null && !uuid.test(project))) throw new RequestError("invalidMemory", 400);
   const root = resolve(/* turbopackIgnore: true */ process.env.P1_DATA_DIR || ".p1-data");
-  await mkdir(root, { recursive: true, mode: 0o700 });
+  if (create) await mkdir(root, { recursive: true, mode: 0o700 });
   let dir = await realpath(root);
   const parts = project ? ["projects", workspace, project, "memory"] : ["memories", workspace];
   for (const part of [...parts, "entries"]) {
     dir = join(dir, part);
-    await mkdir(dir, { mode: 0o700 }).catch((e) => { if (e.code !== "EEXIST") throw e; });
+    if (create) await mkdir(dir, { mode: 0o700 }).catch((e) => { if (e.code !== "EEXIST") throw e; });
     if (!(await lstat(dir)).isDirectory()) throw new RequestError("fileForbidden", 400);
   }
   const rootDir = resolve(dir, "..");
   const archive = join(rootDir, "archive");
-  await mkdir(archive, { mode: 0o700 }).catch((e) => { if (e.code !== "EEXIST") throw e; });
+  if (create) await mkdir(archive, { mode: 0o700 }).catch((e) => { if (e.code !== "EEXIST") throw e; });
   if (!(await lstat(archive)).isDirectory()) throw new RequestError("fileForbidden", 400);
   return rootDir;
 }
@@ -34,11 +34,11 @@ export function memoryDocument({ id, revision, kind, title, content, locked, sum
 
 export const memoryFolder = (item) => item.stage === "archived" ? "archive" : "entries";
 
-export async function readMemoryFile(dir, row) {
+export async function readMemoryFile(dir, row, onVerified) {
   const file = await open(join(dir, memoryFolder(row), entryName(row)), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
-    const info = await file.stat();
-    if (!info.isFile() || info.nlink !== 1 || info.size > 24576) throw new Error("Invalid memory file");
+    const info = await file.stat({ bigint: true });
+    if (!info.isFile() || info.nlink !== 1n || info.size > 24576n) throw new Error("Invalid memory file");
     const raw = await file.readFile("utf8");
     if (digest(raw) !== row.hash) throw new RequestError("memoryConflict", 409);
     const end = raw.indexOf("\n---\n\n");
@@ -46,6 +46,7 @@ export async function readMemoryFile(dir, row) {
       const n = line.indexOf(": ");
       return [line.slice(0, n), JSON.parse(line.slice(n + 2))];
     }));
+    onVerified?.(info);
     return { ...fields, ...row, content: raw.slice(end + 6, -1) };
   } finally { await file.close(); }
 }

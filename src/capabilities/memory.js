@@ -1,3 +1,5 @@
+import { readRecallFile } from "./memory-recall-cache.js";
+import { memorySettings } from "./memory-settings.js";
 import { phraseNames } from "./memory-phrases.js";
 import { structureNames } from "./memory-structure.js";
 import { focusSubjects, generalPreference, impersonalQuestion } from "./memory-relevance.js";
@@ -26,23 +28,28 @@ export function validateMemory(input) {
 
 export const visibleMemory = "stage <> 'archived' AND (deadline IS NULL OR deadline > now())";
 
-async function scopeFiles(client, workspace, projectId, visibleOnly = false) {
+async function scopeFiles(client, workspace, projectId, visibleOnly = false, run) {
   if (projectId !== null && (!uuid.test(projectId) || !(await client.query(
     "SELECT FROM p5_projects WHERE workspace_id=$1 AND id=$2", [workspace, projectId])).rowCount)) {
     throw new RequestError("notFound", 404);
   }
-  const { rows } = await client.query(`
-    SELECT id, kind, revision, locked, hash, stage, deadline, evidence, standing, explicit_evidence AS "explicitEvidence",
+  const columns = run ? "" : `, deadline, evidence, standing, explicit_evidence AS "explicitEvidence",
       supported_at AS "supportedAt",previous_hash AS "previousHash",deadline<=now() AS expired,
-      previous_hash IS NOT NULL AND undo_until>now() AS "canUndo", source_run AS "sourceRun", project_id AS "projectId", updated_at AS "updatedAt"
+      previous_hash IS NOT NULL AND undo_until>now() AS "canUndo", source_run AS "sourceRun", updated_at AS "updatedAt"`;
+  const { rows } = await client.query(`
+    SELECT id, kind, revision, locked, hash, stage, project_id AS "projectId"${columns}
     FROM p3_memories WHERE workspace_id=$1 AND project_id IS NOT DISTINCT FROM $2
     ${visibleOnly ? "AND " + visibleMemory : ""}
     ORDER BY updated_at DESC, id`, [workspace, projectId]);
-  const dir = await memoryDirectory(workspace, projectId);
+  run?.check();
+  if (run && !rows.length) return { items: [] };
+  const dir = await memoryDirectory(workspace, projectId, { create: !run });
+  const read = run ? row => readRecallFile(dir, row, run.version) : row => readMemoryFile(dir, row);
   const items = [];
   // Bound open files per scope while preserving the database ranking.
   for (let i = 0; i < rows.length; i += 4) {
-    items.push(...await Promise.all(rows.slice(i, i + 4).map((row) => readMemoryFile(dir, row))));
+    run?.check();
+    items.push(...await Promise.all(rows.slice(i, i + 4).map(read)));
   }
   return { dir, items };
 }
@@ -55,6 +62,31 @@ export async function listMemories(workspace, projectId = null) {
 export async function recallScope(workspace, projectId) {
   if (databaseScope()?.workspaceId !== workspace) throw new RequestError("notFound", 404);
   return readScopes(workspace, projectId === null ? [null] : [projectId, null], true);
+}
+
+// Use one scoped transaction for settings and live pointers. No shared
+// queries or cached permissions, including when file I/O is coalesced.
+export async function recallForRun(workspace, projectId, model, deadline) {
+  if (databaseScope()?.workspaceId !== workspace) throw new RequestError("notFound", 404);
+  const check = () => {
+    if (performance.now() >= deadline) throw new Error("Memory recall deadline");
+  };
+  return transaction(database(), async client => {
+    check();
+    const settings = await memorySettings(workspace, client);
+    if (!settings.enabled || settings.excluded.includes(projectId) || !settings.models.includes(model)) return;
+    check();
+    const timeout = Math.max(1, Math.floor(deadline - performance.now()));
+    await client.query("SELECT set_config('lock_timeout',$1,true)", [timeout + "ms"]);
+    await client.query("SELECT pg_advisory_xact_lock_shared(hashtextextended($1,421809))", [workspace]);
+    const items = [];
+    for (const scope of projectId === null ? [null] : [projectId, null]) {
+      check();
+      const data = await scopeFiles(client, workspace, scope, true, { check, version: settings.version });
+      items.push(...data.items);
+    }
+    return { items, settings };
+  });
 }
 
 async function readScopes(workspace, scopes, visibleOnly = false) {
@@ -337,28 +369,45 @@ export function subjectHint(query, claim, frame) {
   return 1;
 }
 
+// Only immutable, verified foreground snapshots can share parsed fields.
+// Weak keys disappear with their document, and never include a user query.
+const profiles = new WeakMap();
+function profile(item) {
+  const prior = profiles.get(item);
+  if (prior) return prior;
+  const claim = parseClaim(item.content);
+  const frame = !claim && openFrame(item.content);
+  const names = subjectNames(claim, frame);
+  const aliases = !claim && !frame ? [...(structureNames(item.title) ?? []), ...phraseNames(item.title)] : [];
+  const parsed = { claim, frame, names, aliases };
+  if (Object.isFrozen(item)) profiles.set(item, parsed);
+  return parsed;
+}
+
 export function searchMemories(items, topic, preferences = false, vectors) {
+  return searchPlan(items, topic, preferences, vectors?.size).rank(vectors);
+}
+
+const vectorBoost = similarity => Math.max(0, similarity - 0.55) * 24;
+
+export function searchPlan(items, topic, preferences = true, withVectors = false) {
   // A definition or arithmetic conversion may explicitly mention a saved
   // subject. Only carry general response preferences into impersonal questions.
   // Direct searches and requests to use a personal/project rule bypass this.
   if (preferences && impersonalQuestion(topic)) {
-    return items.filter(generalPreference);
+    return { needsVectors: false, rank: () => items.filter(generalPreference) };
   }
   const ranked = lexicalScores(items, topic, preferences);
-  const parsed = (preferences || vectors?.size) && parseClaim(topic);
+  const parsed = (preferences || withVectors) && parseClaim(topic);
   const statement = preferences && !parsed && openFrame(topic);
-  const [best, second = 0] = vectors ? [...vectors.values()].sort((a,b) => b-a) : [];
   for (const row of ranked) {
-    const similarity = vectors?.get(row.item.id);
     if (preferences && !parsed) {
-      const old = parseClaim(row.item.content);
-      const frame = !old && openFrame(row.item.content);
-      row.subjects.push(...subjectNames(old, frame));
+      const { claim: old, frame, names, aliases } = profile(row.item);
+      row.subjects.push(...names);
       // An unparseable body can still have an exact, known title. Limit
       // title expansion to retrieval, without granting any vote or update.
       if (!old && !frame && !statement) {
         const title = row.item.title;
-        const aliases = [...(structureNames(title) ?? []), ...phraseNames(title)];
         row.subjects.push(...aliases);
         if (aliases.some(n => n !== title && n.length >= 2 && topic.includes(n))) row.score += 6;
       }
@@ -366,6 +415,7 @@ export function searchMemories(items, topic, preferences = false, vectors) {
       const hint = match || subjectHint(topic, old, frame);
       if (hint < 0 && !generalPreference(row.item)) {
         row.score = 0;
+        row.veto = true;
         continue;
       }
       if (hint > 0) row.score += match ? 24 : 6;
@@ -377,13 +427,32 @@ export function searchMemories(items, topic, preferences = false, vectors) {
         // A fully identified statement about another subject cannot win
         // on shared units, action words, or a high dense score.
         if (preferences && !generalPreference(row.item)) row.score = 0;
+        row.veto = true;
         continue;
       }
     }
-    if (similarity == null) continue;
-    const clear = similarity === best && best >= (vectors.size === 1 ? 0.75 : 0.68) && best - second >= 0.06;
-    if (row.score || clear) row.score += Math.max(0, similarity - 0.55) * 24;
   }
   const relevant = preferences && !parsed && !statement ? focusSubjects(ranked, topic) : ranked;
-  return relevant.filter(({ score }) => score > 0).sort((a, b) => b.score - a.score).map(({ item }) => item);
+  const descending = (a,b) => b.score - a.score;
+  // A vector score is bounded by 1. Skip inference only when no new note
+  // can enter and even the maximum bonus cannot change the order.
+  function needsVectors() {
+    if (relevant.some(row => !row.veto && !row.score)) return true;
+    const ordered = relevant.filter(row => row.score).sort(descending);
+    return ordered.some((row,i) => i > 0 && !row.veto &&
+      ordered[i-1].score - row.score <= vectorBoost(1));
+  }
+  function rank(vectors) {
+    if (!vectors?.size) return relevant.filter(row => row.score > 0).sort(descending).map(row => row.item);
+    // Use the full distribution for the confidence margin even if a
+    // competing item has been excluded by a subject or modality veto.
+    const [best, second = 0] = [...vectors.values()].sort((a,b) => b-a);
+    return relevant.map(row => {
+      const similarity = vectors.get(row.item.id);
+      if (row.veto || similarity == null) return row;
+      const clear = similarity === best && best >= (vectors.size === 1 ? 0.75 : 0.68) && best - second >= 0.06;
+      return row.score || clear ? {item:row.item,score:row.score + vectorBoost(similarity)} : row;
+    }).filter(row => row.score > 0).sort(descending).map(row => row.item);
+  }
+  return { get needsVectors() { return needsVectors(); }, rank };
 }

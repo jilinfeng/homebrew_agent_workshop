@@ -6,9 +6,8 @@ import { RequestError } from "../workbench/request.js";
 import { digest } from "./memory-files.js";
 import { compareClaims, parseClaim } from "./memory-claims.js";
 import { frameMatch, openFrame } from "./memory-nli.js";
-import { impersonalQuestion } from "./memory-relevance.js";
 import { vectorScores } from "./memory-vectors.js";
-import { visibleMemory, recallScope, saveMemory, searchMemories, subjectHint, validateMemory } from "./memory.js";
+import { visibleMemory, recallForRun, saveMemory, searchMemories, searchPlan, subjectHint, validateMemory } from "./memory.js";
 import { memoryEndpoint, memorySettings } from "./memory-settings.js";
 
 const recallHint = "\nUse relevant notes directly. For missing past agreements search once with related terms, then read only if needed. Respect current overrides. Never mention unrelated notes.";
@@ -46,7 +45,10 @@ function visibleNotes(items, topic) {
 }
 
 export function memorySelection(items, topic, vectors) {
-  const ranked = searchMemories(visibleNotes(items, topic), topic, true, vectors);
+  return selectRanked(searchMemories(visibleNotes(items, topic), topic, true, vectors));
+}
+
+function selectRanked(ranked) {
   const selected = [];
   const deferred = [];
   const values = [];
@@ -97,13 +99,15 @@ function tool(name, description, properties, handler) {
 
 const disabled = { tools: [], context: { refs: [], stamp: null } };
 
+const recallBudget = 80;
+
 export async function prepareMemory(run, topic, writable, checkpoint) {
   if (run.temporary || run.project_id === undefined) return disabled;
   let timer;
   try {
     return await Promise.race([
-      loadMemory(run, topic, writable, checkpoint),
-      new Promise((resolve) => { timer = setTimeout(() => resolve(disabled), 80); }),
+      loadMemory(run, topic, writable, checkpoint, performance.now() + recallBudget),
+      new Promise((resolve) => { timer = setTimeout(() => resolve(disabled), recallBudget); }),
     ]);
   } catch {
     // A corrupt file or unavailable store must never widen scope or block a new chat.
@@ -114,20 +118,21 @@ export async function prepareMemory(run, topic, writable, checkpoint) {
   }
 }
 
-async function loadMemory(run, topic, writable, checkpoint) {
-  const deadline = performance.now() + 70;
+async function loadMemory(run, topic, writable, checkpoint, deadline) {
   const workspace = run.workspace_id;
-  const settings = await memorySettings(workspace);
-  if (!settings.enabled || settings.excluded.includes(run.project_id) || !settings.models.includes(run.model)) return disabled;
-  const items = await recallScope(workspace, run.project_id);
+  const snapshot = await recallForRun(workspace, run.project_id, run.model, deadline);
+  if (!snapshot || performance.now() >= deadline) return disabled;
+  const { items, settings } = snapshot;
   const managing = /(?:搜索|查询|列出|管理|编辑|修改|查看|删除|写入|保存).{0,8}记忆|请记住|\b(?:search|list|edit|manage|show|delete)\b[\w ]{1,12}\bmemor(?:y|ies)\b/iu.test(topic);
   const overrides = writable && !managing && /(?:这次|本次|临时|this time).{0,40}(?:改为|改成|换成|instead)/iu.test(topic);
   const visible = overrides ? [] : visibleNotes(items, topic);
   const scopeKey = settings.semantic && !overrides && [workspace, run.project_id, settings.version];
-  // A blocked automatic lookup must not disable a later explicit search.
-  const [vectors] = impersonalQuestion(topic) ? [] :
-    await vectorScores([topic], visible, scopeKey, Math.min(24, deadline - performance.now()));
-  const selection = memorySelection(visible, topic, vectors);
+  const plan = searchPlan(visible, topic);
+  const [vectors] = scopeKey && process.env.MEMORY_VECTOR_SOCKET && plan.needsVectors
+    ? await vectorScores([topic], visible, scopeKey, Math.min(24, deadline - performance.now() - 10))
+    : [];
+  const selection = selectRanked(plan.rank(vectors));
+  if (performance.now() >= deadline) return disabled;
   if (run.project_id) selection.files.project ??= {};
   const endpoint = memoryEndpoint(run.model);
   const stamp = digest(JSON.stringify([endpoint, settings.version, run.project_id]));
