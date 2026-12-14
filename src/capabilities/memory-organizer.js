@@ -20,16 +20,17 @@ async function consent(client, workspace, project, version) {
   return config.tools.memory_edit !== 2;
 }
 
-async function ready(client, project, version, ids = null) {
+async function ready(client, project, version, ids = null, trial = null) {
   const { rows } = await client.query(`SELECT q.run_id,q.awaiting,r.prompt,r.session_id,r.created_at,
     q.queued <= now()-interval '24 hours' AS aged
     FROM memory_pending q JOIN p1_runs r ON r.id=q.run_id JOIN p1_sessions s ON s.id=r.session_id
-    WHERE q.project_id IS NOT DISTINCT FROM $1 AND q.consent=$2 AND q.due<=now() AND ($3::uuid[] IS NULL OR q.run_id=ANY($3))
+    WHERE q.project_id IS NOT DISTINCT FROM $1 AND q.consent=$2 AND (q.due<=now() OR ($4::boolean AND q.initial_wait))
+      AND (NOT $4 OR q.queued<=$6::timestamptz) AND ($3::uuid[] IS NULL OR q.run_id=ANY($3))
       AND r.status='completed' AND NOT s.temporary AND s.project_id IS NOT DISTINCT FROM $1
-      AND greatest(s.last_finished,s.updated_at)<=now()-interval '30 minutes'
+      AND greatest(s.last_finished,s.updated_at)<=now()-make_interval(secs=>$5)
       AND NOT EXISTS (SELECT FROM p1_runs active WHERE active.session_id=s.id AND active.status IN ('running','queued'))
       AND NOT EXISTS (SELECT FROM p2_runs a WHERE a.execution_id=r.id)
-    ORDER BY q.awaiting,q.candidate,q.queued,q.run_id LIMIT 256`, [project, version, ids]);
+    ORDER BY q.awaiting,q.candidate,q.queued,q.run_id LIMIT 256`, [project, version, ids, !!trial, trial?.idle ?? 1800, trial?.requested ?? null]);
   return rows;
 }
 
@@ -172,16 +173,17 @@ export async function prepareSemantic(db, project, rows, notes, blocked, apply, 
   return plan;
 }
 
-async function organize({ workspace, project }, signal, diagnostics) {
+async function organize({ workspace, project }, signal, diagnostics, trial = null) {
   const db = database();
   // Rotate only scopes we actually visit, including idle or uncorroborated ones.
-  await db.query(`UPDATE memory_pending SET checked_at=clock_timestamp()
+  if (!trial) await db.query(`UPDATE memory_pending SET checked_at=clock_timestamp()
     WHERE run_id IN (SELECT run_id FROM memory_pending WHERE project_id IS NOT DISTINCT FROM $1
       AND due<=now() ORDER BY queued LIMIT 1)`, [project]);
   const { version, organizer: model, semantic } = await memorySettings(workspace);
-  if (!await consent(db, workspace, project, version)) return;
-  const rows = await ready(db, project, version);
-  if (!rows.length) return;
+  if (trial && trial.consent !== version) return "disabled";
+  if (!await consent(db, workspace, project, version)) return "disabled";
+  const rows = await ready(db, project, version, null, trial);
+  if (!rows.length) return "notReady";
   const notes = await listMemories(workspace, project);
   const blocked = await barriers(db);
   async function apply(entry, revision) {
@@ -231,7 +233,7 @@ async function organize({ workspace, project }, signal, diagnostics) {
   const permit = await transaction(db, async (client) => {
     await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1,421809))", [workspace]);
     if (!await consent(client, workspace, project, version)) return;
-    const current = await ready(client, project, version, ids);
+    const current = await ready(client, project, version, ids, trial);
     const limits = await barriers(client);
     if (semantic) {
       // Recheck all outgoing references under the same lock as edits and clears.
@@ -249,10 +251,11 @@ async function organize({ workspace, project }, signal, diagnostics) {
     if (!key) return;
     const apiKey = decryptCredential(modelBinding(workspace, model), key.ciphertext);
     signal.throwIfAborted();
+    if (trial) await client.query("SELECT set_config('workbench.memory_trial',$1,true)", [trial.id]);
     const { rows: [{ result }] } = await client.query("SELECT workbench_scope.memory_admit($1,$2,$3,$4,$5) result",
       [project, model, ticket, expanded, process.env.MEMORY_ISOLATED_MODELS === "1"]);
     if (result !== "ok") {
-      await client.query(`UPDATE memory_pending SET due=now()+interval '15 minutes'+random()*interval '60 seconds'
+      if (!trial) await client.query(`UPDATE memory_pending SET due=now()+interval '15 minutes'+random()*interval '60 seconds'
         WHERE run_id=ANY($1)`, [ids]);
       return { result };
     }
@@ -310,8 +313,9 @@ async function organize({ workspace, project }, signal, diagnostics) {
   }
 }
 
-export async function checkMemories(signal, diagnostics = {}) {
+export async function checkMemories(signal, diagnostics = {}, manual = false) {
   if (!organizerModel() || signal.aborted) return;
+  if (manual && !(await rawDatabase().query("SELECT workbench_scope.memory_trial_waiting() waiting")).rows[0].waiting) return;
   const lock = await rawDatabase().connect();
   const lost = new AbortController();
   const disconnected = () => lost.abort();
@@ -320,6 +324,18 @@ export async function checkMemories(signal, diagnostics = {}) {
   try {
     held = (await lock.query("SELECT pg_try_advisory_lock(421816,0) held")).rows[0].held;
     if (!held) return;
+    if (manual) {
+      const { rows: [trial] } = await lock.query("SELECT * FROM workbench_scope.take_memory_trial()");
+      if (!trial) return;
+      let result = "failed";
+      try {
+        result = await withDatabaseScope({ workspaceId: trial.workspace }, () =>
+          organize(trial, AbortSignal.any([signal, lost.signal]), diagnostics, trial)) ?? "checked";
+        return result;
+      } finally {
+        await lock.query("SELECT workbench_scope.finish_memory_trial($1,$2)", [trial.id, result]);
+      }
+    }
     const { rows } = await lock.query("SELECT * FROM workbench_scope.memory_due()");
     for (const scope of rows) {
       if (signal.aborted || lost.signal.aborted) return;
@@ -348,13 +364,18 @@ export async function maintainMemories(signal) {
 }
 
 export async function runOrganizer(signal) {
-  let nextSweep = 0;
+  let nextSweep = 0, nextCheck = Date.now() + 300000;
   while (!signal.aborted) {
     if (Date.now() >= nextSweep) {
       await maintainMemories(signal).catch(() => console.warn("Memory maintenance unavailable"));
       nextSweep = Date.now() + 3600000;
     }
-    await delay(300000, undefined, { signal }).catch(() => {});
-    await checkMemories(signal).catch(() => console.warn("Memory check unavailable"));
+    await delay(3000, undefined, { signal }).catch(() => {});
+    if (signal.aborted) break;
+    if (Date.now() >= nextCheck) {
+      await checkMemories(signal).catch(() => console.warn("Memory check unavailable"));
+      nextCheck = Date.now() + 300000;
+    }
+    await checkMemories(signal, {}, true).catch(() => console.warn("Memory trial unavailable"));
   }
 }
