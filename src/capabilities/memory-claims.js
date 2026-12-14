@@ -18,7 +18,8 @@ function normalizeSentence(raw) {
     .trim()
     .replace(/[。.!！]$/u, "")
     .replace(/^请记住,? *(?=以后|今后)/u, "")
-    .replace(/^(以后|今后|请记住|长期),? */u, "$1");
+    .replace(/^(以后|今后|请记住|长期),? */u, "$1")
+    .replace(/^(以后|今后|请记住|长期)请(?=把|将)/u, "$1");
 }
 export function parseClaim(raw) {
   if (!raw || raw.length > 160) return;

@@ -313,13 +313,19 @@ export function subjectHint(query, claim) {
   return 1;
 }
 
+function impersonalQuestion(topic) {
+  const text = topic.trim().replace(/^请?(?:帮我|帮忙)?/u, "");
+  // Explicit ownership, history, and task constraints outrank generic wording.
+  if (/我|咱|之前|上次|记得|偏好|习惯|默认|约定|记忆|项目|本库|团队|按原|以前|规则|惯例|以后|今后|当初|配置|设置|定的|规定/u.test(text))
+    return false;
+  return /^(?:介绍一下|科普|解释一下|解释什么是|什么是|普通人|一般人|成年人)|换算(?:成|为)|等于多少|为什么|一般(?:怎么|如何|需要)|(?:产区|种类|品种|成分|起源|原理|用途|区别|好处|危害)(?:有哪|是什么|在哪)/u.test(text);
+}
+
 export function searchMemories(items, topic, preferences = false, vectors) {
   // A definition or arithmetic conversion may explicitly mention a saved
   // subject. Only carry general response preferences into impersonal questions.
   // Direct searches and requests to use a personal/project rule bypass this.
-  const question = topic.trim().replace(/^(?:请)?(?:帮我|帮忙)?/u, "");
-  if (preferences && !/我|咱|之前|上次|记得|偏好|习惯|默认|约定|记忆|项目|本库|团队|按原|以前|规则|按惯例|以后|今后/u.test(question) &&
-      /^(?:介绍一下|科普|解释一下|解释什么是|什么是|普通人|一般人|成年人)|换算(?:成|为)|等于多少/u.test(question)) {
+  if (preferences && impersonalQuestion(topic)) {
     return items.filter(m => m.kind === "preference" && generalPreference.test(m.title));
   }
   const ranked = lexicalScores(items, topic, preferences);

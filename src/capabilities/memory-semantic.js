@@ -157,10 +157,14 @@ export function semanticRequest(model, id, entries, notes, expand = false, vecto
 function check(ok) {
   if (!ok) throw new Error("Invalid semantic memory response");
 }
+// Keep conflict detection and update validation on the same closed palette.
+// An arbitrary phrase ending in 色 may include a condition or another property.
+const color = /(?:深|浅|红|蓝|黑|白|绿|黄|紫|橙|粉|灰|金|银|铜|棕|褐|青|米|蓝绿|藏蓝|天蓝|米白|墨绿|橘黄|玫瑰红)色/u;
+const colorsInText = new RegExp(color.source, "gu");
 function qualifiers(text) {
   return JSON.stringify([/不|别|禁止|never|without|\bno(t)?\b/iu.test(text),
     text.match(/\d+(?:毫秒|分钟|小时|天|周|月|年|秒|%|kg|ms)?/giu),
-    text.match(/[红蓝黑白绿黄紫橙粉灰]色/gu)]);
+    text.match(colorsInText)]);
 }
 
 // Check the entire ready window, including sources beyond the current batch.
@@ -211,7 +215,7 @@ const preferenceForms = new Map([
 ]);
 const valueForms = [
   /^(?:自然周|工作周|周|月|季度|年)(?:统计)?$/u,
-  /^(?:深|浅|红|蓝|黑|白|绿|黄|紫|橙|粉|灰)色$/u,
+  new RegExp("^" + color.source + "$", "u"),
   /^\d+(?:毫秒|秒|分钟|小时|天|周|月|年)$/u,
   /^(?:简体中文|繁体中文|中文|英文|英语)$/u,
   /^(?:Markdown|表格|列表|CSV|JSON)$/iu,
@@ -222,7 +226,7 @@ function canReplace(old, next) {
   if (form) return form.test(old.content) && form.test(next.content);
   const before = assignedValue(old.content, old.title);
   const after = assignedValue(next.content, old.title);
-  return before && after && valueForms.some((pattern) => pattern.test(before) && pattern.test(after));
+  return before && after && before !== after && valueForms.some((pattern) => pattern.test(before) && pattern.test(after));
 }
 
 // Called only after the response shape and references have been validated.

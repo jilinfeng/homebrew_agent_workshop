@@ -132,7 +132,7 @@ test("P3.5 compares exact quantities, bounds and assignment syntax on unseen nam
       "请记住，今后将信标的采样间隔设置为不少于15 min",
       "以后信标采样间隔至多15分钟",
     ],
-    ["纪要字号", "纪要字号设为十二磅", "以后把纪要的字体大小设成12pt", "以后纪要字体大小是12px"],
+    ["纪要字号", "纪要字号设为十二磅", "以后请把纪要的字体大小设成12pt", "以后纪要字体大小是12px"],
     ["练琴", "练琴时长上限为半小时", "以后练琴最多两刻钟", "以后练琴少于30分钟"],
     [
       "系统日志",
@@ -186,6 +186,10 @@ test("general knowledge and conversions keep global style while personal and dir
     assert.equal(searchMemories([saved], query, false, dense)[0]?.id, saved.id);
   }
   assert.equal(memorySelection([saved], "把我约定的午睡时长换算成秒", dense).refs[0]?.id, saved.id);
+  for (const query of ["午睡为什么能提神","午睡的好处有哪些","午睡一般需要多久"]) {
+    assert.deepEqual(memorySelection([saved],query,dense).refs,[]);
+    assert.equal(memorySelection([saved],"按我之前的约定，"+query,dense).refs[0]?.id,saved.id);
+  }
   const failure = note("脚本", "脚本出错时写stderr");
   const success = note("脚本", "脚本成功时写stdout", "success");
   assert.equal(memorySelection([failure, success], "脚本成功写到哪儿").refs[0]?.id, success.id);
