@@ -1,0 +1,77 @@
+// Only for automatic context. Direct memory_search and organizer directory
+// lookup must still be able to find the same notes by keyword.
+const globalTitle =
+  /^(?:默认)?(?:回复语言|回答语言|语言偏好|输出格式|回答风格|回复风格|答复风格|称呼|语言习惯|language|response style|format|output format)$/iu;
+export const generalPreference = (item) => item.kind === "preference" && globalTitle.test(item.title.trim());
+
+const knowledge = [
+  // Definitions, origin, composition and common classifications.
+  /^(?:介绍一下|科普|解释一下|解释什么是|什么是|何为|普通人|一般人|成年人)|换算(?:成|为)|等于多少|为什么|一般(?:怎么|如何|需要)/u,
+  /(?:谁|哪(?:个|位|一年|年)[^，。？]{0,8})(?:最早|首先)?(?:发明|发现|提出|创造|设计)|(?:发明|发展)史|(?:由谁|何时)(?:发明|提出|创造)|(?:起源|源自|诞生)于/u,
+  /有(?:什么|何|哪些)用(?:途)?[?？。]?$|(?:工作|基本|实现|运行)原理|(?:产区|种类|品种|成分|起源|原理|用途|区别|好处|危害|特点|功能|特征|历史)(?:有哪|是什么|是啥|在哪|是什么样)/u,
+  /(?:分为|分成|有)(?:哪几种|几种|哪些(?:常见|常用|典型)|什么种类)|有哪些(?:不同的?|主要的?)?(?:种类|类型|款式|品种|形状|颜色|成分|分类|用途|功能|特点|特征|材料|流派|优点|缺点|优劣|好处|坏处)/u,
+  // How an object is made, works or is repaired, versus an assignment.
+  /(?:怎样|如何|怎么).{1,40}的[?？。]?$|(?:怎样|如何|怎么)(?:辨别|区分|判断|鉴别|制作|制造|生产|装订|制成|形成|工作|运作|运转|发声|修理|维修|修复|更换|换[?？。]?$)/u,
+  /(?:用什么|用哪些|由什么|由哪些|由哪种).{0,16}(?:制成|做成|构成|组成|制造|制作)|(?:能否|能不能|可以|能)(?:防|挡|阻挡|抵挡|承受|耐|吸收|隔|避免|保护|降低|提高|改善|引起|导致|产生|用来)/u,
+  // General effects and comparisons.
+  /有(?:何|什么|哪些)(?:影响|作用|利弊|风险|好处|坏处|意义|优缺点)|(?:会|能|是否|如何|怎样)(?:对.+产生)?影响|(?:影响|作用|利弊|优缺点)(?:是|有)(?:什么|哪些)|会导致|有(?:什么|何|哪些)(?:区别|差异|不同)/u,
+  /(?:常见|常用|一般|通常|典型)(?:的)?.{1,18}(?:有什么|有哪些|有哪几|分为|用什么|用哪种|怎么|如何|是什么)|(?:是干什么用的|有什么用处|是做什么的|是什么意思|是指什么|的定义|起什么作用)/u,
+  /^(?:what (?:is|are)|why (?:do|does|is|are)|who invented|how (?:is|are) .{1,60} made)\b/iu,
+];
+
+export function impersonalQuestion(topic) {
+  // "请帮我" is politeness, not ownership. Keep an explicit reference to
+  // the user's past instructions even when they ask about their effects.
+  const text = topic
+    .trim()
+    .replace(/^(?:请问|请)?(?:帮我|帮忙|告诉我|给我|我想知道|我想了解|我想问(?:一下)?)?[，, ]*/u, "");
+  if (
+    /我|咱|之前|上次|记得|偏好|习惯|约定|记忆|本项目|这个项目|当前项目|项目里|项目中|本库|团队|按原|以前|惯例|以后|今后|当初|定的|规定|默认|项目(?:规则|要求|配置|设置|约束)|上回|记住|原来|平时|要求|按.{0,8}(?:规则|配置|设置)|\b(?:my|our|we|previously|remember)\b/iu.test(
+      text
+    )
+  )
+    return false;
+  // The preposition 为 and the interrogative 什么 straddle a word boundary.
+  if (
+    /(?:设定|设置|设|定|改|替换|导出|保存|另存|存|转换|输出|选择|选|显示|标记|命名|指定|统一)为什么/u.test(
+      text
+    )
+  )
+    return false;
+  return knowledge.some((re) => re.test(text));
+}
+
+// Keep the longest explicit subjects at each mention. A separate mention
+// still counts ("旅行箱和旅行"), even when the same word is nested elsewhere.
+// A word filling a question slot ("头像使用什么照片") is secondary.
+export function focusSubjects(rows, topic) {
+  if (topic.length > 512) return rows;
+  const text = topic.normalize("NFKC").toLowerCase();
+  const spans = [];
+  for (const row of rows) {
+    if (generalPreference(row.item)) continue;
+    for (const name of new Set(row.subjects)) {
+      const term = name.trim().normalize("NFKC").toLowerCase();
+      if (term.length < 2) continue;
+      for (let start = text.indexOf(term); start >= 0; start = text.indexOf(term, start + term.length)) {
+        if (/^[a-z0-9_]/u.test(term) && /[a-z0-9_]/u.test(text[start - 1] ?? "")) continue;
+        if (/[a-z0-9_]$/u.test(term) && /[a-z0-9_]/u.test(text[start + term.length] ?? "")) continue;
+        spans.push({ row, start, end: start + term.length });
+      }
+    }
+  }
+  if (!spans.length) return rows;
+  spans.sort((a, b) => a.start - b.start || b.end - a.end);
+  const selected = new Set();
+  let last, keep;
+  for (const span of spans) {
+    if (last && span.end <= last.end && (span.start !== last.start || span.end !== last.end)) continue;
+    if (!last || last.start !== span.start) {
+      const slot = /(?:什么|哪种|哪些|怎样的|什么样的)$/u.test(text.slice(0, span.start));
+      keep = !slot || !selected.size;
+    }
+    if (keep) selected.add(span.row);
+    last = span;
+  }
+  return rows.filter((row) => selected.has(row) || generalPreference(row.item));
+}

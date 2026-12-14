@@ -1,3 +1,4 @@
+import { focusSubjects, generalPreference, impersonalQuestion } from "./memory-relevance.js";
 import { frameMatch, openFrame } from "./memory-nli.js";
 import { compareClaims, parseClaim } from "./memory-claims.js";
 import { capacityVictim, lifecycle } from "./memory-lifecycle.js";
@@ -227,6 +228,7 @@ export function manageMemory(workspace, id, input) {
 
 // Query expansion is local. These are retrieval hints, never evidence of
 // equivalent statements for merging or overwriting a note.
+const materials = ["材料", "面料", "材质"];
 const relatedTerms = [
   ["值班", "轮班", "排班", "轮值", "on-call", "oncall"],
   ["工单", "缺陷", "故障单", "问题登记", "问题跟踪", "bug", "issue", "ticket"],
@@ -237,9 +239,8 @@ const relatedTerms = [
   ["报销", "费用申报", "expense"],
   ["备份", "灾备", "backup"],
   ["回答风格", "回复风格", "行文风格", "答复风格"],
-  ["材料", "面料", "材质"],
+  materials,
 ];
-const generalPreference = /回复语言|回答语言|语言偏好|输出格式|回答风格|回复风格|答复风格|称呼|语言习惯|^(?:language|response style|format|output format)$/iu;
 
 // Common verbs, units and bare numbers are poor evidence for a topic.
 // Keep explicit short keyword searches intact. Apply the stricter filter
@@ -268,10 +269,15 @@ function lexicalScores(items, topic, preferences) {
   return items.map((item) => {
     const title = normalize(item.title);
     const body = normalize(item.summary + " " + item.content);
-    let score = preferences && item.kind === "preference" && generalPreference.test(title) ? 1 : 0;
+    let score = preferences && generalPreference(item) ? 1 : 0;
+    const subjects = [title];
     for (const group of aliases) {
-      if (group.some((term) => title.includes(term))) score += 8;
-      else if (group.some((term) => body.includes(term))) score += 3;
+      if (preferences && group === materials) continue;
+      if (group.some((term) => title.includes(term))) {
+        score += 8;
+        // Shared attributes alone never identify the subject of a preference.
+        if (preferences) subjects.push(...group);
+      } else if (group.some((term) => body.includes(term))) score += 3;
     }
     if (query && (title.includes(query) || query.includes(title))) score += 16;
     if (query && body.includes(query)) score += 8;
@@ -287,15 +293,21 @@ function lexicalScores(items, topic, preferences) {
     // For automatic injection a lone body bigram across unrelated words
     // needs corroboration. Keep the title, explicit queries and aliases.
     if (!preferences || score || matches > 1 || query.length <= 2 || exactWord) score += matches;
-    return { item, score };
+    return { item, score, subjects };
   });
+}
+
+function subjectNames(claim, frame) {
+  if (frame) return [...frame.names];
+  if (!claim?.structured) return [];
+  return claim.names ?? claim.topics.map(t => t.slice(0, -claim.attribute.length));
 }
 
 // A question may mention a known subject alias without stating its value.
 // Preserve event direction on follow-ups. A title is not proof of a vote.
 export function subjectHint(query, claim, frame) {
   if (!query || (!claim?.structured && !frame)) return 0;
-  const names = frame ? [...frame.names] : claim.names ?? claim.topics.map(t => t.slice(0, -claim.attribute.length));
+  const names = subjectNames(claim, frame);
   if (!names.some(n => n.length >= 2 && query.includes(n))) return 0;
   // Only disambiguate comparable positive requirements. Keep both when
   // the question is asking about the distinction itself.
@@ -322,27 +334,12 @@ export function subjectHint(query, claim, frame) {
   return 1;
 }
 
-function impersonalQuestion(topic) {
-  const text = topic.trim().replace(/^请?(?:帮我|帮忙)?/u, "");
-  // Explicit ownership, history, and task constraints outrank generic wording.
-  if (/我|咱|之前|上次|记得|偏好|习惯|默认|约定|记忆|项目|本库|团队|按原|以前|规则|惯例|以后|今后|当初|配置|设置|定的|规定|上回|记住|原来|平时|通常|要求/u.test(text))
-    return false;
-  // In an assignment question the preposition 为 and the interrogative
-  // 什么 are separate words. Do not suppress retrieval as a causal question.
-  if (/(?:设定|设置|设|定|改|替换|导出|保存|另存|存|转换|输出|选择|选|显示|标记|命名|指定|统一)为什么/u.test(text)) return false;
-  // General effects and comparisons can mention the exact name of a
-  // preference. Explicit requests about a saved rule were handled above.
-  if (/有(?:何|什么|哪些)(?:影响|作用|利弊|风险|好处|坏处|意义|优缺点)|(?:会|能|是否|如何|怎样)(?:对.+产生)?影响|(?:影响|作用|利弊|优缺点)(?:是|有)(?:什么|哪些)|会导致|有什么区别|有何区别/u.test(text)) return true;
-  if (/是谁(?:发明|发现|提出)|有(?:什么|哪些)用(?:途)?[?？。]?$|(?:是)?(?:怎样|如何).+的[?？。]?$|(?:工作|基本|实现|运行)原理|(?:怎样|如何)(?:辨别|区分|判断|鉴别)|(?:发明|发展)史/u.test(text)) return true;
-  return /^(?:介绍一下|科普|解释一下|解释什么是|什么是|普通人|一般人|成年人)|换算(?:成|为)|等于多少|为什么|一般(?:怎么|如何|需要)|(?:产区|种类|品种|成分|起源|原理|用途|区别|好处|危害)(?:有哪|是什么|在哪)/u.test(text);
-}
-
 export function searchMemories(items, topic, preferences = false, vectors) {
   // A definition or arithmetic conversion may explicitly mention a saved
   // subject. Only carry general response preferences into impersonal questions.
   // Direct searches and requests to use a personal/project rule bypass this.
   if (preferences && impersonalQuestion(topic)) {
-    return items.filter(m => m.kind === "preference" && generalPreference.test(m.title));
+    return items.filter(generalPreference);
   }
   const ranked = lexicalScores(items, topic, preferences);
   const parsed = (preferences || vectors?.size) && parseClaim(topic);
@@ -353,9 +350,10 @@ export function searchMemories(items, topic, preferences = false, vectors) {
     if (preferences && !parsed) {
       const old = parseClaim(row.item.content);
       const frame = !old && openFrame(row.item.content);
+      row.subjects.push(...subjectNames(old, frame));
       const match = frameMatch(statement, frame);
       const hint = match || subjectHint(topic, old, frame);
-      if (hint < 0 && !generalPreference.test(row.item.title)) {
+      if (hint < 0 && !generalPreference(row.item)) {
         row.score = 0;
         continue;
       }
@@ -367,7 +365,7 @@ export function searchMemories(items, topic, preferences = false, vectors) {
       else if (match !== "unknown") {
         // A fully identified statement about another subject cannot win
         // on shared units, action words, or a high dense score.
-        if (preferences && !generalPreference.test(row.item.title)) row.score = 0;
+        if (preferences && !generalPreference(row.item)) row.score = 0;
         continue;
       }
     }
@@ -375,5 +373,6 @@ export function searchMemories(items, topic, preferences = false, vectors) {
     const clear = similarity === best && best >= (vectors.size === 1 ? 0.75 : 0.68) && best - second >= 0.06;
     if (row.score || clear) row.score += Math.max(0, similarity - 0.55) * 24;
   }
-  return ranked.filter(({ score }) => score > 0).sort((a, b) => b.score - a.score).map(({ item }) => item);
+  const relevant = preferences && !parsed && !statement ? focusSubjects(ranked, topic) : ranked;
+  return relevant.filter(({ score }) => score > 0).sort((a, b) => b.score - a.score).map(({ item }) => item);
 }

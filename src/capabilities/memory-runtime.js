@@ -6,6 +6,7 @@ import { RequestError } from "../workbench/request.js";
 import { digest } from "./memory-files.js";
 import { compareClaims, parseClaim } from "./memory-claims.js";
 import { frameMatch, openFrame } from "./memory-nli.js";
+import { impersonalQuestion } from "./memory-relevance.js";
 import { vectorScores } from "./memory-vectors.js";
 import { visibleMemory, recallScope, saveMemory, searchMemories, subjectHint, validateMemory } from "./memory.js";
 import { memoryEndpoint, memorySettings } from "./memory-settings.js";
@@ -123,7 +124,9 @@ async function loadMemory(run, topic, writable, checkpoint) {
   const overrides = writable && !managing && /(?:这次|本次|临时|this time).{0,40}(?:改为|改成|换成|instead)/iu.test(topic);
   const visible = overrides ? [] : visibleNotes(items, topic);
   const scopeKey = settings.semantic && !overrides && [workspace, run.project_id, settings.version];
-  const [vectors] = await vectorScores([topic], visible, scopeKey, Math.min(24, deadline - performance.now()));
+  // A blocked automatic lookup must not disable a later explicit search.
+  const [vectors] = impersonalQuestion(topic) ? [] :
+    await vectorScores([topic], visible, scopeKey, Math.min(24, deadline - performance.now()));
   const selection = memorySelection(visible, topic, vectors);
   if (run.project_id) selection.files.project ??= {};
   const endpoint = memoryEndpoint(run.model);
