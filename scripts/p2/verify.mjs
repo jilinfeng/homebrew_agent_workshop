@@ -338,7 +338,11 @@ try {
     if (retrieved) await run("retrieved", "a", targets, {});
     if (extra) {
       await run("contrast", "a", extra.contrast);
-      assert.ok(groups.contrast.rows.every(r => r.sent), "missing forced proposals");
+      // Consent and sensitivity filters run before transport. Never bypass
+      // those filters to manufacture a forced proposal for a negative case.
+      const screened = groups.contrast.rows.filter(r => !r.sent);
+      assert.ok(screened.every(r => !r.expectWrite && !r.writes), "unexpected pre-screen outcome");
+      console.log("contrast screened before proposal", screened.map(r => r.number));
       if (process.env.MEMORY_NLI_SOCKET) {
         assert.ok(groups.contrast.rows.some(r => r.nliChecked), "local model was never exercised");
       }
