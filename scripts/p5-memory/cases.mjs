@@ -2,6 +2,7 @@
 // with two related questions and two general questions about the same noun.
 import { dataset } from "./dataset.mjs";
 import { second } from "./cases-b.mjs";
+import { third } from "./cases-c.mjs";
 const topics = [
   [
     "耳机",
@@ -343,5 +344,5 @@ const neutral = [
 ];
 export const first = dataset(topics, multi, neutral);
 const set = process.env.W6_RELEVANCE_SET ?? "a";
-if (!["a", "b"].includes(set)) throw new Error("Unknown relevance set");
-export const { notes, probes, fingerprint } = set === "b" ? second : first;
+if (!["a", "b", "c"].includes(set)) throw new Error("Unknown relevance set");
+export const { notes, probes, fingerprint } = { a: first, b: second, c: third }[set];
