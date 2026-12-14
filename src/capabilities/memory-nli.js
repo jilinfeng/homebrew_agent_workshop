@@ -1,3 +1,4 @@
+import { locateParts, statement as normalize, termRelation, spanNames } from "./memory-spans.js";
 import { hasCredential } from "./memory-extraction.js";
 import { structureNames } from "./memory-structure.js";
 import { phraseNames } from "./memory-phrases.js";
@@ -11,12 +12,6 @@ const frame =
 // The verb remains in the text scored by the model.
 const plainFrame =
   /^([\p{Script=Han}]{2,16}?)()((?:保留|保存|记录|记下|标注|注明|写明|写上|标明|列出|列明|附上|附带|包含|加入|添加|搭配|配上|放在|存放|放入|收进|收纳|装入|保持|维持|选用|采用|使用|进行|选择|选取|整理|清理|清洗|洗净|清洁|提供|包括|带上|带有|携带)[\p{Script=Han}]{2,30})$/u;
-const normalize = (text) =>
-  text
-    .normalize("NFKC")
-    .trim()
-    .replace(/[。.!！]$/u, "")
-    .replace(/^(?:请记住,? *)?(?:以后|今后|长期)?,? */u, "");
 const strength = (word) =>
   ({ 尽可能: "尽量", 只允许: "只能", 务必: "必须", 一定要: "必须", 一定得: "必须", 首选: "优先" })[word] ??
   word;
@@ -39,7 +34,7 @@ export function openFrame(text) {
   // value. Leave them to subject-based recall and never offer them as votes.
   if (
     /什么|哪|怎样|怎么|如何|何时|为何|是否|多少|多久|多长|多大|多高|多宽|多重|几时|几天|几次|几年|几周|几月|几个|几份|几分|谁|[吗呢]$/u.test(
-      sentence
+      sentence,
     )
   )
     return;
@@ -72,9 +67,11 @@ const qualifierAliases = new Map([
 ]);
 function qualifiers(predicate) {
   return (
-    predicate.match(
-      /向东|向西|向南|向北|向外|向内|里面|外面|上面|下面|上层|下层|开始|结束|先|最后|当天|当日|次日|昨日|本周|下周|本月|上月|下月|主要|重要|借出|借入|借走|归还|返还|送回|交还|领取|领用|退回|寄出|发出|收件|发货|收货|签收|出发|启程|到达|抵达|入库|出库|转入|转出|开启|关停|生效|失效|入住|退房|入场|离场/gu
-    ) ?? []
+    predicate
+      .replace(/截止日期|最后期限/gu, "期限")
+      .match(
+        /向东|向西|向南|向北|向外|向内|里面|外面|上面|下面|上层|下层|开始|结束|先|最后|当天|当日|次日|昨日|本周|下周|本月|上月|下月|主要|重要|借出|借入|借走|归还|返还|送回|交还|领取|领用|退回|寄出|发出|收件|发货|收货|签收|出发|启程|到达|抵达|入库|出库|转入|转出|开启|关停|生效|失效|入住|退房|入场|离场/gu,
+      ) ?? []
   )
     .map((word) => qualifierAliases.get(word) ?? word)
     .join("|");
@@ -85,8 +82,24 @@ export function frameMatch(left, right) {
   return left.modal === right.modal && qualifiers(left.predicate) === qualifiers(right.predicate) ? 1 : -1;
 }
 
-export function competingNote(note, id, names) {
-  return note.id !== id && names.some((n) => note.title.includes(n) || note.content.includes(n));
+// Keep unscoped, read-only and ambiguous neighbours as vetoes. Only
+// separate two explicit mutually exclusive scopes on the same subject.
+const exclusiveScopes = [
+  ["线上", "线下"],
+  ["室内", "室外"],
+  ["国内", "国际"],
+  ["本地", "云端"],
+];
+export function competingNote(note, target, names) {
+  if (note.id === target.id || !names.some((n) => note.title.includes(n) || note.content.includes(n)))
+    return false;
+  if (!note.sourceRun || note.locked || (note.summary && note.summary !== note.content)) return true;
+  const a = locateParts(target.content),
+    b = locateParts(note.content);
+  if (!a?.[0] || !b?.[0] || a[1] !== b[1] || target.title !== a[0] + a[1] || note.title !== b[0] + b[1])
+    return true;
+  if (!slotFrame(a) || !slotFrame(b)) return true;
+  return a[0] === b[0] || !exclusiveScopes.some((pair) => pair.includes(a[0]) && pair.includes(b[0]));
 }
 
 // Evidence is an ordered partition, never a model-authored paraphrase.
@@ -101,7 +114,7 @@ export function groundedSlots(slots, old, item) {
       fields.every((part) => typeof part === "string") &&
       fields[1] &&
       fields[4] &&
-      fields.join("") === normalize(i ? item.text : old.content)
+      fields.join("") === normalize(i ? item.text : old.content),
   );
 }
 
@@ -120,7 +133,7 @@ const scopes = new Set([
 ]);
 const modes = new Set(["", "必须", "尽量", "最好", "优先", "只能", "偏好", "需要", "默认", "应当"]);
 const unsafePart =
-  /室内|室外|室温|平日|节假日|每天|每晚|本月|本周|上月|下月|早上|下午|早晚|季节|早间|晚间|早于|晚于|部分|所有|全部|任何|稍微|偶尔|一般|特殊|附加|额外|至少|强制|尽量|限|改|换成|先|再|以及|除外|以外|同时|只有|才|若|则|时$|[吗呢]$|什么|哪|多久|怎么|如何|多少|是否|谁/u;
+  /省略|略去|忽略|舍弃|跳过|抹去|移除|室内|室外|室温|平日|节假日|每天|每晚|本月|本周|上月|下月|早上|下午|早晚|季节|早间|晚间|早于|晚于|部分|所有|全部|任何|稍微|偶尔|一般|特殊|附加|额外|至少|强制|尽量|限|改|换成|先|再|以及|除外|以外|同时|只有|才|若|则|时$|[吗呢]$|什么|哪|多久|怎么|如何|多少|是否|谁/u;
 
 function slotFrame([scope, name, word, attribute, value]) {
   const modal = strength(word);
@@ -136,10 +149,12 @@ function slotFrame([scope, name, word, attribute, value]) {
   )
     return;
   // Don't let a fabricated slot boundary split a negation or qualifier.
-  const rest = (name + predicate).replace(/纪要|担当者|摘要|概要|便当|要点/gu, "词");
+  const mask = (part) =>
+    part.replace(/纪要|担当者|摘要|概要|便当|要点|主要|重要|当天|当日|截止日期|最后期限|停顿|暂停处/gu, "词");
+  const rest = mask(name) + mask(predicate);
   if (
     /[增减换禁删撤停拒]|移出|减去|扣除|退订|去掉|打开|关上|闭合|停用|启用|取消|推迟|延迟|提前|去除|保密|替代|替换|大小|左右|输入|输出|上升|下降|成功|失败/u.test(
-      rest
+      rest,
     )
   )
     return;
@@ -148,7 +163,7 @@ function slotFrame([scope, name, word, attribute, value]) {
   return {
     scope,
     name,
-    names,
+    names: new Set([...names, ...spanNames(name)]),
     modal,
     attribute,
     value,
@@ -174,15 +189,19 @@ function slotPair(slots, old) {
     const parsed = openFrame(slots[i].slice(1).join(""));
     if (parsed && (parsed.name !== f.name || parsed.modal !== f.modal)) return;
   }
+  const known = a.names.has(b.name) && b.names.has(a.name);
+  if (!known && termRelation(a.name, b.name) !== "unknown") return;
   const pairs = [
     [a.sentence, b.sentence],
     [a.predicate, b.predicate],
   ];
   const thresholds = [0.995, 0.97];
-  if (a.name !== b.name && !(a.names.has(b.name) && b.names.has(a.name))) {
+  if (!known) {
     // A known object must not be silently reclassified as another. For
     // unknown objects compare subjects in isolation from the shared value.
-    if (a.names.size > 1 || b.names.size > 1 || a.name.includes(b.name) || b.name.includes(a.name)) return;
+    // Identical requirements on two different items often entail each
+    // other even in isolation. A shared value cannot identify the item.
+    if (a.names.size > 1 || b.names.size > 1 || a.value === b.value || a.predicate === b.predicate) return;
     pairs.push([a.name, b.name]);
     thresholds.push(0.99);
   }
@@ -212,6 +231,25 @@ export function openPair(item, old, plan, legacyTitle, slots) {
   const left = openFrame(old.content);
   const right = openFrame(item.text);
   let candidate;
+  // Local partitions bind the *whole* statement to the chosen M and S.
+  // A malformed legacy response is still rejected before this point.
+  const parts = [locateParts(old.content), locateParts(item.text)];
+  const [a, b] = parts;
+  if (a && b) {
+    if (a[0] !== b[0] || strength(a[2]) !== strength(b[2])) return;
+    if (/省略|略去|忽略|舍弃|跳过|抹去/u.test(a.slice(3).join("") + b.slice(3).join(""))) return;
+    // Recheck even when a legacy partition put the verb inside the value.
+    if (a[3] && b[3] && a[4] !== b[4] && termRelation(a[4], b[4]) !== "unknown") return;
+    // A known subject pair with an unchanged event already has the
+    // complete predicate check. Avoid forcing unlike verb boundaries
+    // onto that path. Identical objects allow a precise verb comparison.
+    const anchored = frameMatch(left, right) === 1;
+    const sameObject = a[3] && b[3] && a[4] === b[4];
+    if (plan.structured && (!anchored || sameObject)) {
+      if (slots && !groundedSlots(slots, old, item)) return;
+      slots = parts;
+    }
+  }
   if (slots) {
     if (!groundedSlots(slots, old, item)) return;
     candidate = slotPair(slots, old);
@@ -229,7 +267,8 @@ export function openPair(item, old, plan, legacyTitle, slots) {
   // A single-character change to a short field (e.g. a rate vs an
   // amount) can leave the full sentence almost unchanged. Recheck the
   // bare terms even for legacy votes or an unhelpful model partition.
-  const field = /^(?:标明|标注|标出|注明|记录|填写|写明|填入|列明|列出|显示|展示|登记|报告|描述|指定|设置)([\p{Script=Han}]{2})$/u;
+  const field =
+    /^(?:标明|标注|标出|注明|记录|填写|写明|填入|列明|列出|显示|展示|登记|报告|描述|指定|设置)([\p{Script=Han}]{2})$/u;
   const [x, y] = candidate.pairs[1].map((text) => field.exec(text)?.[1]);
   if (x && y && x !== y && (x[0] === y[0] || x[1] === y[1])) {
     candidate.thresholds ??= [0.995, 0.97];
@@ -245,7 +284,7 @@ export function openPair(item, old, plan, legacyTitle, slots) {
   // goes to inference. A competing signal is a veto, not another vote.
   if (
     plan.signals.some((s) => s !== item && names.some((n) => s.text.includes(n))) ||
-    plan.catalog.some((m) => competingNote(m.note, old.id, names))
+    plan.catalog.some((m) => competingNote(m.note, old, names))
   )
     return;
   return candidate;
@@ -253,26 +292,46 @@ export function openPair(item, old, plan, legacyTitle, slots) {
 
 // ADD never becomes REINFORCE. A likely duplicate can only lose its
 // proposed insertion. No target, generated title or evidence is inferred.
+function duplicateFrame(text) {
+  const parsed = openFrame(text);
+  if (parsed) return { ...parsed, scope: "", plain: true };
+  // Wider coverage is only for rejecting duplicate inserts. Here a
+  // quantifier or an exclusive modal cannot grant reinforcement.
+  const parts = locateParts(text);
+  if (!parts) return;
+  const [scope, name, word, verb, value] = parts;
+  const modal = strength(word);
+  const predicate = verb + value;
+  return { scope, name, modal, predicate, sentence: scope + name + modal + predicate };
+}
+
 export async function vetoDuplicateAdds(writes, catalog, diagnostics) {
   const checks = [];
   const blocked = new Set();
   for (const entry of writes) {
     if (entry.id || !entry.explicit) continue;
-    const proposed = openFrame(entry.content);
+    const proposed = duplicateFrame(entry.content);
     if (!proposed?.modal) continue;
     for (const m of catalog) {
       if (m.readonly || !m.full) continue;
-      const prior = openFrame(m.text);
+      if (checks.length >= 10) break;
+      const prior = duplicateFrame(m.text);
       if (
         !prior ||
         prior.modal !== proposed.modal ||
-        prior.name !== m.title ||
+        prior.scope !== proposed.scope ||
+        prior.scope + prior.name !== m.title ||
         qualifiers(prior.predicate) !== qualifiers(proposed.predicate)
       )
         continue;
-      // Bound this optional veto independently from the paid call. A
-      // crowded catalog alone is not evidence against unrelated additions.
-      if (checks.length >= 10) break;
+      const relation = termRelation(prior.name, proposed.name);
+      // Related scopes with the same requirement are ambiguous. Never
+      // promote this veto to a write even if the predicate score is high.
+      if (relation !== "unknown") {
+        checks.push({ entry, pairs: [[prior.predicate, proposed.predicate]], thresholds: [0.97] });
+        continue;
+      }
+      if (!prior.plain || !proposed.plain) continue;
       checks.push({
         entry,
         pairs: [
@@ -304,7 +363,7 @@ export async function checkPairs(candidates) {
     rows.length !== pairs.length ||
     rows.some(
       (row) =>
-        !Array.isArray(row) || row.length !== 2 || row.some((s) => !Number.isFinite(s) || s < 0 || s > 1)
+        !Array.isArray(row) || row.length !== 2 || row.some((s) => !Number.isFinite(s) || s < 0 || s > 1),
     )
   )
     return [];
@@ -313,7 +372,7 @@ export async function checkPairs(candidates) {
     const start = offset;
     offset += candidate.pairs.length;
     return candidate.pairs.every((_, i) =>
-      rows[start + i].every((s) => s >= (candidate.thresholds?.[i] ?? (i ? 0.97 : 0.995)))
+      rows[start + i].every((s) => s >= (candidate.thresholds?.[i] ?? (i ? 0.97 : 0.995))),
     );
   });
 }

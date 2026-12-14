@@ -6,6 +6,7 @@ assert.ok(process.env.MEMORY_NLI_SOCKET);
 globalThis.fetch = () => {
   throw Error("Offline only");
 };
+const refsOnly = process.argv.includes("--refs");
 const groups = [
   ["病历夹", "资料夹", "注明", "标出", "日期", "时间"],
   ["试卷", "答题卡", "标明", "写明", "分值", "名次"],
@@ -55,7 +56,8 @@ for (const [name, other, verb, alias, value, changed] of groups) {
     );
     assert.equal(entries.length, 1);
     const plan = semanticRequest("deepseek", "deepseek-flash", entries, [note]);
-    const action = { op: "REINFORCE", refs: ["S1"], target: "M1", slots: [left, parts] };
+    const action = { op: "REINFORCE", refs: ["S1"], target: "M1" };
+    if (!refsOnly) action.slots = [left, parts];
     const stats = {};
     const results = await reviewedActions(
       { finish_reason: "stop", message: { content: JSON.stringify({ actions: [action] }) } },

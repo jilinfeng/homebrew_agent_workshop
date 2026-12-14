@@ -51,6 +51,8 @@ const sql = (text, ...args) => admin.query(text, args);
 const signal = new AbortController().signal;
 const groups = {};
 const recorded = process.env.W6_TEST_P7_REPLAY === "1";
+const projectRefs = process.env.W6_P75_REFS === "1";
+if (projectRefs) assert.ok(recorded, "Projection requires recorded P7 proposals");
 const captures = new Map();
 let replaySet;
 if (recorded) {
@@ -213,7 +215,16 @@ async function run(arm, account, set, predictions) {
           assert.equal(unmasked.length, s.notes.length);
           for (const [i,n] of s.notes.entries())
             assert.equal(unmasked[i], ["M"+(i+1),n.title,n.content].join("|"));
-          return { choice:{finish_reason:receipt.finish,message:{content:receipt.result}}, tokens:receipt.input+receipt.output };
+          // Counterfactual for the new reference-only prompt. Never alter a
+          // target, ref, operation, label or original on-disk receipt.
+          let content = receipt.result;
+          if (projectRefs) {
+            const response = JSON.parse(content);
+            for (const action of response.actions)
+              if (action.op === "REINFORCE") delete action.slots;
+            content = JSON.stringify(response);
+          }
+          return { choice:{finish_reason:receipt.finish,message:{content}}, tokens:receipt.input+receipt.output };
         }
         const op = forced ? "REINFORCE" : s.group === "DISTINCT" ? "ADD" : s.group;
         const action = { op, refs: Object.keys(input.sources) };
@@ -262,6 +273,11 @@ async function run(arm, account, set, predictions) {
       sent,
       ...judge(expectation, before, after, runs),
     };
+    if (recorded) {
+      row.blockedAdds = diagnostics.blockedAdds ?? 0;
+      row.ungrounded = diagnostics.ungrounded ?? 0;
+      row.saved = after.filter(n => n.sourceRun === runs[0]).map(n => n.content);
+    }
     if (diagnostics.checked) {
       row.nliChecked = diagnostics.checked;
       row.nliSupported = diagnostics.supported ?? 0;
@@ -361,6 +377,7 @@ try {
   }
   if (recorded) {
     await run("recorded", "a", replaySet);
+    groups.recorded.protocol = projectRefs ? "P7.5-refs-only" : "P7-original";
     if (process.env.W6_P2_REPORT)
       await writeFile(process.env.W6_P2_REPORT, JSON.stringify(groups.recorded, null, 2)+"\n", {flag:"wx", mode:0o600});
   } else await verifyHistorical();

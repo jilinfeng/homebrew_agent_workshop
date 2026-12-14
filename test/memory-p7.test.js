@@ -26,7 +26,7 @@ const note = (title, content, id = "a") => ({
 function request(a = old, b = fresh, others = []) {
   const inputs = semanticGroups(
     [{ prompt: "以后" + b.join(""), created_at: new Date(0), run_id: "next" }],
-    null
+    null,
   );
   return semanticRequest("deepseek", "stub", inputs, [note(a[1], a.join("")), ...others]);
 }
@@ -65,7 +65,10 @@ async function fixture(t) {
 test("bound slots require independent checks of sentence, predicate, new name and value in both directions", async (t) => {
   const f = await fixture(t);
   const p = request();
-  assert.match(JSON.parse(p.body).messages[0].content, /slots/);
+  const packet = JSON.parse(p.body);
+  assert.match(packet.messages[0].content, /spans/);
+  assert.doesNotMatch(packet.messages[0].content, /slots/);
+  assert.deepEqual(JSON.parse(packet.messages[1].content).spans, { M1: old, S1: fresh });
   const proposal = choice({ slots: [old, fresh] });
   assert.deepEqual(semanticActions(proposal, p), []);
   const diagnostic = {};
@@ -89,7 +92,7 @@ test("bound slots require independent checks of sentence, predicate, new name an
   const dropped = {};
   delete process.env.MEMORY_NLI_SOCKET;
   assert.deepEqual(await reviewedActions(proposal, p, dropped), []);
-  assert.doesNotMatch(JSON.parse(request().body).messages[0].content, /slots/);
+  assert.doesNotMatch(JSON.parse(request().body).messages[0].content, /spans/);
 });
 test("malformed or ungrounded slots and protected facts never reach independent inference", async (t) => {
   const f = await fixture(t);
@@ -122,7 +125,7 @@ test("malformed or ungrounded slots and protected facts never reach independent 
   const proposal = choice({ slots: [old, fresh] });
   assert.deepEqual(
     await reviewedActions(proposal, request(old, fresh, [note("例会记录", "例会记录必须标明组长", "b")])),
-    []
+    [],
   );
   assert.deepEqual(
     await reviewedActions(
@@ -130,9 +133,9 @@ test("malformed or ungrounded slots and protected facts never reach independent 
         ...proposal,
         message: { content: JSON.stringify({ actions: [action, { ...action, slots: [old, fresh] }] }) },
       },
-      request()
+      request(),
     ),
-    []
+    [],
   );
   for (const op of ["ADD", "UPDATE", "IGNORE"])
     await assert.rejects(reviewedActions(choice({ op, slots: [old, fresh] }), request()));
@@ -152,7 +155,7 @@ test("same-title independent scopes preserve strict bounds and cause no overwrit
   const verify = (title, prior, prompt, other) =>
     semanticActions(
       choice(),
-      request(["", title, "", "", prior], ["", title, "", "", prompt], [note(title, title + other, "b")])
+      request(["", title, "", "", prior], ["", title, "", "", prompt], [note(title, title + other, "b")]),
     );
   assert.equal(verify("包裹", "必须低于六公斤", "务必少于6千克", "最好低于五公斤")[0]?.id, "a");
   for (const other of ["最好低于七公斤", "最好不超过五公斤", "尽量低于五斤", "必须低于五公斤"])
@@ -162,9 +165,9 @@ test("same-title independent scopes preserve strict bounds and cause no overwrit
   assert.deepEqual(
     semanticActions(
       choice(),
-      request(["", "晨练", "", "", "每次至少二十分钟"], ["", "晨练", "", "", "至少20分钟"])
+      request(["", "晨练", "", "", "每次至少二十分钟"], ["", "晨练", "", "", "至少20分钟"]),
     ),
-    []
+    [],
   );
 });
 
@@ -218,4 +221,109 @@ test("review headcounts select the requested phase in either order", async () =>
     assert.equal(memorySelection(notes, "上线之前需要几人检查").refs[0]?.id, "a");
   }
   assert.deepEqual(memorySelection([before], "上线之后谁复核", new Map([["a", 1]])).refs, []);
+});
+
+test("P7.5 binds references to screened local spans, never model-authored text", async (t) => {
+  const f = await fixture(t);
+  const a = ["", "发言稿", "必须", "标注", "停顿"];
+  const b = ["", "讲话文稿", "务必", "注明", "暂停处"];
+  const plan = request(a, b, [{ ...note("资料", "资料必须提供目录", "b"), locked: true }]);
+  const packet = JSON.parse(plan.body);
+  assert.deepEqual(JSON.parse(packet.messages[1].content).spans, { M1: a, S1: b });
+  const [result] = await reviewedActions(choice(), plan);
+  assert.equal(result.content, a.join(""));
+  assert.equal(result.id, "a");
+  assert.deepEqual(result.explicitRuns, ["next"]);
+  assert.deepEqual(f.received.at(-1).at(-1), ["停顿", "暂停处"]);
+  f.score = (i) => (i === 2 ? [1, 0.4] : [1, 1]);
+  assert.deepEqual(await reviewedActions(choice(), plan), []);
+  await assert.rejects(reviewedActions(choice({ target: "M2" }), plan));
+  await assert.rejects(reviewedActions(choice({ spans: { M1: b } }), plan));
+  const flooded = request(
+    a,
+    b,
+    Array.from({ length: 75 }, (_, i) => note("档案" + i, "档案必须提供档案清单", "b" + i)),
+  );
+  assert.ok(Buffer.byteLength(flooded.body) <= 5200);
+  const input = JSON.parse(JSON.parse(flooded.body).messages[1].content);
+  for (const ref of Object.keys(input.spans ?? {}))
+    if (ref.startsWith("M")) assert.ok(flooded.catalog[Number(ref.slice(1)) - 1].full);
+});
+
+test("P7.5 wider and related subjects cannot reinforce even with perfect scores", async (t) => {
+  const f = await fixture(t);
+  const { termRelation } = await import("../src/capabilities/memory-spans.js");
+  assert.equal(termRelation("写字台", "书桌"), "equivalent");
+  assert.equal(termRelation("羊毛衫", "毛衣"), "broader");
+  assert.equal(termRelation("桌子", "写字台"), "narrower");
+  assert.equal(termRelation("购物单", "采购清单"), "related");
+  assert.equal(termRelation("档案", "标签"), "unknown");
+  for (const [x, y] of [
+    ["羊毛衫", "毛衣"],
+    ["毛衣", "羊毛衫"],
+    ["购物单", "采购清单"],
+    ["桌子", "写字台"],
+  ]) {
+    const a = ["", x, "必须", "标注", "单价"],
+      b = ["", y, "务必", "注明", "单价"];
+    assert.deepEqual(await reviewedActions(choice(), request(a, b)), []);
+    assert.deepEqual(await reviewedActions(choice({ slots: [a, b] }), request(a, b)), []);
+  }
+  for (const [x, y] of [
+    ["摘要", "提纲"],
+    ["报检表", "报销表"],
+  ]) {
+    const a = ["", x, "必须", "注明", "主要结论"],
+      b = ["", y, "务必", "标明", "主要结论"];
+    assert.deepEqual(await reviewedActions(choice(), request(a, b)), []);
+  }
+  assert.equal(f.received.length, 0);
+  const add = {
+    finish_reason: "stop",
+    message: { content: JSON.stringify({ actions: [{ op: "ADD", refs: ["S1"] }] }) },
+  };
+  const status = {};
+  const plan = request(["", "羊毛衫", "只能", "", "手洗"], ["", "毛衣", "只允许", "", "用手清洗"]);
+  assert.deepEqual(await reviewedActions(add, plan, status), []);
+  assert.equal(status.blockedAdds, 1);
+  f.score = () => [0, 1];
+  assert.equal((await reviewedActions(add, plan))[0]?.content, "以后毛衣只允许用手清洗");
+});
+
+test("P7.5 a specific scope can coexist only with an explicit opposite, never a locked neighbour", async (t) => {
+  await fixture(t);
+  const a = ["线上", "讲座", "必须", "提供", "字幕"];
+  const b = ["线上", "讲座", "务必", "配备", "字幕"];
+  const prior = note("线上讲座", a.join(""));
+  const other = note("线下讲座", "线下讲座必须提供讲义", "b");
+  const run = (neighbour, parts = b) => {
+    const inputs = semanticGroups(
+      [{ prompt: "今后" + parts.join(""), created_at: new Date(0), run_id: "x" }],
+      null,
+    );
+    const plan = semanticRequest("deepseek", "stub", inputs, [prior, neighbour]);
+    return reviewedActions(choice(), plan);
+  };
+  assert.equal((await run(other))[0]?.id, "a");
+  assert.deepEqual(await run({ ...other, locked: true }), []);
+  assert.deepEqual(await run(other, b.with(0, "线下")), []);
+  assert.deepEqual(await run(note("讲座", "讲座必须提供讲义", "b")), []);
+  assert.deepEqual(await run(note("国内讲座", "国内讲座必须提供讲义", "b")), []);
+  assert.deepEqual(await run(note("线下讲座", "线下讲座必须提供讲义和线上讲座字幕", "b")), []);
+});
+
+test("P7.5 exact quantity, frequency, modality and ordinal subject must survive aliases", () => {
+  const check = (title, prior, next) =>
+    semanticActions(choice(), request(["", title, "", "", prior], ["", next, "", "", ""]));
+  assert.equal(check("慢跑", "每次至少三十分钟", "慢速跑单次不得少于半小时")[0]?.id, "a");
+  for (const next of [
+    "慢速跑至少半小时",
+    "慢速跑单次不得少于31分钟",
+    "慢速跑每次最多半小时",
+    "慢跑每次少于半小时",
+  ])
+    assert.deepEqual(check("慢跑", "每次至少三十分钟", next), []);
+  assert.equal(check("行号", "必须从零开始", "每行的序号务必以0起算")[0]?.id, "a");
+  for (const next of ["每行的序号务必以1起算", "列号必须从零开始", "每行的序号尽量以0起算"])
+    assert.deepEqual(check("行号", "必须从零开始", next), []);
 });

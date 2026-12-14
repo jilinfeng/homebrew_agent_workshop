@@ -207,7 +207,7 @@ async function organize({ workspace, project }, signal, diagnostics) {
           if (!original || forbidden(limits, project, original, row.created_at, true)) return false;
         }
       }
-      if (entry.openNames && current.some(m => competingNote(m,entry.id,entry.openNames))) return false;
+      if (entry.openNames && current.some(m => competingNote(m,entry,entry.openNames))) return false;
       const titles = m => semantic ? aliasTitles(m.title, m.content) : [m.title];
       const topics = new Set(titles(entry).map(name => memoryTopic(project, name)));
       const others = current.filter(m => m.id !== entry.id && (m.content === entry.content ||
