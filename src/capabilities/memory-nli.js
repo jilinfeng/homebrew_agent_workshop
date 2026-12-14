@@ -33,6 +33,10 @@ const disqualifiers = [
 export function openFrame(text) {
   if (!text || text.length > 160 || hasCredential(text)) return;
   const sentence = normalize(text);
+  // Questions can contain an obligation or a verb without asserting a
+  // value. Leave them to subject-based recall and never offer them as votes.
+  if (/什么|哪些|哪种|哪个|哪项|哪里|哪儿|怎样|怎么|如何|何时|为何|是否|多少|几时|谁|[吗呢]$/u.test(sentence))
+    return;
   const match = frame.exec(sentence) ?? plainFrame.exec(sentence);
   if (!match) return;
   // Screen whole words before single-character vetoes. A noun such as

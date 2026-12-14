@@ -114,3 +114,13 @@ test("opposite events sharing a subject and date cannot reach open verification"
   }
   assert.equal(frameMatch(openFrame("登记单必须写明归还日期"), openFrame("登记单务必注明交还的日子")), 1);
 });
+
+test("interrogatives use subject recall and are never open statements", () => {
+  const a = note("页脚", "页脚务必注明出处");
+  const b = note("页眉", "页眉务必注明出处");
+  for (const q of ["页脚注明什么", "页面底端需要写明哪些内容", "页脚必须写明什么", "页脚注明出处吗"]) {
+    assert.equal(openFrame(q), undefined);
+    assert.equal(memorySelection([b, a], q).refs[0]?.id, a.id, q);
+  }
+  assert.ok(openFrame("页脚必须注明出处"));
+});
