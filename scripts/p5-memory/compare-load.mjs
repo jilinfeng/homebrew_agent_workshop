@@ -1,7 +1,7 @@
 // Re-score every wave, including timeouts. Compare the ordered topic list
 // and global preference with the identical question at P5 concurrency 1.
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { fingerprint } from "./cases.mjs";
 import { evaluate } from "./metrics.mjs";
@@ -28,7 +28,11 @@ const table = [
   ],
 ];
 let reference;
-for (const name of ["baseline", "acceptance", "fallback", "cold"]) {
+const repeats = (await readdir(process.argv[2]))
+  .filter((file) => /^cold[0-9]+[.]json$/.test(file))
+  .sort()
+  .map((file) => file.slice(0, -5));
+for (const name of ["baseline", "acceptance", "fallback", "cold", ...repeats]) {
   const report = JSON.parse(await readFile(join(process.argv[2], name + ".json"), "utf8"));
   assert.equal(report.fingerprint, fingerprint);
   assert.equal(report.vectors, name !== "fallback");
@@ -37,7 +41,7 @@ for (const name of ["baseline", "acceptance", "fallback", "cold"]) {
   if (name !== "baseline") assert.equal(report.transitions, true);
   assert.deepEqual(
     report.batches.map((b) => b.concurrency),
-    name === "cold" ? [16] : [1, 4, 8, 16]
+    name.startsWith("cold") ? [16] : [1, 4, 8, 16]
   );
   assert.deepEqual(report.rows, report.batches[0].rows);
   for (const { rows, stats, concurrency } of report.batches) {

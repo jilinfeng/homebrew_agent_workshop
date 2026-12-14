@@ -378,3 +378,45 @@ unset W6_TEST_RELEVANCE W6_RELEVANCE_SET
 [隔离脚本](../../scripts/p5-memory/verify.mjs)写入 40 条个人和 100 条项目记忆，包含 40 条主题、1 条全局回复语言和 99 条填充记录。每题从新会话调用实际读取和上下文构造函数，交叉检查引用 ID、正文、挂载文件与范围。另测 40 次显式搜索和 20 次在个人会话尝试搜索项目条目。启用向量时先校验本地服务，逐题仍受前台超时和回退策略约束。
 
 [评分](../../scripts/p5-memory/metrics.mjs)以每题应选的主题集合为准。缺项、多选、读取不可用均不算完全正确。全局回复语言单列。单目标首选、应选目标全部到齐、相关题带入多余条目和无关题带入主题分别统计。[导出工具](../../scripts/p5-memory/compare.mjs)复核题组指纹、逐题 ID、模式、原始引用结果与汇总。见[验收记录](../plan/0.7.2实施与验收.md#p5-记忆相关性判定与误召回治理)。
+
+### P5.5 记忆检索稳定性与性能优化
+
+前台检索沿用 80 ms 总预算，包含排队时间。每个进程每个工作区最多同时运行 6 个前台读取事务，避免单个工作区的突发请求占满 16 个数据库连接。模型授权、排除项目、项目归属、条目版本、归档和到期状态在每轮重新查询。项目和个人条目一次取回，按原顺序分别校验。每个会话独立持有选择结果、工具计数和编辑状态。管理、写入和后台整理沿用完整文件读取。
+
+[进程内缓存](../../src/capabilities/memory-recall-cache.js)只复用已通过 SHA-256 验证的只读条目。键包括真实目录、授权版本、作用域、条目 ID、修订号、内容摘要、类型和锁定标记。只合并正在处理的相同文件或相同有序清单。每批仍检查目录和文件属性。设备、inode、文件长度、修改时间、状态变更时间、权限或链接数变化时重新打开文件并完整校验。检测到两个时间戳均为整秒时跳过缓存。在时间戳精度不足或元数据不可靠的存储上，属性检查无法保证即时发现所有外部改写。
+
+缓存会在进程内短暂保留明文，最多 2,048 条，按源文件字节计最多 8 MiB，未计 JS 对象等开销。单条可用期 30 秒，命中不续期，每 5 秒清理一次。撤权和删库后的旧条目即使尚未清理也不能通过新一轮授权与版本检查。原会话仍在授权和工具调用时检查版本。进程退出即丢弃缓存，无需迁移。
+
+[自动排序](../../src/capabilities/memory.js)先判断向量是否可能增加候选或改变排序。余弦相似度上限为 1，对应最高加分 10.8。存在可补入的候选或分差可能被追平时，仍按已有权限和超时策略请求本地向量。显式搜索保留原策略。
+
+#### P5.5 并发复验
+
+先按 P2.5 启动本地向量服务，导出绝对路径 `MEMORY_VECTOR_SOCKET`。确保 Docker 和仓库依赖可用，避免同时构建。四组按顺序执行，均使用隔离 PostgreSQL。基线读取 P5 的产品代码，与新版本共用当前测试脚本。
+
+```bash
+set -eu
+test -S "$MEMORY_VECTOR_SOCKET"
+mkdir -p .w7-runs/v072
+out=$(mktemp -d "$PWD/.w7-runs/v072/p55.XXXXXX")
+export W6_TEST_RELEVANCE=1 W6_RELEVANCE_SET=c W6_RELEVANCE_LOAD=1
+unset W6_RELEVANCE_COLD
+mkdir "$out/base"
+git archive b923fee src package.json | tar -x -C "$out/base"
+cp -R scripts "$out/base/"
+(
+  cd "$out/base"
+  sed '/^cd "\$(git rev-parse --show-toplevel)"/d' scripts/verify-workbench.sh > check.sh
+  W6_RELEVANCE_REPORT="$out/baseline.json" bash check.sh
+)
+W6_RELEVANCE_REPORT="$out/acceptance.json" bash scripts/verify-workbench.sh
+for run in cold cold2 cold3; do
+  W6_RELEVANCE_COLD=1 W6_RELEVANCE_REPORT="$out/$run.json" bash scripts/verify-workbench.sh
+done
+MEMORY_VECTOR_SOCKET= W6_RELEVANCE_REPORT="$out/fallback.json" bash scripts/verify-workbench.sh
+node scripts/p5-memory/compare-load.mjs "$out" > "$out/并发对照.csv"
+unset W6_TEST_RELEVANCE W6_RELEVANCE_SET W6_RELEVANCE_LOAD
+```
+
+[压测脚本](../../scripts/p5-memory/load.mjs)提前创建独立会话，在同一工作区内按 1、4、8、16 并发同步发起，每档 180 题。冷缓存组在新的测试进程中直接跑 16 并发，向量服务已预检，数据库与操作系统文件缓存未清空。每题计时含记忆准备和上下文构造，不含建会话、模型生成或网络首字。文件打开、文件属性检查、SQL（含事务控制）、向量连接均为每档总次数。累计耗时可能重叠，不能相加当作请求耗时。
+
+[对照脚本](../../scripts/p5-memory/compare-load.mjs)复核题集指纹、题号、评分和分位数，以 P5 串行结果检查每题主题顺序和回复语言，单列不可用。另核对显式搜索、范围隔离和修改、撤权、恢复、删除后的新旧会话。删除时保留磁盘文件，验证只有数据库中可见的记录才可召回。[本轮结果](../plan/0.7.2实施与验收.md#p55-记忆检索稳定性与性能优化)
