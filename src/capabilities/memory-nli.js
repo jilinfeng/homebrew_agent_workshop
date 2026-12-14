@@ -49,13 +49,24 @@ export function openFrame(text) {
 
 // Shared by automatic recall, directory packing and final verification.
 // Matching anchors supply a candidate only. They never prove equivalence.
+// Preserve the event attached to a date or required action. Entailment
+// alone can confuse opposite steps involving the same object.
+const qualifierAliases = new Map([
+  ["当日", "当天"],
+  ["返还", "归还"],
+  ["送回", "归还"],
+  ["交还", "归还"],
+  ["抵达", "到达"],
+  ["启程", "出发"],
+  ["领用", "领取"],
+]);
 function qualifiers(predicate) {
   return (
     predicate.match(
-      /向东|向西|向南|向北|向外|向内|里面|外面|上面|下面|上层|下层|开始|结束|先|最后|当天|当日|次日|昨日|本周|下周|本月|上月|下月|主要|重要/gu
+      /向东|向西|向南|向北|向外|向内|里面|外面|上面|下面|上层|下层|开始|结束|先|最后|当天|当日|次日|昨日|本周|下周|本月|上月|下月|主要|重要|借出|借入|借走|归还|返还|送回|交还|领取|领用|退回|寄出|发出|收件|发货|收货|签收|出发|启程|到达|抵达|入库|出库|转入|转出|开启|关停|生效|失效|入住|退房|入场|离场/gu
     ) ?? []
   )
-    .map((word) => (word === "当日" ? "当天" : word))
+    .map((word) => qualifierAliases.get(word) ?? word)
     .join("|");
 }
 export function frameMatch(left, right) {

@@ -91,3 +91,26 @@ test("closed predicates preserve qualifiers and separate completed tasks", () =>
     assert.notEqual(compareClaims(parseClaim(a), parseClaim(c)), "equivalent", c);
   }
 });
+
+test("opposite events sharing a subject and date cannot reach open verification", () => {
+  const subject = "借阅单";
+  const old = note(subject, "借阅单必须记录借出日期");
+  const prompt = "以后借阅单务必写明归还的日子";
+  assert.deepEqual(searchMemories([old], prompt, true, new Map([[old.id, 1]])), []);
+  for (const [a, b] of [
+    ["借出", "归还"],
+    ["借入", "借出"],
+    ["入库", "出库"],
+    ["退房", "入住"],
+    ["转入", "转出"],
+    ["启程", "抵达"],
+    ["发货", "收货"],
+    ["生效", "失效"],
+    ["签收", "寄出"],
+  ]) {
+    const statement = (event) => openFrame("记录表必须标明" + event + "日期");
+    assert.equal(frameMatch(statement(a), statement(b)), -1);
+    assert.equal(frameMatch(statement(b), statement(a)), -1);
+  }
+  assert.equal(frameMatch(openFrame("登记单必须写明归还日期"), openFrame("登记单务必注明交还的日子")), 1);
+});
