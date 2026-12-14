@@ -17,7 +17,9 @@ const normalize = (text) =>
     .trim()
     .replace(/[。.!！]$/u, "")
     .replace(/^(?:请记住,? *)?(?:以后|今后|长期)?,? */u, "");
-const strength = (word) => ({ 务必: "必须", 一定要: "必须", 一定得: "必须", 首选: "优先" })[word] ?? word;
+const strength = (word) =>
+  ({ 尽可能: "尽量", 只允许: "只能", 务必: "必须", 一定要: "必须", 一定得: "必须", 首选: "优先" })[word] ??
+  word;
 
 // A high entailment score cannot resolve negation, numeric bounds,
 // conjunctions, changed conditions, direction, exceptions or corrections.
@@ -87,7 +89,116 @@ export function competingNote(note, id, names) {
   return note.id !== id && names.some((n) => note.title.includes(n) || note.content.includes(n));
 }
 
-export function openPair(item, old, plan, legacyTitle) {
+// Evidence is an ordered partition, never a model-authored paraphrase.
+// Every character (except the durable prefix) must come from the bound note
+// or source. The five fields are condition, subject, modality, attribute, value.
+export function groundedSlots(slots, old, item) {
+  if (!Array.isArray(slots) || slots.length !== 2) return false;
+  return slots.every(
+    (fields, i) =>
+      Array.isArray(fields) &&
+      fields.length === 5 &&
+      fields.every((part) => typeof part === "string") &&
+      fields[1] &&
+      fields[4] &&
+      fields.join("") === normalize(i ? item.text : old.content)
+  );
+}
+
+const scopes = new Set([
+  "",
+  "工作日",
+  "周末",
+  "线上",
+  "线下",
+  "国内",
+  "国际",
+  "室内",
+  "室外",
+  "本地",
+  "云端",
+]);
+const modes = new Set(["", "必须", "尽量", "最好", "优先", "只能", "偏好", "需要", "默认", "应当"]);
+const unsafePart =
+  /室内|室外|室温|平日|节假日|每天|每晚|本月|本周|上月|下月|早上|下午|早晚|季节|早间|晚间|早于|晚于|部分|所有|全部|任何|稍微|偶尔|一般|特殊|附加|额外|至少|强制|尽量|限|改|换成|先|再|以及|除外|以外|同时|只有|才|若|则|时$|[吗呢]$|什么|哪|多久|怎么|如何|多少|是否|谁/u;
+
+function slotFrame([scope, name, word, attribute, value]) {
+  const modal = strength(word);
+  const predicate = attribute + value;
+  if (
+    !scopes.has(scope) ||
+    !modes.has(modal) ||
+    !/^[\p{Script=Han}]{2,16}$/u.test(name) ||
+    !/^[\p{Script=Han}]{2,32}$/u.test(predicate) ||
+    value.length < 2 ||
+    attribute.length > 10 ||
+    (!modal && !attribute)
+  )
+    return;
+  // Don't let a fabricated slot boundary split a negation or qualifier.
+  const rest = (name + predicate).replace(/纪要|担当者|摘要|概要|便当|要点/gu, "词");
+  if (
+    /[增减换禁删撤停拒]|移出|减去|扣除|退订|去掉|打开|关上|闭合|停用|启用|取消|推迟|延迟|提前|去除|保密|替代|替换|大小|左右|输入|输出|上升|下降|成功|失败/u.test(
+      rest
+    )
+  )
+    return;
+  if (unsafePart.test(rest) || disqualifiers.some((re) => re.test(rest))) return;
+  const names = new Set([name, ...(structureNames(name) ?? []), ...phraseNames(name)]);
+  return {
+    scope,
+    name,
+    names,
+    modal,
+    attribute,
+    value,
+    predicate,
+    sentence: scope + name + modal + predicate,
+  };
+}
+
+function slotPair(slots, old) {
+  const [a, b] = slots.map(slotFrame);
+  if (
+    !a ||
+    !b ||
+    a.scope !== b.scope ||
+    a.modal !== b.modal ||
+    (old.title !== a.scope + a.name && old.title !== a.name) ||
+    qualifiers(a.sentence) !== qualifiers(b.sentence) ||
+    qualifiers(a.predicate) !== qualifiers(b.predicate)
+  )
+    return;
+  // Keep the original subject boundary when an independent parser knows it.
+  for (const [i, f] of [a, b].entries()) {
+    const parsed = openFrame(slots[i].slice(1).join(""));
+    if (parsed && (parsed.name !== f.name || parsed.modal !== f.modal)) return;
+  }
+  const pairs = [
+    [a.sentence, b.sentence],
+    [a.predicate, b.predicate],
+  ];
+  const thresholds = [0.995, 0.97];
+  if (a.name !== b.name && !(a.names.has(b.name) && b.names.has(a.name))) {
+    // A known object must not be silently reclassified as another. For
+    // unknown objects compare subjects in isolation from the shared value.
+    if (a.names.size > 1 || b.names.size > 1 || a.name.includes(b.name) || b.name.includes(a.name)) return;
+    pairs.push([a.name, b.name]);
+    thresholds.push(0.99);
+  }
+  if (a.value !== b.value && (a.attribute || b.attribute)) {
+    if (a.value.includes(b.value) || b.value.includes(a.value)) return;
+    pairs.push([a.value, b.value]);
+    thresholds.push(0.97);
+  }
+  return {
+    names: [...new Set([...a.names, ...b.names, a.scope + a.name, b.scope + b.name])],
+    pairs,
+    thresholds,
+  };
+}
+
+export function openPair(item, old, plan, legacyTitle, slots) {
   if (
     !item.explicit ||
     item.kind !== old.kind ||
@@ -100,8 +211,22 @@ export function openPair(item, old, plan, legacyTitle) {
     return;
   const left = openFrame(old.content);
   const right = openFrame(item.text);
-  if (frameMatch(left, right) !== 1 || (!left.names.has(old.title) && old.title !== legacyTitle)) return;
-  const names = [...new Set([...left.names, ...right.names])];
+  let candidate;
+  if (slots) {
+    if (!groundedSlots(slots, old, item)) return;
+    candidate = slotPair(slots, old);
+    if (!candidate) return;
+  } else {
+    if (frameMatch(left, right) !== 1 || (!left.names.has(old.title) && old.title !== legacyTitle)) return;
+    candidate = {
+      names: [...new Set([...left.names, ...right.names])],
+      pairs: [
+        [left.sentence, right.sentence],
+        [left.predicate, right.predicate],
+      ],
+    };
+  }
+  const { names } = candidate;
   // Also check unbatched signals and read-only neighbours. Their text never
   // goes to inference. A competing signal is a veto, not another vote.
   if (
@@ -109,13 +234,7 @@ export function openPair(item, old, plan, legacyTitle) {
     plan.catalog.some((m) => competingNote(m.note, old.id, names))
   )
     return;
-  return {
-    names,
-    pairs: [
-      [left.sentence, right.sentence],
-      [left.predicate, right.predicate],
-    ],
-  };
+  return candidate;
 }
 
 // Both directions on the whole sentence AND on the remaining action.
@@ -123,6 +242,7 @@ export function openPair(item, old, plan, legacyTitle) {
 export async function checkPairs(candidates) {
   if (!candidates.length || candidates.length > 16) return [];
   const pairs = candidates.flatMap((c) => c.pairs);
+  if (pairs.length > 32) return [];
   const rows = await localScores(process.env.MEMORY_NLI_SOCKET, JSON.stringify(pairs) + "\n", 1500, 8192);
   if (
     rows.length !== pairs.length ||
@@ -132,7 +252,12 @@ export async function checkPairs(candidates) {
     )
   )
     return [];
-  return candidates.map(
-    (_, i) => rows[2 * i].every((s) => s >= 0.995) && rows[2 * i + 1].every((s) => s >= 0.97)
-  );
+  let offset = 0;
+  return candidates.map((candidate) => {
+    const start = offset;
+    offset += candidate.pairs.length;
+    return candidate.pairs.every((_, i) =>
+      rows[start + i].every((s) => s >= (candidate.thresholds?.[i] ?? (i ? 0.97 : 0.995)))
+    );
+  });
 }

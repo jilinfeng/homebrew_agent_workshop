@@ -168,6 +168,10 @@ export function parseStructure(text) {
     if (m) return claim("对齐", m[1] === "左右边界都排整齐" ? "两端对齐" : m[1], ["排版"]);
   }
   if (["午睡", "午休", "晨练", "冥想", "休息", "会议", "小组会", "通话", "跑步", "散步", "练琴", "阅读"].includes(subject)) {
+    if (rest.startsWith("每次")) {
+      const perSession = duration(rest.slice(2).replace(/^最少/u, "至少").replace(/^最长/u, "最多"));
+      if (perSession) return claim("单次时长", perSession);
+    }
     const value = duration(rest.replace(/^(?:的?(?:时长|时间))?(?:限定|定为|设为|为|是|设置为|设定为|设定成|设置成|设成)?/u, ""));
     if (value) return claim("时长", value, subject === "午睡" ? ["午休"] : []);
   }

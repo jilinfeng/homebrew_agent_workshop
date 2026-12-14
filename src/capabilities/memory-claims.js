@@ -109,6 +109,17 @@ export function supportsClaim(items, old, priorTitle) {
 
 // Only an already proven, explicit reinforcement can coexist with a second
 // automated note. Never select by similarity, recency or model confidence.
+function consistentWeights(a, b) {
+  const hard = a.strength === "必须" ? a : b;
+  const soft = hard === a ? b : a;
+  if (hard.strength !== "必须" || !["最好","尽量"].includes(soft.strength)) return false;
+  const parse = value => /^(低于|不超过|高于|至少)([1-9]\d*)(公斤|斤)$/u.exec(value);
+  const x = parse(hard.value), y = parse(soft.value);
+  if (!x || !y || x[3] !== y[3] || x[1] !== y[1]) return false;
+  // A softer target can be more ambitious, never relax a hard limit.
+  return ["低于","不超过"].includes(x[1]) ? Number(y[2]) < Number(x[2]) : Number(y[2]) > Number(x[2]);
+}
+
 export function compatibleNeighbour(target, neighbour) {
   if (!neighbour.sourceRun || neighbour.locked || neighbour.expired || neighbour.stage === "archived" ||
       target.kind !== neighbour.kind || (neighbour.summary && neighbour.summary !== neighbour.content)) return false;
@@ -119,8 +130,10 @@ export function compatibleNeighbour(target, neighbour) {
   // A hard and soft instruction agreeing on the exact same value are
   // compatible. Only the note whose modality matches the source gains a vote.
   if (a.strength !== b.strength)
-    return a.value === b.value && [a.strength, b.strength].every(v => ["必须","尽量","最好"].includes(v));
-  if (["照明", "动作顺序"].includes(a.attribute)) return a.value[0] !== b.value[0];
+    return (a.value === b.value && ([a.strength, b.strength].every(v => ["必须","尽量","最好"].includes(v)) ||
+      ["必须","优先"].every(v => [a.strength,b.strength].includes(v)))) ||
+      (a.attribute === "重量" && consistentWeights(a,b));
+  if (["照明", "动作顺序", "复核人数"].includes(a.attribute)) return a.value[0] !== b.value[0];
   if (a.attribute === "输出流") return a.value.slice(0,2) !== b.value.slice(0,2);
   // An upper and a lower bound may both apply. Require a nonempty interval
   // in the same normalized unit. Two upper bounds remain ambiguous.
