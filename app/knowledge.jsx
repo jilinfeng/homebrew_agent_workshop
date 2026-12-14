@@ -228,7 +228,12 @@ function Create({ api, projects, t, select, reload }) {
 function Library({ item, projects, api, t, reload, select }) {
   const id = item.id;
   const root = base + id + "/";
-  const [files, setFiles] = useState([]);
+  const [page, setPage] = useState(null);
+  const [position, setPosition] = useState(null);
+  const cursor = position?.generation === item.generation ? position?.offset ?? 0 : 0;
+  const setCursor = (offset) => setPosition({ generation: item.generation, offset });
+  const [retry, setRetry] = useState(0);
+  const files = page?.items ?? [];
   const [old, setOld] = useState([]);
   const [results, setResults] = useState(null);
   const [reader, setReader] = useState(null);
@@ -240,11 +245,16 @@ function Library({ item, projects, api, t, reload, select }) {
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     const ctrl = new AbortController();
-    api(root + "documents", { signal: ctrl.signal })
-      .then(setFiles)
-      .catch(() => {});
+    setPage(null);
+    api(root + "documents?cursor=" + cursor, { signal: ctrl.signal })
+      .then((result) => {
+        if (ctrl.signal.aborted) return;
+        if (cursor && !result.items.length) setCursor(0);
+        else setPage(result);
+      })
+      .catch(() => { if (!ctrl.signal.aborted) setPage({ failed: true }); });
     return () => ctrl.abort();
-  }, [api, root, item.checked_at, item.generation, item.enabled]);
+  }, [api, root, item.generation, item.enabled, cursor, retry]);
   useEffect(() => {
     if (!item.project_id)
       api("/api/workbench/files")
@@ -507,8 +517,21 @@ function Library({ item, projects, api, t, reload, select }) {
                     )}
                   </div>
                 )}
+                {(cursor > 0 || page?.next != null) && (
+                  <div className="kb-row kb-pager">
+                    <button disabled={!cursor} onClick={() => setCursor(Math.max(0, cursor - 50))}>
+                      {t("上一页", "Previous")}
+                    </button>
+                    <span>{Math.floor(cursor / 50) + 1}</span>
+                    <button disabled={page?.next == null} onClick={() => setCursor(page.next)}>
+                      {t("下一页", "Next")}
+                    </button>
+                  </div>
+                )}
                 <section className="kb-files">
-                  {files.length === 0 && <p>{t("暂无已收录文件", "No indexed files yet")}</p>}
+                  {!page ? <p>{t("正在读取…", "Loading…")}</p> : page.failed ?
+                    <button onClick={() => setRetry((n) => n + 1)}>{t("读取失败，重试", "Load failed, retry")}</button>
+                    : !files.length && <p>{t("暂无已收录文件", "No indexed files yet")}</p>}
                   {files.map((d) => (
                     <div className="kb-row" key={d.id}>
                       <button

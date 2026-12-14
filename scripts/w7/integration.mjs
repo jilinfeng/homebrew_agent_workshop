@@ -1,3 +1,4 @@
+import { LocalKnowledgeProvider } from "../../src/knowledge/providers.js";
 import { inspectSources, inspection } from "../../src/knowledge/inspection.js";
 // Use only an isolated migrated test cluster with two disposable accounts.
 import assert from "node:assert/strict";
@@ -8,7 +9,7 @@ import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import pg from "pg";
 import { database, rawDatabase, withDatabaseScope } from "../../src/database/client.js";
-import { changeCollection, collections, createCollection, replacementTarget, writeSource } from "../../src/knowledge/catalog.js";
+import { changeCollection, collection, collections, sourceToken, createCollection, replacementTarget, writeSource } from "../../src/knowledge/catalog.js";
 import { documents, search, readBlocks } from "../../src/knowledge/query.js";
 import { indexNext } from "../../src/knowledge/worker.js";
 import { createProject, projectFile, projectFileRoot } from "../../src/workbench/projects/projects.js";
@@ -108,6 +109,17 @@ async function verify(owner) {
     await withDatabaseScope(b, async () => {
       await assert.rejects(inspection(b.workspaceId, id), /knowledgeSourceUnavailable/);
     });
+    await put("长文.md", "甲".repeat(1363) + "特殊例外约定" + "乙".repeat(12000) + "尾部条款");
+    await inspectSources(w, id, "特殊例外约定");
+    await worker();
+    const match = (await inspection(w,id)).rows.find(d => d.path.endsWith("长文.md"));
+    assert.equal(match.matches, 1);
+    const last = (await search(w, id, "尾部条款")).hits[0];
+    assert.ok(last.ordinal > 0);
+    assert.match((await readBlocks(w,last)).blocks[0].body, /尾部条款/);
+    const longDoc = (await documents(w,id)).find(d=>d.id === last.document_id);
+    await writeSource(w,id,"长文.md",null,longDoc.sourceToken);
+    await worker();
     const first = (await search(w, id, "冷链免收")).hits[0];
     assert.equal(first.path, run + "/docs/制度.md");
     assert.match((await readBlocks(w, first)).blocks[0].body, /两次/);
@@ -193,6 +205,61 @@ async function verify(owner) {
     await assert.rejects(readBlocks(w, active), /knowledgeSourceUnavailable/);
     await changeCollection(w, id, "remove", {});
     await rm(folder, { recursive: true });
+    const provider = new LocalKnowledgeProvider(w);
+    const library = await createCollection(w, { name: "分页测试", directory: run });
+    await mkdir(folder, { recursive: true });
+    for (const size of [100, 200]) {
+      await Promise.all(Array.from({length:100}, (_,i) => writeFile(
+        join(folder, String(size+i) + (i%2 ? ".txt" : ".md")), "分页样本")));
+      await changeCollection(w, library.id, "sync", {});
+      await worker();
+      const all = [];
+      let cursor = 0;
+      do {
+        const page = await provider.listDocuments(library.id,cursor);
+        assert.equal(page.items.length,50);
+        all.push(...page.items);
+        cursor = page.next;
+      } while (cursor !== null);
+      assert.equal(new Set(all.map(d=>d.id)).size,size);
+      assert.deepEqual(all.map(d=>d.path), all.map(d=>d.path).sort());
+      const bytes = value => Buffer.byteLength(JSON.stringify(value));
+      // Reproduce the old unpaged metadata query on exactly the same snapshot.
+      async function unpaged() {
+        await collection(w,library.id);
+        const {rows} = await database().query(
+          `SELECT id,revision_id,path,size,state,issue,coverage,updated_at,version
+           FROM kb_documents WHERE workspace_id=$1 AND collection_id=$2 ORDER BY path`,[w,library.id]);
+        return rows.map(({version,...doc})=>({...doc,sourceToken:sourceToken(library.id,doc.path,version)}));
+      }
+      assert.deepEqual(await unpaged(),all);
+      for (const offset of [null,0,50]) {
+        const timings = [];
+        let page;
+        for (let i=0; i<20; i++) {
+          const start = performance.now();
+          page = offset===null ? await unpaged() : await provider.listDocuments(library.id,offset);
+          timings.push(performance.now()-start);
+        }
+        timings.sort((a,b)=>a-b);
+        console.log("list", {size,offset,fullBytes:bytes(all),pageBytes:bytes(page),
+          p50:timings[9].toFixed(2),p95:timings[18].toFixed(2)});
+      }
+      await inspectSources(w,library.id,"分页样本");
+      await worker();
+      const last = await inspection(w,library.id,size-25);
+      assert.equal(last.counts.hit,size/2); // Unsupported .txt files remain visible without evidence.
+      assert.equal(last.rows.length,25);
+      assert.equal(last.rows[0].document_id,all[size-25].id);
+      assert.equal((await inspection(w,library.id,size)).rows.length,0);
+    }
+    await writeFile(join(folder,"100.md"),"已修改");
+    const stale = await inspection(w,library.id);
+    assert.equal(stale.counts.hit,100);
+    assert.equal(stale.rows[0].status,"unchecked");
+    assert.equal(stale.rows[0].ordinal,null);
+    await changeCollection(w,library.id,"remove",{});
+    await rm(folder,{recursive:true});
     for (const git of [false, true]) {
       const p = await createProject(w, {
         name: run + git,

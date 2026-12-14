@@ -32,7 +32,7 @@ const scan = async () => {
 const put = async (name, body) => {
   const path = name + ".md";
   const bytes = Buffer.from("# " + name + "\n" + body);
-  if ((await api(root + "documents")).some((d) => d.path === id + "/" + path))
+  if ((await api(root + "documents")).items.some((d) => d.path === id + "/" + path))
     await replaceSource(api, root, path, bytes);
   else await api(root + "upload?path=" + path, bytes);
   await scan();
@@ -109,7 +109,7 @@ try {
   const fresh = updated.pages.find((p) => p.content.title === "Refund");
   assert.equal(fresh.note, "人工批注");
   assert.deepEqual(fresh.content.aliases, []);
-  const service = (await api(root + "documents")).find((d) => d.path.endsWith("/Service.md"));
+  const service = (await api(root + "documents")).items.find((d) => d.path.endsWith("/Service.md"));
   await api(root + "delete-file", { path: "Service.md", sourceToken: service.sourceToken });
   await scan();
   assert.equal((await wiki()).pages.length, 1);
@@ -169,6 +169,49 @@ try {
     [id]
   );
   assert.deepEqual(totals, { n: calls.length, unknown: 1 });
+  // Replacing a revision kept the note above. Adding a different document to
+  // the very same topic slot must not inherit that note or its alias filter.
+  await put("Refund-extra", "另一个文件");
+  await edit("refresh");
+  const changed = await run();
+  assert.equal(changed.pages[0].topic, page.topic);
+  assert.equal(changed.pages[0].note, null);
+  assert.equal(changed.detached[0].note, "人工批注");
+  await edit("correct", { topic: page.topic, version: changed.pages[0].version, note: "新组", blocked: [] });
+  const other = await wiki();
+  assert.equal(other.pages[0].note, "新组");
+  await api(root + "wiki", { op: "dismiss", annotationId: other.pages[0].annotation_id }, 404);
+  await edit("dismiss", { annotationId: other.detached[0].annotation_id });
+  assert.equal((await wiki()).detached.length, 0);
+  await api(root + "wiki", { op: "correct", topic: page.topic, version: page.version,
+    note: "过期页面", blocked: [] }, 404);
+  // Six documents in one topic prefix. Removing a first-group file moves
+  // the sixth file into its slot. Reusing the old name creates a new ID.
+  for (let i = 1; i <= 4; i++) await put("Refund-part" + i, "分组测试");
+  await edit("refresh");
+  await run();
+  const six = await run();
+  assert.equal(six.remaining, 0);
+  const group = six.pages.find(p => p.docs.length === 5);
+  await edit("correct", { topic: group.topic, version: group.version, note: "前五份", blocked: group.content.aliases });
+  const firstSource = group.docs[0];
+  const docs = (await api(root + "documents")).items;
+  const removed = docs.find(d => d.id === firstSource.document_id);
+  const path = removed.path.slice(id.length + 1);
+  await api(root + "delete-file", { path, sourceToken: removed.sourceToken });
+  await scan();
+  await edit("refresh");
+  const five = await run();
+  assert.equal(five.pages.length, 1);
+  assert.equal(five.pages[0].note, null);
+  assert.ok(five.detached.some(a => a.note === "前五份"));
+  await put(path.slice(0, -3), "同名新文档");
+  await edit("refresh");
+  await run();
+  const recreated = await run();
+  assert.equal(recreated.remaining, 0);
+  assert.ok(recreated.pages.every(p => !p.note && p.content.aliases.length));
+  assert.ok(recreated.detached.some(a => a.note === "前五份"));
   console.log("Wiki integration passed", totals);
 } finally {
   server.close();

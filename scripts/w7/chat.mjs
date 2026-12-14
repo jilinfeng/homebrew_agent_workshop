@@ -181,11 +181,11 @@ try {
     title: "知识库自动问答",
     topic: "冷链",
     model: "qwen",
-    knowledge: only,
     kind: "once",
     fireAt: new Date(Date.now() + 3500).toISOString(),
   };
   await api("automations/tasks", request);
+  await api("automations/tasks/" + task + "/execution", { keepInputs: true, knowledge: only });
   const history = async () => (await api("automations")).runs.filter((r) => r.task_id === task);
   const first = await until(
     async () => (await history()).find((r) => r.source === "once" && ["failed", "completed"].includes(r.status)),
@@ -211,7 +211,7 @@ try {
   assert.equal(renamed.status, "completed", renamed.error);
   const waiting = await submit("请查冷链并审批", { mode: "auto" });
   const approval = await until(async () => (await waiting.get()).approval);
-  const [old] = await api(path + "documents");
+  const [old] = (await api(path + "documents")).items;
   await api(path + "upload?path=service.md&replace", Buffer.from("未确认"), 409);
   await replaceSource(api, path, "service.md", Buffer.from("新条款"));
   await api(path + "delete-file", { path: "service.md", sourceToken: old.sourceToken }, 409);

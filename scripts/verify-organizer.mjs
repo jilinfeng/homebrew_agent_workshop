@@ -342,6 +342,78 @@ try {
   const cotton = await find("上衣");
   assert.equal(cotton.stage, "active");
   assert.deepEqual(new Set(cotton.evidence), new Set([weakFirst,weakSecond]));
+  // One new explicit paraphrase can change lifetime. Losing its source must
+  // restore the original weak evidence without changing the stored Markdown.
+  const moreProjectChats = [randomUUID(),randomUUID()];
+  for (const id of moreProjectChats) {
+    await admin.query("INSERT INTO p1_sessions(id,workspace_id,title,project_id) VALUES($1,$2,'language',$3)",[id,w,project]);
+  }
+  const languageNote = async () => (await scoped(() => listMemories(w,project))).find(m => m.title === "回复语言");
+  const weakLanguage = [];
+  for (const chat of [projectChat,moreProjectChats[0]]) weakLanguage.push(await turn("请用英文回答", chat));
+  await admin.query("UPDATE memory_pending SET queued=now()-interval '25 hours'");
+  await expire();
+  reply = () => [{op:"ADD",refs:["S1"]}];
+  assert.equal(await check(),"sent");
+  const initial = await languageNote();
+  assert.equal(initial.stage,"active");
+  const support = await turn("以后用英语回复",moreProjectChats[1]);
+  await expire();
+  reply = p => [{op:"REINFORCE",refs:["S1"],target:target(p,"回复语言")}];
+  assert.equal(await check(),"sent");
+  const reinforced = await languageNote();
+  assert.equal(reinforced.stage,"long");
+  assert.equal(reinforced.deadline,null);
+  assert.equal(reinforced.hash,initial.hash);
+  assert.equal(reinforced.revision,initial.revision);
+  assert.deepEqual(new Set(reinforced.evidence),new Set([...weakLanguage,support]));
+  assert.deepEqual(reinforced.explicitEvidence,[support]);
+  await admin.query("DELETE FROM p1_runs WHERE id=$1",[support]);
+  const demoted = await languageNote();
+  assert.equal(demoted.stage,"active");
+  assert.deepEqual(new Set(demoted.evidence),new Set(weakLanguage));
+  assert.equal(demoted.standing,false);
+  assert.ok(demoted.deadline);
+  assert.equal((await find("回复语言")).content,"默认使用简体中文回复");
+  await turn("以后用英语回复",moreProjectChats[1]);
+  await expire();
+  beforeReply = () => admin.query("INSERT INTO memory_blocks(workspace_id,topic,permanent) VALUES($1,$2,true)",
+    [w,memoryTopic(project,"语言")]);
+  assert.equal(await check(),"sent");
+  assert.deepEqual(await languageNote(),demoted);
+  beforeReply = null;
+  await turn("以后用英语回复",moreProjectChats[1]);
+  await expire();
+  const beforeBlocked = calls.length;
+  await check();
+  assert.equal(calls.length,beforeBlocked);
+  assert.deepEqual(await languageNote(),demoted);
+  console.log("Verified equivalent evidence, lifetime demotion, project boundary and in-flight alias block");
+  // A high-confidence paraphrase of a different object must not vote.
+  const retention = async () => (await scoped(() => listMemories(w,project))).find(m => m.title === "备份保留期");
+  const savedBackup = await turn("以后备份必须保留八天",projectChat);
+  await expire();
+  reply = () => [{op:"ADD",refs:["S1"]}];
+  assert.equal(await check(),"sent");
+  const backup = await retention();
+  assert.deepEqual(backup.evidence,[savedBackup]);
+  reply = p => [{op:"REINFORCE",refs:["S1"],target:target(p,"备份保留期")}];
+  for (const text of ["以后日志必须保留八天", "以后本地备份必须保留八天", "以后备份尽量保留八天"]) {
+    await turn(text,moreProjectChats[0]);
+    await expire();
+    assert.equal(await check(),"sent");
+    assert.deepEqual(await retention(),backup);
+  }
+  const equivalent = await turn("今后备份文件一定要保存8日",moreProjectChats[1]);
+  await expire();
+  assert.equal(await check(),"sent");
+  const supported = await retention();
+  assert.deepEqual(new Set(supported.evidence),new Set([savedBackup,equivalent]));
+  assert.equal(supported.hash,backup.hash);
+  assert.equal(supported.revision,backup.revision);
+  await admin.query("DELETE FROM p1_runs WHERE id=$1",[equivalent]);
+  assert.deepEqual((await retention()).evidence,[savedBackup]);
+  console.log("Structured retention evidence verified across object, scope, modality and source deletion");
   // Invalid references still settle as failures and trip the model breaker.
   reply = () => [{op:"ADD",refs:["S99"]}];
   for (let i = 0; i < 3; i++) {

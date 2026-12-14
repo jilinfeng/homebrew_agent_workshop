@@ -43,8 +43,15 @@ function executionPayload({ projectId, inputs, knowledge }) {
 function EditExecution({ task, projects, locale, api, busy, onSave }) {
   const [value, onChange] = useState({ projectId: task.project_id, inputs: task.inputs,
     knowledge: task.kb_scope ? { mode: "only", ids: task.kb_scope.sources.map(s => s.id) } : undefined });
-  return <form className="automation-form" onSubmit={(event) => { event.preventDefault(); onSave(executionPayload(value)); }}>
-    <TaskExecution {...{ projects, locale, api, value, onChange, busy }} />
+  function submit(event) {
+    event.preventDefault();
+    if (task.kb_scope && value.knowledge?.mode !== "only" && !value.projectId && !value.inputs.length &&
+        !window.confirm(locale === "en" ? "Without a library this task will run as an online briefing. Continue?"
+          : "取消选库后，此任务将改为联网简报。确认保存？")) return;
+    onSave(projects ? executionPayload(value) : { knowledge: value.knowledge, keepInputs: true });
+  }
+  return <form className="automation-form" onSubmit={submit}>
+    {projects && <TaskExecution {...{ projects, locale, api, value, onChange, busy }} />}
     <KnowledgePicker scheduled {...{api,locale,busy}} model={task.model} projectId={value.projectId}
       choice={value.knowledge} change={knowledge=>onChange({...value,knowledge})} />
     <button type="submit" className="automation-primary" disabled={busy}>{executionCopy[locale].saved}</button>
@@ -257,8 +264,8 @@ export default function AutomationPanel({ api, locale, models, highlight, onShow
                   {task.inputs?.length > 0 && <p>{runCopy.inputs} · {task.inputs.map(({ name, sha256 }) => `${name} (${sha256.slice(0, 8)})`).join(" · ")}</p>}
                 </div>
                 <div className="automation-controls">
-                  {projects && !task.script_id && <button type="button" className="automation-button"
-                    aria-expanded={editing === task.id} onClick={() => setEditing(editing === task.id ? null : task.id)}>{runCopy.configure}</button>}
+                  {!task.script_id && (projects || (!task.skill_version_id && !task.input_artifacts.length)) && <button type="button" className="automation-button"
+                    aria-expanded={editing === task.id} onClick={() => setEditing(editing === task.id ? null : task.id)}>{projects ? runCopy.configure : locale === "en" ? "Configure libraries" : "配置知识库"}</button>}
                   {task.kind !== "manual" && task.status !== "finished" && (
                     <button type="button" className="automation-button" disabled={busy}
                       onClick={() => update(`${endpoint}/tasks/${task.id}/${task.status === "paused" ? "resume" : "pause"}`, {})}>
@@ -271,7 +278,7 @@ export default function AutomationPanel({ api, locale, models, highlight, onShow
                   </button>
                 </div>
               </div>
-              {projects && editing === task.id && <EditExecution key={task.id} {...{ task, projects, locale, api, busy }}
+              {editing === task.id && <EditExecution key={task.id} {...{ task, projects, locale, api, busy }}
                 onSave={(payload) => update(`${endpoint}/tasks/${task.id}/execution`, payload, () => setEditing(null))} />}
             </li>
           ))}</ul> : <p className="automation-empty">{copy.none}</p>

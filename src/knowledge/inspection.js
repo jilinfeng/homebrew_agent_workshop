@@ -37,7 +37,7 @@ export async function inspectBatch(job, signal) {
      WHERE j.lease=$1 AND j.expires>now() AND j.requested=$2 AND j.inspection=$3
        AND d.checked IS DISTINCT FROM $3 AND d.state IN ('ready','partial') ORDER BY d.path LIMIT 10
    ), counts AS (
-     SELECT p.id,p.revision_id,min(b.ordinal) AS first_match,count(b.ordinal) AS matches
+     SELECT p.id,p.revision_id,min(b.ordinal) AS first_match,count(DISTINCT coalesce(b.origin,b.ordinal)) AS matches
      FROM pending p LEFT JOIN kb_blocks b
        ON (b.workspace_id,b.collection_id,b.document_id,b.revision_id)=(p.workspace_id,p.collection_id,p.id,p.revision_id)
        AND strpos(lower(b.body),lower($4))>0
@@ -71,39 +71,36 @@ export async function inspection(workspace, id, offset = 0) {
     [id]
   );
   if (!job?.inspection) return null;
-  const { rows } = await database().query(
-    `SELECT collection_id,id AS document_id,revision_id,path,state,issue,
-   checked,first_match AS ordinal,matches FROM kb_documents WHERE collection_id=$1 ORDER BY path`,
-    [id]
+  // Summaries describe the indexed snapshot. Only open sources for the
+  // displayed page. A stale row cannot confer access even if counts lag.
+  const { rows: [{ counts, docs: rows, total }] } = await database().query(
+    `WITH snapshot AS (
+       SELECT collection_id,id AS document_id,revision_id,path,state,issue,first_match AS ordinal,matches,
+         CASE WHEN state NOT IN ('ready','partial') THEN state
+              WHEN checked IS DISTINCT FROM $2 THEN 'unchecked'
+              WHEN matches>0 THEN 'hit' WHEN state='partial' THEN 'partial' ELSE 'miss' END AS status
+       FROM kb_documents WHERE collection_id=$1
+     ), stats AS (SELECT status,count(*) AS n FROM snapshot GROUP BY status),
+     page AS (SELECT * FROM snapshot ORDER BY path,document_id LIMIT 25 OFFSET $3)
+     SELECT coalesce(jsonb_object_agg(status,n),'{}') AS counts,coalesce(sum(n),0)::int AS total,
+       (SELECT coalesce(jsonb_agg(page ORDER BY path,document_id),'[]') FROM page) AS docs FROM stats`,
+    [id,job.inspection,offset]
   );
-  const counts = {};
   for (const doc of rows) {
-    let status = doc.state;
-    if (["ready", "partial"].includes(status)) {
-      status =
-        doc.checked !== job.inspection
-          ? "unchecked"
-          : doc.matches
-            ? "hit"
-            : doc.state === "partial"
-              ? "partial"
-              : "miss";
-      if (status !== "unchecked")
-        try {
-          await readVersion(workspace, doc);
-        } catch (error) {
-          if (error.status !== 404) throw error;
-          status = "unchecked";
-        }
+    if (["hit", "miss", "partial"].includes(doc.status)) {
+      try {
+        await readVersion(workspace, doc);
+      } catch (error) {
+        if (error.status !== 404) throw error;
+        doc.status = "unchecked";
+      }
     }
-    doc.status = status;
-    if (status !== "hit") {
+    if (doc.status !== "hit") {
       doc.ordinal = null;
       doc.matches = null;
     }
-    counts[status] = (counts[status] ?? 0) + 1;
   }
   const latest = await collection(workspace, id);
   if (latest.generation !== c.generation || latest.access_version !== c.access_version) throw unavailable();
-  return { ...job, counts, total: rows.length, rows: rows.slice(offset, offset + 25), offset };
+  return { ...job, counts, total, rows, offset };
 }

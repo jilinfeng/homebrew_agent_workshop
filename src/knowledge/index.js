@@ -80,16 +80,47 @@ export function markdown(bytes, path) {
   return { title: title || path.split("/").at(-1), blocks };
 }
 
+// Keep a maximum-length inventory phrase searchable across a new boundary.
+// Count overlapping windows only once per original block during inspection.
+function* windows(block) {
+  if (Buffer.byteLength(block.body) <= 4096) {
+    yield block;
+    return;
+  }
+  const chars = Array.from(block.body);
+  let line = block.locator.start;
+  for (let start = 0; start < chars.length;) {
+    let end = start, boundary = start, bytes = 0;
+    while (end < chars.length && (bytes += Buffer.byteLength(chars[end])) <= 4096) {
+      if (/[。！？.!?\n]/u.test(chars[end])) boundary = end + 1;
+      end++;
+    }
+    if (end < chars.length && boundary - start >= (end - start) * 0.75) end = boundary;
+    const body = chars.slice(start,end).join("");
+    const locator = block.locator.kind === "lines"
+      ? { kind: "lines", start: line, end: line + (body.match(/\n/g)?.length ?? 0) }
+      : block.locator;
+    yield { ...block, body, locator };
+    if (end === chars.length) break;
+    const next = end - 159;
+    if (line) line += chars.slice(start,next).filter((c) => c === "\n").length;
+    start = next;
+  }
+}
+
 export function postings(parsed, path) {
   if (!parsed.blocks.length) throw new RequestError("emptyDocument", 400);
   const blocks = [];
   let bytes = 0;
-  for (const [ordinal, block] of parsed.blocks.entries()) {
-    const header = (parsed.title + " " + block.heading + " ").repeat(2);
-    const entry = { ...block, ordinal, ...posting(header + path + " " + block.body) };
-    bytes += Buffer.byteLength(JSON.stringify(entry));
-    if (bytes > 24 * 1024 ** 2) throw new RequestError("indexTooLarge", 413);
-    blocks.push(entry);
+  for (const [origin, original] of parsed.blocks.entries()) {
+    for (const block of windows(original)) {
+      if (blocks.length >= 8192) throw new RequestError("tooManyBlocks", 413);
+      const header = (parsed.title + " " + block.heading + " ").repeat(2);
+      const entry = { ...block, origin, ordinal: blocks.length, ...posting(header + path + " " + block.body) };
+      bytes += Buffer.byteLength(JSON.stringify(entry));
+      if (bytes > 24 * 1024 ** 2) throw new RequestError("indexTooLarge", 413);
+      blocks.push(entry);
+    }
   }
   return { blocks, bytes };
 }

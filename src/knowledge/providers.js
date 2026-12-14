@@ -14,8 +14,8 @@ export class LocalKnowledgeProvider {
   }
   async listDocuments(id, cursor = 0) {
     if (!Number.isSafeInteger(cursor) || cursor < 0) throw unavailable();
-    const rows = await documents(this.workspace, id);
-    return { items: rows.slice(cursor, cursor + 50), next: cursor + 50 < rows.length ? cursor + 50 : null };
+    const rows = await documents(this.workspace, id, cursor);
+    return { items: rows.slice(0, 50), next: rows.length > 50 ? cursor + 50 : null };
   }
   search(id, query) {
     return search(this.workspace, id, query);

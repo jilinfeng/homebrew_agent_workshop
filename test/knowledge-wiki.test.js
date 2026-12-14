@@ -13,6 +13,9 @@ test("wiki pages reject invented and truncated quotations, including wrong sourc
   });
   const good = choice("S1", "免收三次");
   assert.equal(checkPage(choice("S1"), samples).facts[0].quote, samples[0].body);
+  const overflow = JSON.parse(good.message.content);
+  overflow.facts = Array(9).fill(overflow.facts[0]);
+  assert.throws(() => checkPage({ ...good, message: { content: JSON.stringify(overflow) } }, samples), /invalid/);
   const wrapped = { ...good, message: { content: "```json\n" + good.message.content + "\n```\n" } };
   assert.deepEqual(checkPage(wrapped, samples), checkPage(good, samples));
   assert.throws(

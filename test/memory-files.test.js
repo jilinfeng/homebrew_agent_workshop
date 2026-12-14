@@ -42,7 +42,7 @@ test("chat prompt recalls personal and current project memories only", async (t)
       if (sql.includes("FROM memory_settings")) return { rows: [settings] };
       if (sql.includes("FROM p5_projects")) return { rowCount: rows.has(params[1]) ? 1 : 0 };
       if (sql.includes("SELECT id,revision FROM p3_memories")) return { rows: [rows.get(null), rows.get(params[1])] };
-      if (sql.includes("FROM p3_memories")) return { rows: [rows.get(params[1])] };
+      if (sql.includes("FROM p3_memories")) return { rows: params[1] ? [rows.get(params[1]), rows.get(null)] : [rows.get(null)] };
       return {};
     },
   }));
@@ -92,6 +92,18 @@ test("chat prompt recalls personal and current project memories only", async (t)
     assert.equal(Array.isArray(await invoke(resumed, "memory_search", { query: "周报" })), managing);
     const resumedRead = await invoke(resumed, "memory_read", { scope: "project", id: rows.get(project).id });
     assert.equal(resumedRead.content, managing ? "甲项目" : undefined);
+  }
+  for (const topic of ["周报", "什么是周报", "查看周报记忆"]) {
+    const memory = await load(project, true, topic);
+    const profile = {};
+    memory.bind(profile);
+    const failed = { role: "toolResult", toolName: "memory_read", isError: true };
+    const prepare = (...messages) => profile.prepareContext({ tools: memory.tools, messages },
+      { contextWindow: 16384, input: ["text"] });
+    const recovery = await prepare({ role: "user" }, failed);
+    assert.equal(activeTools(recovery).length, topic === "查看周报记忆" ? 3 : 1);
+    if (topic === "周报") assert.match(recovery.systemPrompt, /lookup failed/);
+    assert.equal(activeTools(await prepare(failed, { role: "user" })).length, topic === "什么是周报" ? 1 : 3);
   }
   settings.excluded = [project];
   assert.deepEqual((await load(project, true)).tools, []);

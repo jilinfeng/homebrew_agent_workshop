@@ -188,6 +188,19 @@ export default function KnowledgeWiki({ api, root, t, read }) {
               </form>
             </details>
           )}
+          {info.detached.length > 0 && <details>
+            <summary>{t("待核对的历史批注", "Annotations to review")} · {info.detached.length}</summary>
+            <p>{t("原分组已变化或来源无法核实。请将需要保留的内容复制到对应主题，再移除旧记录。",
+              "The sources changed or could not be verified. Copy any notes you need to a current topic before removal.")}</p>
+            {info.detached.map((item) => <article key={item.annotation_id}>
+              <p>{item.note}</p>
+              <small>{t("屏蔽别名", "Blocked aliases")} · {item.blocked.join(", ")}</small>
+              <button disabled={busy} onClick={() => {
+                if (confirm(t("永久移除此条历史批注与别名？", "Permanently remove this annotation and aliases?")))
+                  act("dismiss", { annotationId: item.annotation_id });
+              }}>{t("移除历史批注", "Remove annotation")}</button>
+            </article>)}
+          </details>}
           {info.pages.map((page) => (
             <details key={page.version}>
               <summary>
