@@ -1,3 +1,5 @@
+import { MemoryTrials } from "./memory-trials.jsx";
+import { memoryTrials } from "../../../src/admin/memory-trials.js";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { adminSession } from "../../../src/admin/auth.js";
@@ -13,6 +15,7 @@ export default async function EvaluationsPage() {
   const reports = await evaluationReports(session);
   return <AdminShell email={session.email} current="evaluations">
     <PageHeader title="固定回归评测" description="隔离环境的验收报告，按测试版本和执行时间归档。" />
+    <MemoryTrials initial={await memoryTrials(session)} />
     {reports.length ? reports.map((report) => <section className="admin-panel admin-detail" key={report.id}>
       <div className="admin-detail-header">
         <div><h2>{report.version}</h2><p><Timestamp date={new Date(report.recordedAt)} /></p></div>

@@ -58,14 +58,67 @@ async function chat(prompt, answer, reject = false) {
 }
 const memory = "capabilities/memory";
 const pending = async () => (await db.query("SELECT run_id FROM memory_pending WHERE workspace_id=$1", [workspaceId])).rows.map(r => r.run_id);
-async function dispatch(run) {
+const trialUrl = env.P5_TEST_URL + "/api/admin/operations/memory-trials";
+let admin;
+async function requestTrial(values = {}, status = 200) {
+  const res = await fetch(trialUrl, { method: "POST",
+    headers: { cookie: admin, origin: env.P5_TEST_URL, "Content-Type": "application/json" },
+    body: JSON.stringify({ workspace: workspaceId, project: null, idle: 0, account: 0, scope: 0, ...values }) });
+  assert.equal(res.status, status);
+  return (await res.json()).ticket;
+}
+async function trial(values, expected) {
+  const ticket = await requestTrial(values);
+  assert.ok(ticket);
+  for (let i = 0; i < 100; i++) {
+    const { rows: [row] } = await db.query(`SELECT t.result,a.change_summary->>'outcome' AS outcome
+      FROM workbench_scope.memory_trials t JOIN workbench_admin.audit a ON a.run_id=t.id
+      WHERE t.id=$1 AND a.action='memoryTrial'`, [ticket]);
+    if (!["queued", "running"].includes(row.result)) {
+      assert.equal(row.result, expected);
+      assert.equal(row.outcome, expected);
+      return;
+    }
+    await delay(150);
+  }
+  assert.fail("Worker did not finish manual dispatch");
+}
+async function dispatch(run, first = false) {
   assert.ok((await pending()).includes(run.id), "completed input missing from queue");
-  // Advance fixture timestamps only in this test database, never in the application.
-  await db.query("UPDATE memory_pending SET due=now()-interval '1 minute' WHERE workspace_id=$1", [workspaceId]);
-  await db.query("UPDATE p1_sessions SET updated_at=now()-interval '1 hour',last_finished=now()-interval '1 hour' WHERE last_finished IS NOT NULL");
-  await db.query("UPDATE workbench_usage.ledger SET created_at=now()-interval '25 hours' WHERE workspace_id=$1 AND run_type='memory'", [workspaceId]);
-  assert.equal(await checkMemories(AbortSignal.timeout(15000)), "sent");
+  // Only the isolated fixture advances the platform's one-minute model spacing.
+  // Session and candidate timestamps stay intact. Workspace/scope cooldowns use the product mechanism.
+  if (!first) await db.query("UPDATE workbench_usage.ledger SET created_at=now()-interval '61 seconds' WHERE workspace_id=$1 AND run_type='memory'", [workspaceId]);
+  if (first) {
+    assert.equal(await checkMemories(AbortSignal.timeout(15000)), undefined);
+    await requestTrial({}, 409);
+    await db.query(`UPDATE "user" SET email='memory-eval-owner-a@example.test'
+      WHERE id=(SELECT user_id FROM p1_workspaces WHERE id=$1)`, [workspaceId]);
+    const page = await fetch(env.P5_TEST_URL + "/admin/evaluations", { headers: { cookie: admin } });
+    assert.ok((await page.text()).includes("记忆整理评测"));
+    const { items } = await (await fetch(trialUrl, { headers: { cookie: admin } })).json();
+    assert.equal(items.length, 1);
+    assert.equal(items[0].workspace, workspaceId);
+    await requestTrial({ idle: -1 }, 400);
+    await requestTrial({ project: randomUUID() }, 409);
+    await db.query("BEGIN");
+    for (const expected of [true, false]) {
+      const { rows: [row] } = await db.query("SELECT workbench_scope.request_memory_trial($1,NULL,0,0,0) AS ticket", [workspaceId]);
+      assert.equal(!!row.ticket, expected);
+    }
+    await db.query("ROLLBACK");
+    await trial({ idle: 1800 }, "notReady");
+    // Other fixture workspaces can still hold the global foreground guard.
+    const { rowCount } = await db.query("UPDATE p1_sessions SET last_finished=now() WHERE workspace_id<>$1", [workspaceId]);
+    assert.ok(rowCount);
+    await trial({}, "busy");
+    await db.query("UPDATE p1_sessions SET last_finished=now()-interval '3 minutes' WHERE workspace_id<>$1", [workspaceId]);
+  } else {
+    await trial({ account: 21600 }, "cooldown");
+    await trial({ scope: 43200 }, "cooldown");
+  }
+  await trial({}, "sent");
   assert.ok(!(await pending()).includes(run.id));
+  await requestTrial({}, 409);
   return api(memory);
 }
 try {
@@ -81,8 +134,14 @@ try {
   assert.deepEqual(await pending(), []);
   console.log("Manual refusal continued, was audited and did not enqueue");
 
+  assert.equal((await fetch(trialUrl, { headers: { cookie } })).status, 401);
+  const login = await fetch(env.P5_TEST_URL + "/api/admin/auth/sign-in/email", { method: "POST",
+    headers: { origin: env.P5_TEST_URL, "Content-Type": "application/json" },
+    body: JSON.stringify({ email: "ops@example.test", password: env.P5_TEST_ACCOUNT_PASSWORD }) });
+  admin = login.headers.getSetCookie().map(v => v.split(";")[0]).join("; ");
+  await requestTrial({}, 409);
   const first = await chat("以后我的购房候选清单先列楼层，再列总价。", "OK");
-  const created = (await dispatch(first)).find(m => m.title === "购房候选清单字段顺序");
+  const created = (await dispatch(first, true)).find(m => m.title === "购房候选清单字段顺序");
   assert.ok(created && !created.locked);
   const second = await chat("补一条我的习惯，往后列买房备选时，先写在几楼，后写整套多少钱。", "OK");
   const notes = (await dispatch(second)).filter(m => m.title === "购房候选清单字段顺序");
