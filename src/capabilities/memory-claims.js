@@ -1,3 +1,4 @@
+import { compatibleBounds, duration } from "./memory-quantity.js";
 import { parsePhrase, phraseVetoes } from "./memory-phrases.js";
 import { objectAliases, parseStructure } from "./memory-structure.js";
 
@@ -11,12 +12,17 @@ const currency = ["消费", "花销", "开支"];
 const timeouts = ["请求超时", "连接超时", "读取超时"].map((name) => [name]);
 const families = [language, style, temperature, distance, currency, ...timeouts];
 
-export function parseClaim(raw) {
-  if (!raw || raw.length > 160) return;
-  const sentence = raw
+function normalizeSentence(raw) {
+  return raw
     .normalize("NFKC")
     .trim()
-    .replace(/[。.!！]$/u, "");
+    .replace(/[。.!！]$/u, "")
+    .replace(/^请记住,? *(?=以后|今后)/u, "")
+    .replace(/^(以后|今后|请记住|长期),? */u, "$1");
+}
+export function parseClaim(raw) {
+  if (!raw || raw.length > 160) return;
+  const sentence = normalizeSentence(raw);
   const structured = parseStructure(sentence) ?? parsePhrase(sentence);
   if (structured) return structured;
   const text = sentence.replace(/^(?:以后|今后|请记住|长期)?(?:默认)?/u, "");
@@ -36,8 +42,20 @@ export function parseClaim(raw) {
   if (m) return fixed(distance, "长度单位", m[1] === "千米" ? "公里" : m[1]);
   m = text.match(/^(?:消费|花销)(?:统一)?(?:以|记成|按)(人民币|CNY|RMB|美元|USD)(?:计)?$/u);
   if (m) return fixed(currency, "币种", ["美元", "USD"].includes(m[1]) ? "USD" : "CNY");
-  m = text.match(/^(请求超时|连接超时|读取超时)(?:用|设为|为)([1-9][0-9]?)(分钟|秒)$/u);
-  if (m) return fixed(timeouts.find(([name]) => name === m[1]), "时长", Number(m[2]) * (m[3] === "分钟" ? 60 : 1));
+  m = text.match(/^(请求超时|连接超时|读取超时)(?:时间)?(?:用|设为|设置为|设成|为)(.+)$/u);
+  if (m) {
+    const value = duration(m[2]);
+    if (value) return fixed(timeouts.find(([name]) => name === m[1]), "时长", value);
+  }
+}
+
+// A shared subject can have several attributes. On an incomplete or
+// negative statement collect every possible veto, not just the first one.
+function possibleTopics(raw) {
+  if (!raw || raw.length > 160) return;
+  const text = normalizeSentence(raw);
+  const topics = new Set([...(phraseVetoes(text) ?? []), ...(objectAliases(text) ?? [])]);
+  if (topics.size) return [...topics];
 }
 
 export function aliasTitles(title, content, { barrier = false } = {}) {
@@ -50,8 +68,7 @@ export function aliasTitles(title, content, { barrier = false } = {}) {
   const family =
     (barrier ? claim?.titles : claim?.topics) ??
     claim?.titles ??
-    (content ? phraseVetoes(content) : undefined) ??
-    objectAliases(content) ??
+    possibleTopics(content) ??
     families.find((names) => names.includes(title) || names.includes(subject)) ??
     (veto.test(content) ? language : null);
   if (!family) return [title];
@@ -94,13 +111,10 @@ export function compatibleNeighbour(target, neighbour) {
   // compatible. Only the note whose modality matches the source gains a vote.
   if (a.strength !== b.strength)
     return a.value === b.value && [a.strength, b.strength].every(v => ["必须","尽量","最好"].includes(v));
-  if (a.attribute === "照明") return a.value[0] !== b.value[0];
+  if (["照明", "动作顺序"].includes(a.attribute)) return a.value[0] !== b.value[0];
   if (a.attribute === "输出流") return a.value.slice(0,2) !== b.value.slice(0,2);
   // An upper and a lower bound may both apply. Require a nonempty interval
   // in the same normalized unit. Two upper bounds remain ambiguous.
-  if (!["时长","层次","保留期"].includes(a.attribute)) return false;
-  const [min,max] = a.value.startsWith("至少") ? [a.value,b.value] : [b.value,a.value];
-  const low = /^至少(\d+)(分钟|天)?$/u.exec(min);
-  const high = /^最多(\d+)(分钟|天)?$/u.exec(max);
-  return !!low && !!high && low[2] === high[2] && Number(low[1]) <= Number(high[1]);
+  return (/(?:时长|间隔|超时时间)$/u.test(a.attribute) || ["间隔时间", "层次", "保留期"].includes(a.attribute)) &&
+    compatibleBounds(a.value,b.value);
 }

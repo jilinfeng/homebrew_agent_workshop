@@ -294,9 +294,19 @@ function lexicalScores(items, topic, preferences) {
 // Preserve event direction on follow-ups. A title is not proof of a vote.
 export function subjectHint(query, claim) {
   if (!query || !claim?.structured) return 0;
-  const names = claim.topics.map(t => t.slice(0, -claim.attribute.length));
+  const names = claim.names ?? claim.topics.map(t => t.slice(0, -claim.attribute.length));
   if (!names.some(n => n.length >= 2 && query.includes(n))) return 0;
-  if (claim.attribute === "照明") {
+  if (claim.attribute === "输出流") {
+    const failed = /失败|出错|报错/u.test(query);
+    const success = query.includes("成功");
+    if (failed !== success && !claim.value.startsWith(failed ? "失败" : "成功")) return -1;
+  }
+  if (/^(?:至少|最多)\d/u.test(claim.value)) {
+    const lower = /最少|至少|最低|最短|下限/u.test(query);
+    const upper = /最多|至多|最高|最长|上限/u.test(query);
+    if (lower !== upper && !claim.value.startsWith(lower ? "至少" : "最多")) return -1;
+  }
+  if (["照明", "动作顺序"].includes(claim.attribute)) {
     const phase = names.map(n => query.split(n)[1]?.match(/^之?(前|后)/u)?.[1]).find(Boolean);
     if (phase && !claim.value.startsWith(phase)) return -1;
   }
@@ -304,6 +314,14 @@ export function subjectHint(query, claim) {
 }
 
 export function searchMemories(items, topic, preferences = false, vectors) {
+  // A definition or arithmetic conversion may explicitly mention a saved
+  // subject. Only carry general response preferences into impersonal questions.
+  // Direct searches and requests to use a personal/project rule bypass this.
+  const question = topic.trim().replace(/^(?:请)?(?:帮我|帮忙)?/u, "");
+  if (preferences && !/我|咱|之前|上次|记得|偏好|习惯|默认|约定|记忆|项目|本库|团队|按原|以前|规则|按惯例|以后|今后/u.test(question) &&
+      /^(?:介绍一下|科普|解释一下|解释什么是|什么是|普通人|一般人|成年人)|换算(?:成|为)|等于多少/u.test(question)) {
+    return items.filter(m => m.kind === "preference" && generalPreference.test(m.title));
+  }
   const ranked = lexicalScores(items, topic, preferences);
   const parsed = (preferences || vectors?.size) && parseClaim(topic);
   const [best, second = 0] = vectors ? [...vectors.values()].sort((a,b) => b-a) : [];

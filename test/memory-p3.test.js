@@ -123,3 +123,71 @@ test("automatic recall rejects generic terms and wrong phases, while scoped prio
   assert.deepEqual(memorySelection([{ ...before, locked: true }, after], "以后出门之后开灯").refs, []);
   assert.deepEqual(memorySelection([{ ...before, projectId: "local" }, after], "以后出门之后开灯").refs, []);
 });
+
+test("P3.5 compares exact quantities, bounds and assignment syntax on unseen names", () => {
+  for (const [title, old, prompt, wrong] of [
+    [
+      "信标采样间隔",
+      "信标采样间隔至少一刻钟",
+      "请记住，今后将信标的采样间隔设置为不少于15 min",
+      "以后信标采样间隔至多15分钟",
+    ],
+    ["纪要字号", "纪要字号设为十二磅", "以后把纪要的字体大小设成12pt", "以后纪要字体大小是12px"],
+    ["练琴", "练琴时长上限为半小时", "以后练琴最多两刻钟", "以后练琴少于30分钟"],
+    [
+      "系统日志",
+      "系统日志缓存时长设为两周",
+      "以后系统日志的缓存时长设定为14日",
+      "以后系统日志缓存时长是14小时",
+    ],
+    ["页脚", "页脚左侧显示当前页的编号", "以后页面底端靠左印页码", "以后页面顶端靠左印页码"],
+    ["安装包", "安装包务必带校验和", "以后安装包必须附上checksum", "以后安装包尽量附带checksum"],
+    ["豆浆", "豆浆煮沸后再喝", "以后把豆浆煮沸后饮用", "以后豆浆加热后喝"],
+    ["游泳", "游泳结束马上淋浴", "以后游泳之后立刻淋浴", "以后游泳后淋浴"],
+    ["车站", "到站后先寄存行李", "今后抵达目的站第一件事是寄存箱包", "以后抵达机场后先寄存箱包"],
+    ["测试日志", "测试日志按周分割", "以后测试日志每周单独一个文件", "以后测试日志每天一个文件"],
+  ]) {
+    const target = note(title, old);
+    assert.equal(reinforce([target], prompt)[0]?.id, target.id, prompt);
+    for (const negative of [
+      wrong,
+      prompt + "除非另有规定",
+      prompt + "或保持原样",
+      prompt.replace(/以后|今后/u, "以后不要"),
+    ])
+      assert.deepEqual(reinforce([target], negative), [], negative);
+  }
+  for (const raw of ["约十分钟", "两三秒", "1m", "一小时左右", "半天", "0秒", "三个月", "1MS", "十几分钟"])
+    assert.equal(parseClaim("以后计量器等待时间为" + raw), undefined, raw);
+});
+
+test("same-name bounds must intersect and remain disambiguated in both recall directions", () => {
+  const lower = note("统计器重试间隔", "统计器重试间隔至少十五秒", "lower");
+  const upper = note("统计器重试间隔", "统计器重试间隔上限是1分钟", "upper");
+  const prompt = "今后统计器重试间隔不超过60s";
+  assert.equal(reinforce([upper, lower], prompt)[0]?.id, upper.id);
+  assert.deepEqual(reinforce([upper, { ...lower, content: "统计器重试间隔至少两分钟" }], prompt), []);
+  assert.equal(memorySelection([upper, lower], "统计器重试间隔最短多久").refs[0]?.id, lower.id);
+  assert.equal(memorySelection([lower, upper], "统计器重试间隔上限是多少").refs[0]?.id, upper.id);
+  assert.ok(
+    conflictingTopics(group("请记住，今后备份文件保存一周", "请记住，今后备份不要保存一周")).has("备份保留期")
+  );
+});
+
+test("general knowledge and conversions keep global style while personal and direct lookups still work", () => {
+  const saved = note("午睡时长", "午睡最多半小时");
+  const style = note("回复语言", "默认使用中文回复", "style");
+  const dense = new Map([["n", 0.98]]);
+  for (const query of ["什么是午睡", "普通人一天睡多久", "请帮我把十分钟换算成秒", "把午睡的30分钟换算成秒"]) {
+    assert.deepEqual(
+      memorySelection([saved, style], query, dense).refs.map((m) => m.id),
+      ["style"]
+    );
+    assert.equal(searchMemories([saved], query, false, dense)[0]?.id, saved.id);
+  }
+  assert.equal(memorySelection([saved], "把我约定的午睡时长换算成秒", dense).refs[0]?.id, saved.id);
+  const failure = note("脚本", "脚本出错时写stderr");
+  const success = note("脚本", "脚本成功时写stdout", "success");
+  assert.equal(memorySelection([failure, success], "脚本成功写到哪儿").refs[0]?.id, success.id);
+  assert.deepEqual(memorySelection([failure], "脚本成功写到哪儿", dense).refs, []);
+});

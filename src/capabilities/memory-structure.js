@@ -1,10 +1,14 @@
+import { bound, duration, integer } from "./memory-quantity.js";
+
 // Closed predicates only. Unknown modifiers, multiple predicates and incomplete
 // sentences must not acquire a positive interpretation from a matching noun.
 const objects = [
-  ["备份", "备份文件"], ["日志"], ["操作日志", "操作记录"], ["访问日志"], ["审计日志"],
+  ["备份", "备份文件"], ["日志"], ["操作日志", "操作记录"], ["构建日志"], ["测试日志"], ["运行日志"], ["访问日志"], ["审计日志"],
   ["报告"], ["讲义"], ["合同", "合约"], ["文档"], ["发票"], ["收据"],
-  ["包裹"], ["行李"], ["书单", "图书清单"], ["期刊目录"], ["照片", "相片"], ["录像"],
-  ["午睡", "中午小憩"], ["晨练"], ["午休"], ["冥想"], ["会议"], ["休息"],
+  ["包裹"], ["行李"], ["纸质书", "实体书", "实体读物"], ["电子书"], ["书单", "图书清单"], ["期刊目录"], ["照片", "相片"], ["录像"],
+  ["运动", "锻炼"], ["游泳"],
+  ["到站", "抵达目的站"], ["到机场", "抵达机场"], ["到酒店", "抵达酒店"],
+  ["午睡", "中午小憩", "午间小睡"], ["跑步", "跑步训练"], ["散步"], ["阅读"], ["练琴"], ["通话"], ["小组会", "小组会议"], ["晨练"], ["午休"], ["冥想"], ["会议"], ["休息"],
   ["目录", "章节索引"], ["导航"], ["菜单"], ["大纲"],
   ["头像", "个人资料图"], ["封面"], ["缩略图"], ["海报"], ["屏幕截图", "截屏", "截图"], ["设计稿"],
   ["幻灯片", "演示文稿"], ["手册"], ["库存", "存货"], ["工单"], ["队列"],
@@ -13,7 +17,7 @@ const objects = [
   ["日期", "日历标注"], ["文件名日期"], ["生效日期"], ["截止日期"],
   ["正文", "主体段落"], ["图注"], ["标题"], ["脚注"], ["摘要"],
   ["闹铃", "闹钟", "叫醒铃声"], ["铃声"], ["下课铃"], ["门铃"],
-  ["页脚", "每页底部"], ["页眉", "每页顶部"],
+  ["页脚", "每页底部", "页面底端"], ["页眉", "每页顶部", "页面顶端"],
   ["合并", "归并代码", "合并代码"], ["上线"], ["部署"], ["提交代码"],
   ["租车", "租用汽车"], ["购车", "购买汽车"],
   ["出差", "商务旅行"], ["旅行"], ["通勤"], ["发版", "发布"], ["订票", "买票"], ["订餐"],
@@ -27,16 +31,6 @@ const head = new RegExp(
 const strengthNames = new Map([
   ["一定要", "必须"], ["一定得", "必须"], ["务必", "必须"], ["首选", "优先"], ["不得", "禁止"],
 ]);
-
-function integer(text) {
-  if (/^[1-9][0-9]?$/u.test(text)) return Number(text);
-  if (text === "两") return 2;
-  if (!/^(?:[一二三四五六七八九]?十)?[一二三四五六七八九]?$/u.test(text) || !text) return;
-  const digit = (ch) => "零一二三四五六七八九".indexOf(ch);
-  if (!text.includes("十")) return digit(text);
-  const [tens, units] = text.split("十");
-  return (tens ? digit(tens) : 1) * 10 + (units ? digit(units) : 0);
-}
 
 // Split the verb and object around the frequency word. Do not normalize
 // "twice per fortnight" to "once per week" or infer a missing count.
@@ -80,15 +74,17 @@ export function objectAliases(text) {
   }
   const { aliases, scope, rest } = item;
   const attributes = [
+    ["动作顺序", /衣服|衣物|寄存|寄放|洗澡|淋浴/u],
     ["触发动作", /响|立刻|马上/u],
-    ["页码位置", /页码|序号/u],
+    ["拆分周期", /拆分|分割|一个文件/u],
+    ["页码位置", /页码|序号|编号/u],
     ["复核人数", /复核|检查/u],
     ["动力", /电动|电力|燃油/u],
     ["失败处理", /失败|不成功/u],
     ["照明", /灯/u],
     ["对齐", /对齐|排整齐/u],
     ["频率", /^每/u],
-    ["时长", /时长|分钟|小时|限定/u],
+    ["时长", /时长|分钟|小时|限定|上限|下限|最长|最短|秒|至少|最多|不超过/u],
     ["层次", /层|级|深度/u],
     ["比例", /宽高|比例|长宽/u],
     ["方向", /横版|竖版|宽大于高|高大于宽/u],
@@ -120,13 +116,24 @@ export function parseStructure(text) {
   }
 
   if (item.interval) return claim("频率", item.interval);
+  if (["运动", "游泳", "跑步", "晨练"].includes(subject)) {
+    const m = rest.match(/^(之前|前|之后|后|结束后?|完)(立刻|立即|马上)?(换衣服|更换衣物|更换身上穿的衣物|洗澡|淋浴)$/u);
+    if (m) {
+      const action = m[3].startsWith("更换") ? "换衣服" : m[3];
+      const phase = m[1].endsWith("前") ? "前" : "后";
+      return claim("动作顺序", phase + (m[2] ? "立即" : "") + action, ["洗护习惯", subject + phase]);
+    }
+  }
+  if (["到站", "到机场", "到酒店"].includes(subject) &&
+      /^(?:之?后)?(?:先|第一件事是)(?:寄存(?:行李|箱包)|把(?:行李|箱包)交给寄放处)$/u.test(rest))
+    return claim("动作顺序", "后先寄存行李", [subject === "到站" ? "车站" : subject.slice(1)]);
   if (["闹铃","铃声","下课铃","门铃"].includes(subject)) {
     const m=rest.match(/^响(?:起)?后(立刻|立即|马上)(起床|离开被窝|开灯|关灯|熄灯|开门)$/u);
     if(m)return claim("触发动作",({离开被窝:"起床",熄灯:"关灯"})[m[2]]??m[2]);
   }
   if (["页脚","页眉"].includes(subject)) {
-    const m=rest.match(/^(居中|正中央|靠左|靠右)(?:放|印|显示)(?:页码|该页的序号)$/u);
-    if(m)return claim("页码位置",m[1]==="正中央"?"居中":m[1]);
+    const m=rest.match(/^(居中|正中央|靠左|靠右|左侧|右侧)(?:放|印|显示|标出)(?:页码|(?:当前页|该页)的(?:序号|编号))$/u);
+    if(m)return claim("页码位置",({正中央:"居中",左侧:"靠左",右侧:"靠右"})[m[1]]??m[1]);
   }
   if (["合并","上线","部署","提交代码","发版"].includes(subject)) {
     const m=rest.match(/^之?(前|后)(必须|一定要|务必|尽量)?(?:有)?([0-9一二两三四五六七八九十]{1,3})(?:人|位人员)(?:复核|检查)$/u);
@@ -158,18 +165,13 @@ export function parseStructure(text) {
     const m = rest.match(/^(两端对齐|左对齐|右对齐|左右边界都排整齐|居中)$/u);
     if (m) return claim("对齐", m[1] === "左右边界都排整齐" ? "两端对齐" : m[1], ["排版"]);
   }
-  if (["午睡", "午休", "晨练", "冥想", "休息", "会议"].includes(subject)) {
-    const m = rest.match(/^(?:时长|时间)?(限定|定为|设为|为|最多|至少)?([0-9一二两三四五六七八九十]{1,3}|半)(分钟|分|小时|刻钟)$/u);
-    if (m && (integer(m[2]) || (m[2] === "半" && m[3] === "小时"))) {
-      const minutes = m[2] === "半" ? 30 : integer(m[2]) * ({ 小时: 60, 刻钟: 15 }[m[3]] ?? 1);
-      const bound = ["最多", "至少"].includes(m[1]) ? m[1] : "";
-      return claim("时长", bound + minutes + "分钟",
-        subject === "午睡" ? ["午休"] : []);
-    }
+  if (["午睡", "午休", "晨练", "冥想", "休息", "会议", "小组会", "通话", "跑步", "散步", "练琴", "阅读"].includes(subject)) {
+    const value = duration(rest.replace(/^(?:的?(?:时长|时间))?(?:限定|定为|设为|为|是|设置为|设成)?/u, ""));
+    if (value) return claim("时长", value, subject === "午睡" ? ["午休"] : []);
   }
   if (["目录", "导航", "菜单", "大纲"].includes(subject)) {
-    const m = rest.match(/^(?:深度|层数)?(最多|至少|上限为|下限为)([0-9一二两三四五六七八九十]{1,3})(层|级)$/u);
-    if (m && integer(m[2])) return claim("层次", (["最多", "上限为"].includes(m[1]) ? "最多" : "至少") + integer(m[2]));
+    const m = rest.match(/^(?:深度|层数)?(最多|至多|至少|上限[是为]|下限[是为]|不超过|不少于)([0-9一二两三四五六七八九十]{1,3})(层|级)$/u);
+    if (m && integer(m[2])) return claim("层次", bound(m[1]) + integer(m[2]));
   }
   if (["头像", "封面", "缩略图", "海报", "照片", "屏幕截图", "设计稿"].includes(subject)) {
     if (/^的?(?:宽高相等|(?:长宽|宽高)比(?:设为|为)(?:一比一|1比1))$/u.test(rest)) return claim("比例", "正方形");
@@ -185,12 +187,19 @@ export function parseStructure(text) {
     if (m) return claim("顺序", ["FIFO", "先进先出"].includes(m[1]) ? "FIFO" : "LIFO", subject === "库存" ? ["仓储"] : []);
   }
 
-  if (["备份", "日志", "操作日志", "访问日志", "审计日志", "文档", "合同"].includes(subject)) {
-    const match = rest.match(/^(?:保留|保存|存)(至少|最多|不超过)?([0-9一二两三四五六七八九十]{1,3})(天|日|周|星期)$/u);
+  if (subject.endsWith("日志")) {
+    const split = rest.match(/^(?:按(日期|日|周|月)(?:拆分|分割)|每(天|周|月)(?:单独)?一个文件)$/u);
+    if (split) {
+      const unit = split[1] ?? split[2];
+      return claim("拆分周期", ["日期", "天"].includes(unit) ? "日" : unit);
+    }
+  }
+  if (subject.endsWith("日志") || ["备份", "文档", "合同"].includes(subject)) {
+    const match = rest.match(/^(?:保留|保存|存)(至少|最多|不超过|不少于|至多)?([0-9一二两三四五六七八九十]{1,3})(天|日|周|星期)$/u);
     if (match) {
-      const [, bound = "", amount, unit] = match;
+      const [, op, amount, unit] = match;
       const n = integer(amount);
-      if (n) return claim("保留期", bound + n * (["周", "星期"].includes(unit) ? 7 : 1) + "天");
+      if (n) return claim("保留期", bound(op) + n * (["周", "星期"].includes(unit) ? 7 : 1) + "天");
     }
   }
   if (["报告", "讲义", "文档", "合同", "发票", "收据"].includes(subject)) {
@@ -210,9 +219,12 @@ export function parseStructure(text) {
       return result;
     }
   }
-  if (["书单", "期刊目录", "照片", "录像"].includes(subject)) {
-    const match = rest.match(/^(?:按|依)(出版日期|出版时间|作者|拍摄时间|拍摄时刻|大小)(升序|降序)?(?:排序|排列)$/u);
-    if (match) return claim("排序", (match[1] === "拍摄时刻" ? "拍摄时间" : match[1]) + (match[2] ?? ""));
+  if (["纸质书", "电子书", "书单", "期刊目录", "照片", "录像"].includes(subject)) {
+    const match = rest.match(/^(?:按|依)(出版日期|出版时间|作者|作者姓氏|写作人家族名|书名|拍摄时间|拍摄时刻|大小)(升序|降序)?(?:排序|排列)$/u);
+    if (match) {
+      const key = ({ 拍摄时刻: "拍摄时间", 写作人家族名: "作者姓氏" })[match[1]] ?? match[1];
+      return claim("排序", key + (match[2] ?? ""), subject.endsWith("书") ? ["书籍"] : []);
+    }
   }
   if (["出差", "旅行", "通勤"].includes(subject)) {
     const match = rest.match(/^(?:乘坐|坐|选)?(高铁|高速铁路|飞机|火车|地铁|公交车)$/u);
@@ -223,5 +235,5 @@ export function parseStructure(text) {
     if (match && strength) return claim("座位", ["靠窗", "窗边"].includes(match[1]) ? "靠窗" : "靠过道", strength === "优先" ? ["座位偏好"] : []);
   }
   if (subject === "发版" && /^(?:按(?:语义化规范|语义化版本规范|SemVer)编号|采用SemVer)$/u.test(rest))
-    return claim("版本号", "SemVer", ["版本"]);
+    return claim("版本号", "SemVer", ["版本", "版本号"]);
 }

@@ -1,3 +1,5 @@
+import { duration, integer } from "./memory-quantity.js";
+
 // A domain defines interchangeable noun phrases and a closed predicate. A
 // topic match alone only vetoes competing writes. Never strip unknown words.
 function lexicon(...groups) {
@@ -28,6 +30,29 @@ const formats = lexicon(
 const formatNames = new Map([...formats].map(([k, [v]]) => [k.toLowerCase(), v]));
 
 const domains = [
+  {
+    subjects: lexicon(
+      "交换文件|用于传输的档案|用于交换的文件",
+      "安装包",
+      "备份|备份文件",
+      "下载包",
+      "归档包",
+      "交付物"
+    ),
+    attribute: "校验信息",
+    parse(rest) {
+      if (/^(?:附上|携带|带|附带|包含)(?:校验和|checksum)$/u.test(rest)) return "校验和";
+    },
+  },
+  {
+    subjects: lexicon("牛奶|牛乳", "豆浆", "果汁", "咖啡", "红茶", "绿茶", "饮用水"),
+    attribute: "饮用前处理",
+    titles: ["饮品"],
+    parse(rest) {
+      const m = rest.match(/^(加热|弄热|冷藏|煮沸)(?:后|了再|后再)(?:喝|饮用)$/u);
+      if (m) return m[1] === "弄热" ? "加热" : m[1];
+    },
+  },
   {
     subjects: lexicon(
       "插图|配图",
@@ -127,7 +152,7 @@ const domains = [
     subjects: lexicon(
       "工时|工作时长|耗费的工作时间",
       "耗时|耗用时间",
-      "计时",
+      "计时|记录时长",
       "会议时间",
       "时间戳",
       "运行时长",
@@ -138,9 +163,10 @@ const domains = [
     attribute: "精度",
     parse(rest) {
       const m = rest.match(
-        /^(?:精确到|精确至|精度为|以)(小时|分钟|分|秒|毫秒)(?:为最小计量单位|为最小单位)?$/u
+        /^(?:精确到|精确至|精度为|以)(小时|分钟|分|秒|毫秒|h|min|s|ms)(?:为最小计量单位|为最小单位)?$/u
       );
-      if (m && rest.startsWith("以") === rest.endsWith("单位")) return m[1] === "分" ? "分钟" : m[1];
+      if (m && rest.startsWith("以") === rest.endsWith("单位"))
+        return { 分: "分钟", h: "小时", min: "分钟", s: "秒", ms: "毫秒" }[m[1]] ?? m[1];
     },
   },
   {
@@ -148,7 +174,7 @@ const domains = [
     attribute: "输出流",
     parse(rest) {
       const m = rest.match(
-        /^(失败|出错|成功)(?:时)?(?:把报错信息|将错误信息|将结果)?(?:输出到|写入|写)(标准错误流|标准输出流|stderr|stdout)$/u
+        /^(失败|出错|成功)(?:时)?(?:(?:把|将)(?:错误信息|报错信息|结果))?(?:输出到|写入|写)(标准错误流|标准输出流|stderr|stdout)$/u
       );
       if (!m || (rest.includes("信息") && m[1] === "成功") || (rest.includes("结果") && m[1] !== "成功"))
         return;
@@ -161,7 +187,7 @@ const domains = [
     subjects: lexicon(
       "买书|购书|购入图书|购买图书",
       "买鞋|购鞋",
-      "买衣服|购买衣服",
+      "买衣服|购买衣服|添置服装|购买服装",
       "买菜|采购蔬菜",
       "买票|购票",
       "电影票|购买电影票|买电影票|去影院观影",
@@ -185,7 +211,7 @@ const domains = [
   {
     subjects: lexicon(
       "常量名|常量名称|恒定值的标识符",
-      "变量名|变量名称",
+      "变量名|变量名称|程序中可变值的标识符|可变值的标识符",
       "类名|类名称",
       "函数名|函数名称",
       "表名",
@@ -224,6 +250,7 @@ const domains = [
 
 // Generic headings apply only to their own subject class.
 const headings = new Map([
+  ["交换文件", ["数据交换"]],
   ["压缩包", ["归档"]],
   ["命令行程序", ["脚本"]],
   ...["枕套", "床单", "被套"].map((s) => [s, ["床品", "面料"]]),
@@ -254,7 +281,9 @@ function parts(text) {
   let plain = text.replace(/^(?:以后|今后|长期|请记住)/u, "");
   const leadingBan = plain.startsWith("禁止在");
   if (leadingBan) plain = plain.slice(3);
-  const drink = plain.startsWith("喝");
+  const disposal = plain.startsWith("把") || plain.startsWith("将");
+  if (disposal) plain = plain.slice(1);
+  const drink = !disposal && plain.startsWith("喝");
   if (drink) plain = plain.slice(1);
   const m = head.exec(plain);
   if (!m) return;
@@ -263,7 +292,13 @@ function parts(text) {
   return domains.flatMap((domain) => {
     const { subjects, attribute } = domain;
     const aliases = subjects.get(name) ?? subjects.get(name.toLowerCase());
-    if (!aliases || (leadingBan && attribute !== "提交策略") || (drink && attribute !== "配料")) return [];
+    if (
+      !aliases ||
+      (disposal && attribute !== "饮用前处理") ||
+      (leadingBan && attribute !== "提交策略") ||
+      (drink && attribute !== "配料")
+    )
+      return [];
     let rest = raw;
     if (drink) rest = rest.replace(/^时/u, "");
     if (attribute === "提交策略") rest = rest.replace(/^上/u, "");
@@ -277,6 +312,7 @@ function parts(text) {
         ...aliases.map((n) => scope + n),
         ...aliases.map((n) => n + attribute),
         ...(domain.titles ?? []),
+        ...(attribute === "饮用前处理" && /^(?:加热|弄热)/u.test(rest) ? ["热饮"] : []),
         ...(headings.get(aliases[0]) ?? []),
       ]),
     ];
@@ -292,11 +328,17 @@ function parts(text) {
 // Allow a previously unseen name when both sentences spell it out exactly.
 // Only the attribute, its units and the surrounding assignment syntax vary.
 // Modifiers, conjunctions and negations cannot become part of the name.
-const fieldAliases = lexicon("等待时长|等待时间", "间隔时间|时间间隔", "保留时长|保留时间", "行距|行间距");
+const fieldAliases = lexicon(
+  "等待时长|等待时间",
+  "间隔时间|时间间隔",
+  "保留时长|保留时间",
+  "行距|行间距",
+  "字号|字体大小"
+);
 function namedSetting(text) {
   const plain = text.replace(/^(?:以后|今后|请记住|长期)/u, "");
   const m = plain.match(
-    /^(?:把|将)?([\p{Script=Han}a-zA-Z]{2,16}?)(?:的)?(文件格式|保存格式|导出格式|等待时长|等待时间|超时时间|间隔时间|时间间隔|刷新间隔|保留时长|保留时间|行间距|行距)(.*)$/u
+    /^(?:把|将)?([\p{Script=Han}a-zA-Z]{2,16}?)(?:的)?(文件格式|保存格式|导出格式|等待时长|等待时间|超时时间|间隔时间|时间间隔|刷新间隔|保留时长|保留时间|行间距|行距|字号|字体大小|宽度|高度|边距|缩进|重试间隔|采样间隔|轮询间隔|缓存时长)(.*)$/u
   );
   if (
     !m ||
@@ -304,27 +346,25 @@ function namedSetting(text) {
   )
     return;
   const [, subject, field, rest] = m;
+  // These three also have a legacy short form without 时间.
+  if (field === "超时时间" && ["请求", "读取", "连接"].includes(subject)) return;
   const aliases = fieldAliases.get(field) ?? [field];
   const attribute = aliases[0];
   const topics = aliases.map((key) => subject + key);
   const titles = [...topics, subject, ...aliases.map((key) => subject + "的" + key)];
-  const data = { subject, attribute, topics, titles, structured: true, scope: "" };
-  const setting = rest.match(/^(必须|务必|一定要|默认|尽量)?(?:设置为|设为|定为|为|使用|采用|用|设成)(.+)$/u);
+  const data = { subject, attribute, topics, titles, names: [subject], structured: true, scope: "" };
+  const setting = rest.match(
+    /^(必须|务必|一定要|默认|尽量|最好)?(?:设置为|设为|定为|为|使用|采用|用|设成|设置成|设定为|设定成|是|取|(?=至少|至多|最多|不少于|不低于|不超过|上限|下限))(.+)$/u
+  );
   if (!setting) return data;
   const strength = modes.get(setting[1])?.[0] ?? "";
   const raw = setting[2];
   let value;
   if (field.endsWith("格式")) value = formatNames.get(raw.toLowerCase());
-  else if (attribute === "行距") {
-    const size = raw.match(/^([1-9][0-9]?)(像素|px|磅|pt)$/u);
-    if (size) value = size[1] + (["像素", "px"].includes(size[2]) ? "px" : "pt");
-  } else {
-    const duration = raw.match(/^([1-9][0-9]?)(天|日|小时|分钟|秒|毫秒)$/u);
-    if (duration)
-      value =
-        Number(duration[1]) *
-        { 天: 86400000, 日: 86400000, 小时: 3600000, 分钟: 60000, 秒: 1000, 毫秒: 1 }[duration[2]];
-  }
+  else if (["行距", "字号", "宽度", "高度", "边距", "缩进"].includes(attribute)) {
+    const size = raw.match(/^([0-9一二两三四五六七八九十]{1,3}) *(像素|px|磅|pt|字符|空格)$/u);
+    if (size && integer(size[1])) value = integer(size[1]) + ({ 像素: "px", 磅: "pt" }[size[2]] ?? size[2]);
+  } else value = duration(raw);
   return { ...data, strength, value };
 }
 
