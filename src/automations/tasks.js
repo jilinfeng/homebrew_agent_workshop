@@ -105,7 +105,8 @@ export async function configureTaskExecution(workspaceId, taskId, input) {
   return transaction(database(), async (client) => {
     const task = await lockedTask(client, workspaceId, taskId);
     if (!input || typeof input !== "object" || Array.isArray(input) || task.script_id) throw new RequestError("invalidTask", 400);
-    const { projectId, artifactIds } = await taskExecution(client, workspaceId, input, task.script_id);
+    const { projectId, artifactIds } = await taskExecution(client, workspaceId,
+      input.keepInputs === true ? { projectId: task.project_id, artifactIds: task.input_artifacts } : input, task.script_id);
     const scope = await taskKnowledge(client, workspaceId, input, { projectId, artifactIds }, task.model, task.skill_version_id);
     await client.query("UPDATE p2_tasks SET project_id=$2, input_artifacts=$3, kb_scope=$4 WHERE id=$1",
       [taskId, projectId, artifactIds, scope]);

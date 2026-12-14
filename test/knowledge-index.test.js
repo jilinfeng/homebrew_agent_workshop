@@ -42,3 +42,16 @@ test("BM25 normalizes identifiers, preserves values and supports Chinese bigrams
   assert.ok(scores[1] > scores[2]);
   assert.equal(posting("__proto__").terms.__proto__, 1);
 });
+
+test("oversized Markdown and Office evidence fits the byte budget without dropping boundaries", () => {
+  const phrase = "特殊例外" + "限".repeat(156);
+  const body = "甲".repeat(1364) + phrase + "😀".repeat(9000) + "。\n尾部条款";
+  for (const locator of [{kind:"lines",start:7,end:8}, {kind:"page",page:2}, {kind:"cell",table:1,row:3,column:2}]) {
+    const { blocks } = postings({title:"制度",blocks:[{body,heading:"条件",locator}]},"制度");
+    assert.ok(blocks.length > 1);
+    assert.ok(blocks.every((b,i) => b.ordinal === i && b.origin === 0 && b.body.isWellFormed() && Buffer.byteLength(b.body) <= 4096));
+    assert.ok(blocks.some((b) => b.body.includes(phrase)));
+    assert.ok(blocks.at(-1).body.endsWith("尾部条款"));
+    assert.deepEqual(blocks.at(-1).locator,locator);
+  }
+});

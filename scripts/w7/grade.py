@@ -49,7 +49,7 @@ def mixed(refs, pairs):
     return all(covered(*pair) for pair in pairs)
 
 
-def grade(dataset, route, review):
+def grade(dataset, route, review, experiment):
     if dataset == "vue":
         gold = (ROOT / "docs/plan/W7-评测基线/anchors.txt").read_text().splitlines() + [
             None
@@ -63,12 +63,22 @@ def grade(dataset, route, review):
         check = mixed
     miss = []
     unread = []
+    arm_path = ROOT / f".w7-runs/{experiment}/{dataset}/{route}.json"
+    arm = json.loads(arm_path.read_text()) if arm_path.exists() else None
+    if experiment != "tests" and not arm:
+        raise ValueError("Missing frozen experiment arm")
+    hint_counts = []
     durations = []
     tokens = []
     for i, item in enumerate(gold, 1):
-        file = ROOT / f".w7-runs/tests/{dataset}/{route}{i}.json"
+        file = ROOT / f".w7-runs/{experiment}/{dataset}/{route}{i}.json"
         record = json.loads(file.read_text())
         assert record["status"] == "completed" and record["i"] == i
+        if arm:
+            hints = record["hints"]
+            assert arm["assist"] == (route == "C")
+            assert all(v in arm["pages"] for v in hints) if arm["assist"] else not hints
+            hint_counts.append(len(hints))
         refs = record["refs"] or []
         if item and not check(refs, item):
             unread.append(i)
@@ -78,6 +88,10 @@ def grade(dataset, route, review):
             print(i, record["answer"].replace("\n", " ")[:180])
         durations.append(record["ms"])
         tokens.append(record["usage"]["totalTokens"])
+    if arm:
+        print("questions with Wiki hints", sum(n > 0 for n in hint_counts), "hints", sum(hint_counts))
+        if route == "C" and not any(hint_counts):
+            raise ValueError("No Wiki hints. Check alias positive control before interpreting C")
     print(dataset, route, len(gold), "not read", unread, "incomplete citations", miss)
     print(
         "ms p50/p95",
@@ -94,5 +108,6 @@ if __name__ == "__main__":
     cli.add_argument("dataset", choices=["vue", "holdout"])
     cli.add_argument("--route", choices=["B", "C"], default="B")
     cli.add_argument("--review", action="store_true")
+    cli.add_argument("--experiment", default="tests")
     args = cli.parse_args()
-    grade(args.dataset, args.route, args.review)
+    grade(args.dataset, args.route, args.review, args.experiment)

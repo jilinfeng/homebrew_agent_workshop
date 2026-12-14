@@ -1,0 +1,4 @@
+# Local inference service and offline evaluation. Python 3.13
+numpy==2.5.3
+onnxruntime==1.27.0
+tokenizers==0.23.1

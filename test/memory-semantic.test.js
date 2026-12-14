@@ -139,6 +139,13 @@ test("updates only replace a single assignment for the same subject", () => {
   assert.deepEqual(replace(note.content,"以后冬季外套改用浅色"), []);
   assert.deepEqual(replace(note.content,"以后外套改用宽松"), []);
   assert.equal(replace(note.content)[0].content,"以后外套改用浅色");
+  for (const [before, after] of [["棕色", "银色"], ["青色", "藏蓝色"], ["米白色", "墨绿色"]]) {
+    const old = "外套选" + before;
+    const request = "以后外套改用" + after;
+    assert.equal(replace(old, request)[0]?.content, request);
+    for (const change of [before, after + "仅限冬季", "随便什么颜色", "银色或灰色", "不选金色"])
+      assert.deepEqual(replace(old, "以后外套改用" + change), []);
+  }
   const style = {...note,title:"回复语言",content:"默认使用英文回复"};
   assert.equal(select(plan(["以后用中文回复"],[style]),update)[0].content,"默认使用中文回复");
 });

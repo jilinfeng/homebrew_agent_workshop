@@ -82,7 +82,7 @@ export default function Inventory({ api, root, t, read }) {
                 : t("上次检查 ", "Last checked ") + new Date(data.inspected_at).toLocaleString())}
           </p>
           <p>
-            {Object.entries(labels)
+            {t("索引快照汇总（当前页已复核）", "Indexed totals (current page rechecked)")} · {Object.entries(labels)
               .map(([key, label]) => label + " " + (data.counts[key] ?? 0))
               .join(" · ")}
           </p>

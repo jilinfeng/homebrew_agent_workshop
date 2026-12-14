@@ -31,7 +31,9 @@ export function KnowledgePicker({
     setFailed(false);
     dialog.current.showModal();
     try {
-      setAvailable(await api("/api/knowledge/scope", { data: { projectId: projectId ?? null, model } }));
+      const rows = await api("/api/knowledge/scope", { data: { projectId: projectId ?? null, model } });
+      setAvailable(rows);
+      setSelected((ids) => ids.filter((id) => rows.some((row) => row.id === id)));
     } catch {
       setFailed(true);
     }

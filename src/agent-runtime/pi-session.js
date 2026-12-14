@@ -9,6 +9,8 @@ import {
   SettingsManager,
   stripFrontmatter,
 } from "@earendil-works/pi-coding-agent";
+import { lazyStream } from "@earendil-works/pi-ai";
+import { memoryStream } from "./memory-stream.js";
 import { defaultThinkingLevels } from "./model-options.js";
 
 const glmEndpoints = {
@@ -109,7 +111,7 @@ export async function createWorker({
   if (usageMeter || profile.authorize) {
     for (const name of ["stream", "streamSimple"]) {
       const stream = runtime[name].bind(runtime);
-      runtime[name] = usageMeter ? (model, context, options) => usageMeter.modelStream(stream, model, context, options, profile.authorize, profile.prepareContext)
+      const dispatch = usageMeter ? (model, context, options) => usageMeter.modelStream(stream, model, context, options, profile.authorize, profile.prepareContext)
         : (model, context, options) => stream(model, context, {
         ...options,
         async transformHeaders(headers) {
@@ -118,6 +120,10 @@ export async function createWorker({
           return transformed;
         },
       });
+      runtime[name] = profile.provider === "deepseek" && profile.prepareContext
+        ? (model, context, options) => lazyStream(model,
+            async () => memoryStream(dispatch(model, context, options)), undefined, options?.signal)
+        : dispatch;
     }
   }
   const model = runtime.getModel(profile.provider, profile.id);

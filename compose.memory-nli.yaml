@@ -1,0 +1,24 @@
+services:
+  memory-nli:
+    profiles: [web]
+    build: ./scripts/nli
+    restart: unless-stopped
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 64
+    cpus: 2
+    mem_limit: 2g
+    volumes:
+      - memory-nli-socket:/run/memory-nli
+      - ${MEMORY_NLI_MODEL_DIR:?Set a local model directory}:/model:ro
+  worker:
+    environment:
+      MEMORY_NLI_SOCKET: /run/memory-nli/check.sock
+    volumes:
+      - memory-nli-socket:/run/memory-nli:ro
+    depends_on:
+      memory-nli: { condition: service_started }
+volumes:
+  memory-nli-socket:

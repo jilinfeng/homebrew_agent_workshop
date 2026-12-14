@@ -1,0 +1,24 @@
+services:
+  memory-vectors:
+    profiles: [web]
+    build: ./memory-vectors
+    restart: unless-stopped
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 64
+    cpus: 2
+    mem_limit: 768m
+    volumes:
+      - memory-vector-socket:/run/memory-vectors
+      - ${MEMORY_VECTOR_MODEL_DIR:?Set a local model directory}:/model:ro
+  worker:
+    environment:
+      MEMORY_VECTOR_SOCKET: /run/memory-vectors/rank.sock
+    volumes:
+      - memory-vector-socket:/run/memory-vectors:ro
+    depends_on:
+      memory-vectors: { condition: service_started }
+volumes:
+  memory-vector-socket:

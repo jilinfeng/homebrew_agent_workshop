@@ -24,7 +24,7 @@ try {
       (await api("knowledge/list")).some((r) => r.id === id && r.total === count && !r.pending && !r.running),
     150000
   );
-  const docs = await api(root + "documents");
+  const docs = (await api(root + "documents")).items;
   console.log(docs.map((d) => [d.path.split("/").at(-1), d.state, d.issue]));
   assert.equal(docs.filter((d) => d.issue === "invalidDocument").length, 2);
   assert.equal(docs.filter((d) => d.issue === "convertLegacy").length, 8);

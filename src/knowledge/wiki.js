@@ -4,7 +4,7 @@ import { memoryEndpoint } from "../capabilities/memory-settings.js";
 import { modelProfile } from "../agent-runtime/pi-session.js";
 import { requireModel, runtimeConfig, workbenchModelOptions } from "../config/runtime.js";
 import { allowGrowth, lockStorage } from "../resources/storage.js";
-import { RequestError } from "../workbench/request.js";
+import { RequestError, uuid } from "../workbench/request.js";
 import { collection, unavailable, indexEnabled } from "./catalog.js";
 import { readVersion } from "./query.js";
 import { terms } from "./index.js";
@@ -56,9 +56,10 @@ export function applyCorrection(row) {
 
 async function pages(workspace, ids, forHints = false) {
   const { rows } = await database().query(
-    `SELECT p.*,a.note,a.blocked,w.consent FROM kb_pages p
+    `SELECT p.*,a.note,a.blocked,a.annotation_id,w.consent FROM kb_pages p
    JOIN kb_wiki w USING(workspace_id,collection_id)
-   LEFT JOIN kb_annotations a USING(workspace_id,collection_id,topic)
+   LEFT JOIN kb_annotations a ON a.workspace_id=p.workspace_id AND a.collection_id=p.collection_id
+     AND a.source_ids=ARRAY(SELECT (d->>'document_id')::uuid FROM jsonb_array_elements(p.docs) d ORDER BY 1)
    WHERE p.workspace_id=$1 AND p.collection_id=ANY($2) AND (NOT $3 OR (w.enabled AND w.assist))
    ORDER BY p.updated_at DESC`,
     [workspace, ids, forHints]
@@ -128,12 +129,17 @@ export async function wikiStatus(workspace, id) {
     for (const page of await pages(workspace, [id])) {
       if (await current(workspace, page)) output.push(page);
     }
+  const { rows: detached } = await db.query(
+    `SELECT annotation_id,note,blocked FROM kb_annotations WHERE workspace_id=$1 AND collection_id=$2
+     AND NOT (annotation_id=ANY($3::uuid[])) ORDER BY annotation_id`,
+    [workspace,id,output.map((page) => page.annotation_id).filter(Boolean)]
+  );
   const groups = await topics(db, c, state?.model ?? "glm");
   const pending = groups.filter((g) => !output.some((p) => p.fingerprint === g.fingerprint));
   return {
     state,
     models,
-    pages: output,
+    pages: output, detached,
     available: wikiEnabled(),
     canAssist: assisted(),
     total: groups.length,
@@ -156,6 +162,17 @@ export async function editWiki(workspace, id, input) {
         "UPDATE kb_wiki SET enabled=false,consent=gen_random_uuid(),lease=NULL,expires=NULL WHERE collection_id=$1",
         [id]
       );
+      return { ok: true };
+    }
+    if (op === "dismiss") {
+      if (!uuid.test(input.annotationId)) throw invalid();
+      const { rowCount } = await db.query(
+        `DELETE FROM kb_annotations a WHERE workspace_id=$1 AND collection_id=$2 AND annotation_id=$3
+          AND NOT EXISTS (SELECT FROM kb_pages p WHERE p.collection_id=a.collection_id
+            AND a.source_ids=ARRAY(SELECT (d->>'document_id')::uuid FROM jsonb_array_elements(p.docs) d ORDER BY 1))`,
+        [workspace, id, input.annotationId]
+      );
+      if (!rowCount) throw unavailable();
       return { ok: true };
     }
     if (!wikiEnabled()) throw unavailable();
@@ -190,7 +207,7 @@ export async function editWiki(workspace, id, input) {
       if (typeof topic !== "string" || !/^[a-f0-9]{64}$/u.test(topic)) throw invalid();
       const {
         rows: [page],
-      } = await db.query("SELECT version FROM kb_pages WHERE collection_id=$1 AND topic=$2", [id, topic]);
+      } = await db.query("SELECT version,docs FROM kb_pages WHERE collection_id=$1 AND topic=$2", [id, topic]);
       if (!page || page.version !== input.version) throw unavailable();
       if (op === "withdraw") {
         await db.query("DELETE FROM kb_pages WHERE collection_id=$1 AND topic=$2", [id, topic]);
@@ -205,15 +222,18 @@ export async function editWiki(workspace, id, input) {
           blocked.some((b) => typeof b !== "string" || b.length > 80)
         )
           throw invalid();
-        const bytes = Buffer.byteLength(JSON.stringify([note, blocked]));
+        const sources = page.docs.map((d) => d.document_id).sort();
+        const bytes = Buffer.byteLength(JSON.stringify([note, blocked, sources]));
         const {
           rows: [old],
-        } = await db.query("SELECT bytes FROM kb_annotations WHERE collection_id=$1 AND topic=$2", [id, topic]);
+        } = await db.query("SELECT bytes FROM kb_annotations WHERE collection_id=$1 AND source_ids=$2", [id, sources]);
         await allowGrowth(workspace, limit, bytes - (old?.bytes ?? 0));
         await db.query(
-          `INSERT INTO kb_annotations VALUES($1,$2,$3,$4,$5,$6)
-         ON CONFLICT(workspace_id,collection_id,topic) DO UPDATE SET note=$4,blocked=$5,bytes=$6`,
-          [workspace, id, topic, note, blocked, bytes]
+          `INSERT INTO kb_annotations(workspace_id,collection_id,topic,note,blocked,bytes,source_ids)
+         VALUES($1,$2,$3,$4,$5,$6,$7)
+         ON CONFLICT(workspace_id,collection_id,source_ids) DO UPDATE
+         SET topic=$3,note=$4,blocked=$5,bytes=$6,annotation_id=gen_random_uuid()`,
+          [workspace, id, topic, note, blocked, bytes, sources]
         );
         await db.query("UPDATE kb_wiki SET consent=gen_random_uuid() WHERE collection_id=$1", [id]);
       }
