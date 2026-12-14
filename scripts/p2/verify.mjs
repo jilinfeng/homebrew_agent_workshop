@@ -347,7 +347,10 @@ try {
       // Consent and sensitivity filters run before transport. Never bypass
       // those filters to manufacture a forced proposal for a negative case.
       const screened = groups.contrast.rows.filter(r => !r.sent);
-      assert.ok(screened.every(r => !r.expectWrite && !r.writes), "unexpected pre-screen outcome");
+      assert.ok(screened.every(r => !r.writes), "pre-screened sample was written");
+      // Keep the address-related positive in the denominator as a miss.
+      if (name === "P4.5") assert.deepEqual(screened.map(r => r.number), [66,68,69,70]);
+      else assert.ok(screened.every(r => !r.expectWrite), "unexpected pre-screen outcome");
       console.log("contrast screened before proposal", screened.map(r => r.number));
       if (process.env.MEMORY_NLI_SOCKET) {
         assert.ok(groups.contrast.rows.some(r => r.nliChecked), "local model was never exercised");

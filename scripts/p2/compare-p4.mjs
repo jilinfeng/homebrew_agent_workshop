@@ -35,7 +35,7 @@ for (const name of ["baseline", "rules", "acceptance"]) {
     if (arm === "retrieved") assert.ok(rows.every((r, i) => r.matched === (r.selected === key[i].target)));
     if (arm === "contrast") {
       assert.ok(
-        rows.every((r, i) => r.variant === key[i].variant && (r.sent || (!r.expectWrite && !r.writes)))
+        rows.every((r, i) => r.variant === key[i].variant && (r.sent || (!r.writes && (!r.expectWrite || (p45 && r.number === 66)))))
       );
       if (reports.length)
         assert.deepEqual(
