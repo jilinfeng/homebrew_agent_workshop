@@ -1,6 +1,6 @@
 # 管理端与用户端待办
 
-[返回文档首页](../README.md) · 2026-12-14 核对 · 代码基线 [v0.7.2](https://github.com/jilinfeng/homebrew_agent_workshop/tree/v0.7.2)
+[返回文档首页](../README.md) · 2026-12-14 核对 · 代码基线 [v0.7.3](https://github.com/jilinfeng/homebrew_agent_workshop/tree/v0.7.3)
 
 **建议下一轮先让用户能稳定查到并核对原文，让管理员能定位漏检、排队和费用问题。** 工作台 W1–W4 和管理端 A1–A4 已有[首版签收记录](0.4.0生产验收清单.md)。图片、记忆和本地知识库也已进入版本。以下按仓库实现和已有验收记录区分状态，不推断线上实例的版本或开关。
 
