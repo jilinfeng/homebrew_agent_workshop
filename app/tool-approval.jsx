@@ -56,6 +56,7 @@ export function ToolApproval({ approval, decision, locale, workspaceName, decide
   const [error, setError] = useState("");
   const zh = locale === "zh-CN";
   const args = approval.args;
+  const memory = approval.tool === "memory_edit";
   const content = approval.content ?? args.content;
   const savingWorkspace = ["save_workspace_file", "write_workspace_file"].includes(approval.tool);
   const projectTarget = approval.projectId && !savingWorkspace && args.scope !== "personal";
@@ -74,7 +75,8 @@ export function ToolApproval({ approval, decision, locale, workspaceName, decide
   }
   return <section className="tool-approval" aria-label={zh ? "工具执行确认" : "Tool approval"}>
     <strong>{decision === "approve" ? (zh ? "正在恢复执行" : "Resuming execution") :
-      decision === "reject" ? (zh ? "已拒绝，正在结束本轮" : "Rejected. Ending the run.") : (zh ? "等待人工确认" : "Approval required")}</strong>
+      decision === "reject" ? (memory ? (zh ? "未保存，正在继续回答" : "Not saved. Continuing the reply.") :
+        (zh ? "已拒绝，正在结束本轮" : "Rejected. Ending the run.")) : (zh ? "等待人工确认" : "Approval required")}</strong>
     {approval.replaces && <p role="status">{zh
       ? "目标文件、待保存内容或项目文件自上次确认后发生变化，请查看更新后的请求。"
       : "The target, proposed contents, or project files changed after your last decision. Review the updated request."}</p>}
@@ -88,7 +90,8 @@ export function ToolApproval({ approval, decision, locale, workspaceName, decide
       <p>{zh ? "替换为" : "With"}</p><pre>{args.newText}</pre></>}
     <p>{zh ? "有效至" : "Expires"} {new Date(approval.expiresAt).toLocaleString(locale)}</p>
     {decision ? <p>{zh ? "决定已提交，等待处理。" : "Decision recorded. Waiting for the worker."}</p> : <div><button disabled={submitted} onClick={() => submit("approve")}>{zh ? "批准这一次" : "Approve once"}</button>
-      <button disabled={submitted} onClick={() => submit("reject")}>{zh ? "拒绝并结束本轮" : "Reject and end turn"}</button></div>}
+      <button disabled={submitted} onClick={() => submit("reject")}>{memory ? (zh ? "不保存，继续回答" : "Don't save, continue") :
+        (zh ? "拒绝并结束本轮" : "Reject and end turn")}</button></div>}
     {error && <p role="alert">{error}</p>}
   </section>;
 }

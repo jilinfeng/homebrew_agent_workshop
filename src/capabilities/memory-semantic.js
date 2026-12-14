@@ -22,7 +22,8 @@ export function signalFor(prompt, project) {
   if (!safe(text) || (!project && /项目|工程|\bproject\b/iu.test(text))) return;
   const known = candidate(prompt, project);
   if (known) return known;
-  const explicit = change.test(text) || durable.test(text);
+  const explicit = change.test(text) || durable.test(text) ||
+    (text.includes("往后") && parseClaim(text)?.attribute === "字段顺序");
   // A topic is not required. Weak first-person habits still need independent votes.
   if (!explicit && !/一般|通常|习惯|平时|喜欢|偏好|倾向|尽量|请用|请把|prefer|usually|normally/iu.test(text)) return;
   const assignment = /统一|默认|固定|改为|改用|采用|使用|按|用|选|为|是/iu.test(text);
