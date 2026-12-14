@@ -528,3 +528,30 @@ node scripts/p6-memory/p7-audit.mjs
 ```bash
 W6_TEST_P2=1 W6_TEST_P7_REPLAY=1 W6_P2_REPORT="$d/db-replay.json" bash scripts/verify-workbench.sh
 ```
+
+### P7.5 原文定位与语义等价判定
+
+当前协议使用[本地原文解析](../../src/capabilities/memory-spans.js)。上节的 `slots` 为历史协议。可用本地 NLI 且目录有足够空间时，程序为符合语法的新陈述和可写完整旧记录生成 `spans`，按原有 S、M 编号对应。每个编号代表一条完整短句，五段依次为条件、主体、强制程度、动作和值。先装入目录，再尝试附加分段，不能挤掉候选。模型只选择动作、来源编号和目标编号。校验器根据已绑定的原句重新定位，不采用模型返回的正文。缺少分段提示仍可从原文解析。历史回执若带分段，依然要求逐字拼回原句。
+
+[等价判定](../../src/capabilities/memory-nli.js)先核对条件和强制程度，明确区分同义、范围扩大、缩小、部分相关和未知。新增别名只用于匹配主体，还需检查整句和谓词。未知主体仅凭共同要求不能合并。明确互斥且标题与原文一致的范围可分别检查，未限定范围、锁定和来源不明的同主题邻居仍会拦截。事务内再次核对。疑似重复的新增只能被拦下，不能据此强化。每批最多比较 10 组新增候选，超出范围仍有漏判风险。单次时长和起始序号由[结构解析器](../../src/capabilities/memory-structure.js)比较，不由模型猜测单位或边界。
+
+#### 离线复核
+
+从仓库根目录运行，先按前文启动本地向量和 NLI 服务。需要 P7 原始合成回执、Docker 和一个新的输出目录。下列命令不发送模型请求。两轮 PostgreSQL 使用一次性数据库，校验器仍走实际写入、注入和来源撤回路径。第二轮仅在测试程序中移除旧强化分段，不能当作新提示词的实测结果。
+
+```bash
+set -eu
+umask 077
+test -S "$MEMORY_NLI_SOCKET" && test -S "$MEMORY_VECTOR_SOCKET" || exit 1
+d=$(mktemp -d .w7-runs/p75-check.XXXXXX)
+node scripts/p6-memory/p75-check.mjs > "$d/local.json"
+node scripts/p6-memory/p7-controls.mjs > "$d/old-controls.json"
+node scripts/p6-memory/p7-controls.mjs --refs > "$d/ref-controls.json"
+for refs in 0 1; do
+  W6_TEST_P2=1 W6_TEST_P7_REPLAY=1 W6_P75_REFS=$refs W6_P2_REPORT="$d/result$refs.json" bash scripts/verify-workbench.sh
+done
+node scripts/p6-memory/p75-report.mjs "$d" > "$d/逐题回放.csv"
+W6_TEST_P2=1 W6_TEST_P45=1 W6_P2_REPORT="$d/verify.json" bash scripts/verify-workbench.sh
+```
+
+[阶段结果及待办](../plan/0.7.2实施与验收.md#p75-原文定位与语义等价回放)列出正式成绩和回放差异。CSV 最后两列保留 P7 的问题与回答，不包含 P7.5 新生成的问答。
