@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { samples, fingerprint } from "../scripts/p2/samples.mjs";
 import { holdout, holdoutFingerprint } from "../scripts/p2/holdout.mjs";
+import { holdout as p3, holdoutFingerprint as p3Fingerprint } from "../scripts/p2/p3.mjs";
 import { cases, pilot } from "../scripts/memory-cases.mjs";
 import { controls } from "../scripts/nli/controls.mjs";
 import { judge, summarize } from "../scripts/p2/results.mjs";
@@ -30,36 +31,49 @@ test("P2 stays frozen, separate from development, with 30 paraphrases without sh
     }
   }
 });
-test("P2.5 pairs are frozen, balanced, distinct from old prompts, and blind to the runner", () => {
-  assert.equal(holdoutFingerprint, "92ac383451a372668ce163dfd620f866c76e9cad99a09c2ac6dc2c3c3897249c");
-  const dev = new Set(
-    [...cases, ...pilot, ...samples]
-      .flatMap((s) => [...s.prompts, ...s.notes.map((n) => n.content)])
-      .concat(controls.flatMap((c) => [c.old, c.next]))
-  );
-  assert.equal(holdout.length, 100);
-  assert.equal(holdout.filter((s) => s.project).length, 50);
-  assert.equal(holdout.filter((s) => s.noOverlap).length, 30);
-  assert.equal(new Set(holdout.map((s) => s.id)).size, 100);
-  const blind = execFileSync(process.execPath, ["scripts/review-memory.mjs", "--p25", "export"], {
-    encoding: "utf8",
-  })
-    .trim()
-    .split("\n")
-    .map((v) => JSON.parse(v));
-  assert.equal(blind.length, 100);
-  assert.ok(blind.every((r) => r.target === null && !("near" in r) && r.action === null));
-  for (const s of holdout) {
-    assert.ok(s.prompts.every((p) => !dev.has(p)));
-    if (s.target != null) assert.ok(!dev.has(s.notes[s.target].content));
-    if (s.group !== "REINFORCE") continue;
-    assert.ok(s.notes[s.near] && s.near !== s.target);
-    if (!s.noOverlap) continue;
-    const { title, content } = s.notes[s.target];
-    for (const [, pair] of s.prompts[0].matchAll(/(?=(..))/gu))
-      assert.ok(!title.includes(pair) && !content.includes(pair));
-  }
-});
+for (const [flag, data, digest, previous] of [
+  ["--p25", holdout, holdoutFingerprint, []],
+  ["--p3", p3, p3Fingerprint, holdout],
+])
+  test(flag + " pairs stay frozen, balanced, distinct from old prompts, and blind to the runner", () => {
+    const holdout = data;
+    assert.equal(
+      digest,
+      flag === "--p25"
+        ? "92ac383451a372668ce163dfd620f866c76e9cad99a09c2ac6dc2c3c3897249c"
+        : "ad2e2d5657e52a39fff4b5294810745aeea32c61252d4e42d17861fccba0a6a3"
+    );
+    const dev = new Set(
+      [...cases, ...pilot, ...samples, ...previous]
+        .flatMap((s) => [...s.prompts, ...s.notes.map((n) => n.content)])
+        .concat(controls.flatMap((c) => [c.old, c.next]))
+    );
+    assert.equal(holdout.length, 100);
+    assert.equal(holdout.filter((s) => s.project).length, 50);
+    assert.equal(holdout.filter((s) => s.noOverlap).length, 30);
+    assert.equal(holdout.filter((s) => s.group === "REINFORCE").length, 40);
+    assert.equal(holdout.filter((s) => ["IGNORE", "CONFLICT"].includes(s.group)).length, 20);
+    assert.equal(new Set(holdout.map((s) => s.id)).size, 100);
+    const blind = execFileSync(process.execPath, ["scripts/review-memory.mjs", flag, "export"], {
+      encoding: "utf8",
+    })
+      .trim()
+      .split("\n")
+      .map((v) => JSON.parse(v));
+    assert.equal(blind.length, 100);
+    assert.ok(blind.every((r) => r.target === null && !("near" in r) && r.action === null));
+    for (const s of holdout) {
+      assert.ok(s.prompts.every((p) => !dev.has(p)));
+      if (s.target != null) assert.ok(!dev.has(s.notes[s.target].content));
+      if (s.group !== "REINFORCE") continue;
+      assert.ok(s.notes[s.near] && s.near !== s.target);
+      assert.notEqual(s.notes[s.near].content, s.notes[s.target].content);
+      if (!s.noOverlap) continue;
+      const { title, content } = s.notes[s.target];
+      for (const [, pair] of s.prompts[0].matchAll(/(?=(..))/gu))
+        assert.ok(!title.includes(pair) && !content.includes(pair));
+    }
+  });
 test("P2 blind export matches the AI key but hides targets and diagnostic fields", () => {
   const run = (mode) =>
     execFileSync(process.execPath, ["scripts/review-memory.mjs", "--p2", mode], { encoding: "utf8" })

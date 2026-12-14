@@ -130,6 +130,20 @@ export async function capacity(sql, workspace, project, dataset = samples) {
     "诗歌怎么押韵",
     "晚霞为什么是红的",
     "介绍一下峡谷地貌",
+    ...(process.env.W6_TEST_P3 === "1"
+      ? [
+          "显示器的刷新率如何设置",
+          "周末哪里能看日出",
+          "运行失败一般怎么排查",
+          "解释什么是国际单位制",
+          "怎样挑选合适的灯泡",
+          "普通人一天要睡多少小时",
+          "有哪些入门摄影器材",
+          "如何制作水果拼盘",
+          "把45分钟换算成秒",
+          "为什么天空看起来是蓝色的",
+        ]
+      : []),
   ]) {
     const memory = await scope(() =>
       prepareMemory(

@@ -172,7 +172,7 @@ node scripts/p2/export.mjs "$run/acceptance.json" > "$run/逐题验收.csv"
 
 仅启用语义整理时，[后台](../../src/capabilities/memory-semantic.js)为每条新陈述单独排候选，按名次轮流取旧档正文。相同模板只改数字的条目让出后续位置。目录编号、全部标题、请求字节上限、只读约束不变。正文未装入的旧档不能作为写入目标。若所有正文都能装入，后台跳过向量计算。
 
-[补证](../../src/capabilities/memory-structure.js)增加时长、周期、层级、图像格式与比例、排版、顺序和事件动作等受限表达。例子包括「每四周洗一次鞋」与「以后每隔28天清洁1回鞋子」。标题可省略部分范围或使用属性别名，原文与新句仍须满足整句校验。国内和国际、之前和之后、最多和至少不能互证。多个旧目标撞到同一主题时维持拒写。向量分数不进入写入判定。
+[补证](../../src/capabilities/memory-structure.js)增加时长、周期、层级、图像格式与比例、排版、顺序和事件动作等受限表达。例子包括「每四周洗一次鞋」与「以后每隔28天清洁1回鞋子」。标题可省略部分范围或使用属性别名，原文与新句仍须满足整句校验。国内和国际、之前和之后、最多和至少不能互证。同主题多目标默认拒写，[P3](#p3-语义判定与消歧)增加有限的消歧判断。向量分数不进入写入判定。
 
 [本地向量服务](../../memory-vectors/server.py)为可选组件。未配置时前台保留关键词和同义词搜索。需同时满足服务端允许语义整理、用户授权且端点一致、Worker 配置本机 Unix 套接字。临时会话、未授权模型、已排除项目和识别出的一次性覆盖不使用向量。仅传入当前可见的短文本，筛掉疑似凭证，服务不接收条目 ID。查询不缓存。内存按工作区、项目及授权版本的摘要隔离，最多 2048 个向量，约 5 分钟淘汰。删除或撤权后，缓存无法单独参与检索。可重启服务清空缓存。
 
@@ -209,3 +209,25 @@ node scripts/review-memory.mjs --p25 labels > "$run/AI标注.jsonl"
 ```
 
 [新题](../../scripts/p2/holdout.mjs)的验收结果见 `groups.holdout`，强制选错见 `groups.wrong`。两组均运行真实落库流程，模型动作由测试程序给定。查看 `holdoutLoad` 中项目组的 `reranked` 判断后台向量是否实际运行，个人组全量装得下时为零。`lexicalVisible` 包含新版目录排序，不使用向量。`additionalNotes` 统计一并注入的非目标条目数，不直接计为误写。新题导出省略 `--p25` 可查看原 P2 回归组。人工复核后使用 `node scripts/review-memory.mjs --p25 audit <盲审副本>` 统计分歧。
+
+### P3 语义判定与消歧
+
+- [整句校验](../../src/capabilities/memory-phrases.js)将有限的中英文同义表达、格式名、单位和语序转成可比较的字段。已知属性允许未收录的对象名称，但双方须写出同一个名称。例如「编目器刷新间隔设为1分钟」与「以后把编目器的刷新间隔设置为60秒」可以补证。未知限定、不同主体或弱化要求仍会跳过。
+- [同主题旧档](../../src/capabilities/memory-claims.js)须先有一个完整等价目标，且最多只有另一个完整、可写的自动条目。可区分开灯关灯的前后、输出流的成功与失败、相容的上下限，以及同值不同程度的正向要求。只给强制程度与来源完全一致的目标增加证据。重复目标、相互排斥的值、锁定、手工、只读、过期和不完整条目不能借此放行。入库前在锁内重新核对另一条的 ID、版本与兼容性。对同一批新陈述之间的冲突仍执行原有拦截。
+- [自动召回](../../src/capabilities/memory.js)降低常用词、孤立数字、正文单个双字命中的影响。完整陈述可用结构匹配，简短追问可用主题别名和时间方向。项目优先、同范围锁定优先和显式关键词搜索仍保留。关闭向量后仍有本地结构判断，向量仅影响检索。
+- [新题结果](../plan/0.7.2实施与验收.md#p3-语义判定与消歧)分开记录正确落库、首选目标、满载注入和无关问题。开启向量提升目标召回，也可能引入不相关的偏好。不得把候选排名当成自动写入的授权。
+
+按上节准备本地服务，在仓库根目录使用新的输出路径。只验无向量组时不需要启动服务。
+
+```bash
+out=$(mktemp -d)
+export W6_TEST_P2=1 W6_TEST_P3=1
+MEMORY_VECTOR_SOCKET= W6_P2_REPORT="$out/lexical.json" bash scripts/verify-workbench.sh
+# 运行向量组前，确认上节服务仍在运行
+test -S "$MEMORY_VECTOR_SOCKET" && W6_P2_REPORT="$out/acceptance.json" bash scripts/verify-workbench.sh
+node scripts/p2/export.mjs "$out/acceptance.json" --p3 > "$out/P3逐题验收.csv"
+node scripts/review-memory.mjs --p3 export > "$out/新题盲审.jsonl"
+node scripts/review-memory.mjs --p3 labels > "$out/AI标注.jsonl"
+```
+
+`groups.holdout` 给定正确动作和目标。`groups.wrong` 强制指向相近错误项。`groups.retrieved` 固定强化动作，使用本地排序首项，未选目标记为 -1。检索对照给向量服务 1200 ms，实际前台仍执行 24 ms 等待限制。`holdoutLoad` 另测每个范围 20 条无关问题。P3 与 P2.5 使用不同样本，分别运行，回归 P2.5 时取消 `W6_TEST_P3`，使用 `W6_TEST_P25=1` 与 `--p25`。不得直接用不同题组的百分比计算同题增益。

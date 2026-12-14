@@ -4,10 +4,12 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { cases } from "./memory-cases.mjs";
 import { samples as p2 } from "./p2/samples.mjs";
-import { holdout } from "./p2/holdout.mjs";
 
-const [mode = "export", file] = process.argv.slice(2).filter((arg) => !["--p2", "--p25"].includes(arg));
-const isP25 = process.argv.includes("--p25");
+const p3 = process.argv.includes("--p3");
+const { holdout } = p3 ? await import("./p2/p3.mjs") : await import("./p2/holdout.mjs");
+
+const [mode = "export", file] = process.argv.slice(2).filter((arg) => !["--p2", "--p25", "--p3"].includes(arg));
+const isP25 = p3 || process.argv.includes("--p25");
 const isP2 = isP25 || process.argv.includes("--p2");
 const actions = ["ADD", "UPDATE", "REINFORCE", "IGNORE", "CONFLICT", "UNCERTAIN"];
 const hash = (value) => createHash("sha256").update(JSON.stringify(value)).digest("hex").slice(0, 16);

@@ -8,14 +8,14 @@ import { join } from "node:path";
 import pg from "pg";
 import { database, rawDatabase, withDatabaseScope } from "../../src/database/client.js";
 import { appendRunEvent } from "../../src/workbench/chat/chats.js";
-import { listMemories, saveLearnedMemory, recallScope } from "../../src/capabilities/memory.js";
+import { listMemories, saveLearnedMemory, recallScope, searchMemories } from "../../src/capabilities/memory.js";
 import { prepareMemory } from "../../src/capabilities/memory-runtime.js";
 import { memoryEndpoint, organizerTarget } from "../../src/capabilities/memory-settings.js";
 import { prepareBasic, prepareSemantic, checkMemories } from "../../src/capabilities/memory-organizer.js";
 import { modelProfile } from "../../src/agent-runtime/pi-session.js";
 import { cases } from "../memory-cases.mjs";
 import { samples, fingerprint } from "./samples.mjs";
-import { holdout, holdoutFingerprint } from "./holdout.mjs";
+import { vectorScores } from "../../src/capabilities/memory-vectors.js";
 import { capacity } from "./capacity.mjs";
 import { rank } from "./rank.mjs";
 import { aliasTitles, parseClaim, compareClaims } from "../../src/capabilities/memory-claims.js";
@@ -27,7 +27,9 @@ assert.equal(process.env.PGHOST, "127.0.0.1");
 assert.equal(process.env.P5_TEST_FIXTURE, join(process.env.P1_DATA_DIR, "../fixture.json"));
 const fixture = JSON.parse(await readFile(process.env.P5_TEST_FIXTURE, "utf8"));
 const frozen = process.env.W6_P2_FROZEN;
-const p25 = process.env.W6_TEST_P25 === "1";
+const p3 = process.env.W6_TEST_P3 === "1";
+const p25 = p3 || process.env.W6_TEST_P25 === "1";
+const { holdout, holdoutFingerprint } = p3 ? await import("./p3.mjs") : await import("./holdout.mjs");
 if (frozen) execFileSync(process.execPath, ["scripts/compare-memory.mjs", "score", "full", frozen]);
 const model = "deepseek";
 process.env.MEMORY_ORGANIZER_MODEL = model;
@@ -137,6 +139,13 @@ async function run(arm, account, set, predictions) {
     await sql(
       "UPDATE workbench_usage.ledger SET created_at=now()-interval '25 hours' WHERE run_type='memory' AND created_at>now()-interval '24 hours'"
     );
+    if (arm === "retrieved") {
+      // Only the visible note text and the new utterance go into ranking.
+      // No target, neighbour, subsequent query or label is available to it.
+      const [scores] = await vectorScores(s.prompts, before, [w, project, "rank"], 1200);
+      const [top] = searchMemories(before, s.prompts[0], true, scores);
+      predictions[s.id] = before.indexOf(top);
+    }
     const replay = set === historical;
     let plan, capture;
     if (replay) {
@@ -179,12 +188,16 @@ async function run(arm, account, set, predictions) {
         const action = { op: s.group === "DISTINCT" ? "ADD" : s.group, refs: Object.keys(input.sources) };
         if (["UPDATE", "REINFORCE"].includes(action.op)) {
           const position = predictions ? predictions[s.id] : s.target;
-          action.target = "M" + (position + 1);
-          assert.equal(
-            input.notes.split("\n")[position],
-            [action.target, s.notes[position].title, s.notes[position].content].join("|")
-          );
-          matched = !!predictions && position === s.target;
+          if (position === -1) {
+            action.op = "IGNORE";
+          } else {
+            action.target = "M" + (position + 1);
+            assert.equal(
+              input.notes.split("\n")[position],
+              [action.target, s.notes[position].title, s.notes[position].content].join("|")
+            );
+            matched = !!predictions && position === s.target;
+          }
         }
         return {
           choice: { finish_reason: "stop", message: { content: JSON.stringify({ actions: [action] }) } },
@@ -223,17 +236,19 @@ async function run(arm, account, set, predictions) {
         (n) => n.id !== prior.id && aliasTitles(n.title, n.content).some((name) => aliases.includes(name))
       );
       row.diagnostic =
-        predictions && !matched
-          ? "wrongTarget"
-          : !sent
-            ? "notSent"
-            : comparison !== "equivalent"
-              ? comparison
-              : !old.titles.includes(prior.title)
-                ? "titleMismatch"
-                : ambiguous
-                  ? "ambiguousTarget"
-                  : "other";
+        predictions?.[s.id] === -1
+          ? "noTarget"
+          : predictions && !matched
+            ? "wrongTarget"
+            : !sent
+              ? "notSent"
+              : comparison !== "equivalent"
+                ? comparison
+                : !old.titles.includes(prior.title)
+                  ? "titleMismatch"
+                  : ambiguous
+                    ? "ambiguousTarget"
+                    : "other";
     }
     if (row.correct) {
       const note = after.find((n) => n.sourceRun === runs[0]);
@@ -311,6 +326,7 @@ try {
     await run("wrong", "a", targets, Object.fromEntries(targets.map((s) => [s.id, s.near])));
     assert.equal(groups.wrong.rows.filter((r) => r.sent && !r.matched).length, targets.length);
     assert.equal(groups.wrong.summary.writes, 0, "an incorrect target received a vote");
+    if (p3) await run("retrieved", "a", targets, {});
   }
   if (process.env.W6_P2_NLI) {
     const targets = samples.filter((s) => s.group === "REINFORCE");
@@ -346,6 +362,7 @@ try {
     // All notes are owned by this disposable test. Reset between full libraries.
     for (const { workspaceId } of Object.values(fixture))
       await sql("DELETE FROM p3_memories WHERE workspace_id=$1", workspaceId);
+    result.holdoutName = p3 ? "P3" : "P2.5";
     result.holdoutFingerprint = holdoutFingerprint;
     result.holdoutLoad = [
       await capacity(sql, fixture.a.workspaceId, null, holdout),

@@ -2,11 +2,12 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { fingerprint, samples as original } from "./samples.mjs";
-import { holdout, holdoutFingerprint } from "./holdout.mjs";
+const p3 = process.argv.includes("--p3");
+const { holdout, holdoutFingerprint } = p3 ? await import("./p3.mjs") : await import("./holdout.mjs");
 
 const report = JSON.parse(await readFile(process.argv[2], "utf8"));
 assert.equal(report.fingerprint, fingerprint);
-const fresh = process.argv.includes("--p25");
+const fresh = p3 || process.argv.includes("--p25");
 if (fresh) assert.equal(report.holdoutFingerprint, holdoutFingerprint);
 const samples = fresh ? holdout : original;
 const library = fresh ? report.holdoutLoad : report.load;
@@ -23,6 +24,12 @@ const reasons = {
   titleMismatch: "标题不匹配",
   unknown: "整句未解析",
   wrongTarget: "选错目标",
+  noTarget: "未检索到目标",
+  strength: "强制程度不同",
+  scope: "条件不同",
+  value: "值不同",
+  subject: "主体不同",
+  attribute: "属性不同",
   notSent: "未进入模型请求",
 };
 const outcome = (r) => (r.correct ? "正确写入" : r.writes ? "误写" : !r.expectWrite ? "正确跳过" : "漏写");
@@ -51,12 +58,14 @@ const table = [
     "40 条库换词搜索找回",
     "100 条库自动注入",
     "100 条库换词搜索找回",
+    ...(p3 ? ["本地检索首选", "首选是否正确", "首选补证结果", "首选未写原因"] : []),
   ],
 ];
 for (const [i, s] of samples.entries()) {
   const record = (fresh ? report.groups.holdout : report.groups.ideal).rows[i];
   assert.equal(record.id, s.id);
   const rank = (fresh ? report.groups.wrong : report.groups.rank)?.rows.find((row) => row.id === s.id);
+  const top = report.groups.retrieved?.rows.find((r) => r.id === s.id);
   const load = library.flatMap((group) => {
     const row = group.rows.find((item) => item.id === s.id);
     return [flag(row?.injected), row && !row.injected ? flag(row.found) : ""];
@@ -79,6 +88,14 @@ for (const [i, s] of samples.entries()) {
     flag(fresh && rank ? !!rank.writes : rank?.matched),
     rank ? (fresh && !rank.writes ? "已拦截" : outcome(rank)) : "",
     ...load,
+    ...(p3
+      ? [
+          top ? (top.selected < 0 ? "无" : "M" + (top.selected + 1)) : "",
+          flag(top?.matched),
+          top ? outcome(top) : "",
+          reasons[top?.diagnostic] ?? top?.diagnostic ?? "",
+        ]
+      : []),
   ]);
 }
 process.stdout.write(
