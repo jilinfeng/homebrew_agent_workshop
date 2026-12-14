@@ -246,7 +246,7 @@ node scripts/review-memory.mjs --p3 labels > "$out/AI标注.jsonl"
 
 ```bash
 out=$(mktemp -d)
-unset W6_TEST_P25 W6_TEST_P3 W6_TEST_P35 W6_TEST_P35B W6_P2_FROZEN W6_P2_NLI
+unset W6_TEST_P25 W6_TEST_P3 W6_TEST_P35 W6_TEST_P35B W6_TEST_P4 W6_P2_FROZEN W6_P2_NLI MEMORY_NLI_SOCKET
 export W6_TEST_P2=1 W6_TEST_P35B=1
 MEMORY_VECTOR_SOCKET= W6_P2_REPORT="$out/lexical.json" bash scripts/verify-workbench.sh
 test -S "$MEMORY_VECTOR_SOCKET" && W6_P2_REPORT="$out/acceptance.json" bash scripts/verify-workbench.sh
@@ -258,3 +258,47 @@ node scripts/review-memory.mjs --p35b labels > "$out/AI标注.jsonl"
 - [第二批](../../scripts/p2/p35b.mjs)用 `W6_TEST_P35B=1` 与 `--p35b`，每库 40 条无关问题。回放[第一批](../../scripts/p2/p35.mjs)时改用 `W6_TEST_P35=1` 与 `--p35`，每库 30 条。题组选项互斥。人工盲审须另填导出副本后运行 `node scripts/review-memory.mjs --p35b audit <副本路径>`。
 - 同题基线使用 `git archive e30f36d src package.json` 导出 P3 产品到仓库内的临时目录，复制同一套测试脚本到该目录。仅移除测试入口返回仓库根目录的那行 `cd`，从导出目录运行，使用相同的本地向量服务及独立的报告路径。核对 `holdoutFingerprint`、行 ID 和无关问题顺序一致后再比较。
 - 给定动作、目标首选、错误目标拦截、真实写入后的跨会话复用及满载注入各自计分，口径见上节。两批测试均由 AI 出题和标注，不能替代人工盲审或真实模型联验。详见[验收结果](../plan/0.7.2实施与验收.md#p35-语义判定与复验)。
+
+### P4 开放式语义判定
+
+P4 在后台整理器内增加可选的[本地双向蕴含判定](../../src/capabilities/memory-nli.js)。它检查新句能否推出旧句，也检查反方向，避免把单方面增加要求当成等义。前台检索不调用这个模型。界面中的语义整理授权、项目排除、模型授权及自动收集开关继续生效。
+
+#### 补证边界
+
+1. [整理器](../../src/capabilities/memory-semantic.js)先校验动作、编号、来源、只读状态和已有规则。只复核单来源、明确长期表达、模型已指定旧条目的 `REINFORCE`。新旧两句都没有解析成已有结构时才会考虑开放式判断。新增、更正及规则已能确定的补证不由本地模型决定。
+2. 检查完整对象名或已有双向别名、标题、记录类型和强制程度。没有强制词时，须识别出动词边界。碰到可识别的否定、数值、限定、方向冲突、同主题待处理陈述或竞争旧记录时放弃判定。过滤规则覆盖有限，未知条件仍有误判风险。
+3. 对去掉长期引导语的完整句子及其动作部分各交换前提和假设。四个蕴含分数必须分别达到整句 0.995、动作 0.97 的门槛。这是根据开发样本选取的保守阈值，不代表写入的实际准确率。一次最多复核 16 个候选，整个请求限时 1,500 ms。未配置、超时、超量、响应残缺或越界均退回已有规则。
+4. 通过的结果只绑定本次来源和目标对象，重新运行整批动作验证。写入时再次检查用户授权、来源、主题屏蔽、同范围冲突、旧版本和锁定状态。补证保留旧正文及版本，删除新来源后应恢复先前的证据。定值时长的更正仍走独立的同主题、不同值校验。
+
+前台追问可区分同标题的「必须」和「尽量」，项目覆盖和手工锁定仍优先。通用知识问题的过滤只限制自动注入，显式工具搜索继续可用。
+
+#### 部署选项
+
+默认不启动本地判定。按[离线对照](#开放式改述离线对照)准备指定版本的三个文件，设置 `MEMORY_NLI_MODEL_DIR` 为模型目录的绝对路径，确保容器用户 1000 能读取。将 [compose.memory-nli.yaml](../../compose.memory-nli.yaml) 叠加到原有 Compose 配置。可与向量检索独立搭配。服务离线运行，模型只读，CPU 限制为 2，内存上限 2 GiB，启动时校验文件哈希。只有 Worker 通过共享卷上的 `MEMORY_NLI_SOCKET` 访问服务。服务只接收筛选过的句对，不传账号 ID、项目 ID、完整聊天历史或目录清单，不持久化文本。移除该配置并重建 Worker 即可停用，无需迁移表或改写旧记忆。
+
+#### 隔离复验
+
+在仓库根目录运行。先按 P2.5 启动向量服务，导出 `MEMORY_VECTOR_SOCKET` 的绝对路径。下例另启本地判定服务。外部整理器的传输由脚本替换，数据库和 Markdown 目录由每次验收独立创建。运行前确保 Docker 可用。
+
+```bash
+set -e
+test -S "$MEMORY_VECTOR_SOCKET"
+out=$(mktemp -d)
+d=.w7-runs/v072/nli
+export MEMORY_NLI_SOCKET="$out/nli.sock"
+TOKENIZERS_PARALLELISM=false OPENBLAS_NUM_THREADS=1 "$d/runtime/bin/python" -I scripts/nli/predict.py "$d/model" --socket "$MEMORY_NLI_SOCKET" &
+pid=$!
+trap 'kill "$pid" 2>/dev/null || true' EXIT
+while ! test -S "$MEMORY_NLI_SOCKET"; do kill -0 "$pid"; sleep 0.2; done
+unset W6_TEST_P25 W6_TEST_P3 W6_TEST_P35 W6_TEST_P35B W6_P2_FROZEN W6_P2_NLI
+export W6_TEST_P2=1 W6_TEST_P4=1
+MEMORY_NLI_SOCKET= W6_P2_REPORT="$out/rules.json" bash scripts/verify-workbench.sh
+W6_P2_REPORT="$out/acceptance.json" bash scripts/verify-workbench.sh
+node scripts/p2/export.mjs "$out/acceptance.json" --p4 > "$out/P4逐题验收.csv"
+node scripts/review-memory.mjs --p4 export > "$out/盲审模板.jsonl"
+node scripts/review-memory.mjs --p4 labels > "$out/AI标注.jsonl"
+```
+
+同题基线按 P3.5 的方法导出 `2d7649b`，使用本轮脚本、相同向量服务和 `W6_TEST_P4=1`，清空 `MEMORY_NLI_SOCKET` 并将报告写为 `$out/baseline.json`。三个报告齐备后运行 `node scripts/p2/compare-p4.mjs "$out" > "$out/三组对照.csv"`，逐项核对指纹、行 ID、选项和结果。对照脚本不启动推理。
+
+[主集](../../scripts/p2/p4.mjs)沿用 P3.5 的评分方式，每个满载库另跑 50 条无关问题。[强制提议集](../../scripts/p2/p4-contrast.mjs)每个主题一条等义和四条非等义表达，每次只有一个旧目标，通过预筛后始终提出补证。预筛跳过的反例单列，单独看 `groups.contrast`。复核调用与规则放行分别记录，`nliChecked` 表示收到有效分数，`nliSupported` 表示通过整批动作校验。最终以实际落库的 `correct` 和 `writes` 为准。参见[本轮成绩与限制](../plan/0.7.2实施与验收.md#p4-开放式语义判定)。
