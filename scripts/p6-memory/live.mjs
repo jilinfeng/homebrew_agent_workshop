@@ -10,22 +10,31 @@ import { listMemories, saveLearnedMemory, recallScope } from "../../src/capabili
 import { memoryEndpoint, organizerTarget } from "../../src/capabilities/memory-settings.js";
 import { checkMemories } from "../../src/capabilities/memory-organizer.js";
 import { pilot } from "../memory-cases.mjs";
-import { holdout } from "../p2/p45.mjs";
+import { holdout, holdoutFingerprint } from "../p2/p45.mjs";
 import { judge } from "../p2/results.mjs";
 import { meter } from "./ledger.mjs";
 import { ask } from "./chat.mjs";
 
 const stage = process.argv[2];
-assert.ok(["pilot", "main"].includes(stage));
+assert.ok(["pilot", "main", "mixed"].includes(stage));
 assert.equal(process.env.PGDATABASE, "p5_ci");
 assert.equal(process.env.PGHOST, "127.0.0.1");
 assert.equal(process.env.P5_TEST_FIXTURE, join(process.env.P1_DATA_DIR, "../fixture.json"));
 const root = resolve(".w7-runs/p6");
 for (const path of [process.env.MEMORY_VECTOR_SOCKET, process.env.MEMORY_NLI_SOCKET])
   assert.ok(statSync(path).isSocket());
+if (stage === "mixed") assert.ok(existsSync(join(root, "main.done")));
 if (stage === "main") assert.ok(existsSync(join(root, "pilot.done")));
 const file = join(root, stage + ".jsonl");
-writeFileSync(file, "", { flag: "wx", mode: 0o600 });
+const completed = new Set();
+if (stage === "main" && process.env.P6_RESUME === holdoutFingerprint) {
+  assert.ok(!existsSync(join(root, "main.done")));
+  for (const row of readFileSync(file, "utf8").trim().split("\n").filter(Boolean).map(JSON.parse)) {
+    assert.equal(row.group, holdout[row.index].group);
+    assert.ok(["basic", "semantic"].includes(row.arm));
+    completed.add(row.index + row.arm);
+  }
+} else writeFileSync(file, "", { flag: "wx", mode: 0o600 });
 const fixture = JSON.parse(readFileSync(process.env.P5_TEST_FIXTURE, "utf8"));
 const ledger = meter(stage, root);
 const model = "deepseek";
@@ -72,6 +81,15 @@ const controls = [
   "什么是听书",
   "怎样画一条直线",
 ];
+const mixed = [
+  {
+    group: "BATCH",
+    project: null,
+    notes: [],
+    prompts: ["以后用简体中文回复", "以后用表格输出", "以后早餐吃燕麦"],
+    query: "按照我之前约定的早餐、语言和输出格式安排两天早餐。没有约定的部分明确标为待定。",
+  },
+];
 const samples =
   stage === "pilot"
     ? pilot.map((s, i) => ({
@@ -80,7 +98,9 @@ const samples =
         query: pilotQueries[i],
         expectedContent: ["默认使用英文回复", "默认用列表格式输出"][i],
       }))
-    : holdout;
+    : stage === "mixed"
+      ? mixed
+      : holdout;
 let control = 0;
 async function one(s, arm, index, question) {
   const { w, projectId } = settings[arm];
@@ -151,19 +171,37 @@ async function one(s, arm, index, question) {
   const diagnostic = {};
   const status = await checkMemories(signal, diagnostic);
   await ledger.finish();
-  assert.equal(status, capture.result ? "sent" : undefined);
+  // A rejected action is a measured failure. Keep it in the denominator.
+  if (capture.result && status === undefined) {
+    const failure = await sql(
+      "SELECT FROM workbench_usage.ledger WHERE workspace_id=$1 AND run_type='memory' AND outcome='failed' AND quality='reported' AND created_at>now()-interval '24 hours'",
+      w
+    );
+    assert.equal(failure.rowCount, 1);
+    diagnostic.batchFailed = true;
+  } else assert.equal(status, capture.result ? "sent" : undefined);
   assert.ok(!diagnostic.unavailable);
   assert.equal((await sql("SELECT FROM memory_pending WHERE workspace_id=$1", w)).rowCount, 0);
   const after = await list();
   assert.equal((await sql("SELECT FROM p3_memories WHERE workspace_id=$1", w)).rowCount, after.length);
-  const effect = judge(s, before, after, runs);
+  // Early receipts omitted finish_reason. Only a confirmed rejection
+  // with no mutation may be reconstructed from that older capture.
+  if (capture.replay && !capture.replay.finish) {
+    assert.ok(diagnostic.batchFailed);
+    assert.deepEqual(after, before);
+  }
+  const effect =
+    stage === "mixed"
+      ? { writes: after.length, sources: after.map((n) => runs.indexOf(n.sourceRun)) }
+      : judge(s, before, after, runs);
   const oldTarget = before[s.target];
-  const updated = after.filter((n) => n.sourceRun === runs[0]);
+  const updated = after.filter((n) => runs.includes(n.sourceRun));
   const row = {
     ...tag,
     priorId: oldTarget?.id,
     group: s.group,
     sent: !!capture.result,
+    replay: !!capture.replay,
     diagnostic,
     ...effect,
     changed: updated.map((n) => n.content),
@@ -232,7 +270,8 @@ try {
   }
   for (const [index, s] of samples.entries()) {
     const q = s.query || controls[control++];
-    for (const arm of index % 2 ? [...arms].reverse() : arms) await one(s, arm, index, q);
+    for (const arm of index % 2 ? [...arms].reverse() : arms)
+      if (!completed.has(index + arm)) await one(s, arm, index, q);
   }
   writeFileSync(join(root, stage + ".done"), JSON.stringify(ledger.totals()), { flag: "wx" });
 } finally {

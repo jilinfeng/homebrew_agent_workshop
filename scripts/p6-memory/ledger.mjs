@@ -11,11 +11,13 @@ export function meter(stage, root) {
   const folder = join(root, "requests");
   mkdirSync(folder, { recursive: true, mode: 0o700 });
   const cap = 800 - previous;
+  const receipts = [];
   let used = 0,
     input = 0,
     output = 0;
   for (; existsSync(join(folder, String(used + 1))); used++) {
     const prior = JSON.parse(readFileSync(join(folder, String(used + 1) + ".json"), "utf8"));
+    if (prior.stage === stage) receipts.push(prior);
     input += prior.input;
     output += prior.output;
   }
@@ -50,6 +52,16 @@ export function meter(stage, root) {
       if (stream) payload.stream_options = { include_usage: true };
       payload.max_tokens = Math.min(payload.max_tokens ?? 1600, 1600);
       const body = JSON.stringify(payload);
+      if (current.replay) {
+        assert.equal(stream, false);
+        const prior = current.replay;
+        current.result = prior.result;
+        current.catalog = JSON.parse(payload.messages[1].content).notes;
+        return Response.json({
+          choices: [{ finish_reason: prior.finish ?? "stop", message: { content: prior.result } }],
+          usage: { total_tokens: prior.input + prior.output },
+        });
+      }
       if (
         used >= cap ||
         input + Buffer.byteLength(body) + 256 > 2500000 ||
@@ -96,6 +108,7 @@ export function meter(stage, root) {
             hit: u.prompt_cache_hit_tokens ?? 0,
           };
           if (!stream) {
+            record.finish = data.choices[0].finish_reason;
             record.result = data.choices[0].message.content;
             info.result = record.result;
             info.catalog = JSON.parse(payload.messages[1].content).notes;
@@ -115,7 +128,14 @@ export function meter(stage, root) {
   };
   return {
     begin(tag) {
-      current = { tag };
+      const old = receipts.filter((r) => r.arm === tag.arm && r.index === tag.index && r.type === tag.type);
+      if (old.length) {
+        assert.ok(
+          tag.type === "organizer" && old.length === 1 && old[0].result,
+          "Cannot resend a chat or uncertain call"
+        );
+      }
+      current = { tag, replay: old[0] };
       return current;
     },
     finish,
