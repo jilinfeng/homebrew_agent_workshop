@@ -1,4 +1,4 @@
-// Invoke only via the explicit --p6-live branch in verify-workbench.sh.
+// Invoke only via the explicit --p6-live or --p65-live branch in verify-workbench.sh.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFileSync, writeFileSync, appendFileSync, statSync, existsSync } from "node:fs";
@@ -10,7 +10,9 @@ import { listMemories, saveLearnedMemory, recallScope } from "../../src/capabili
 import { memoryEndpoint, organizerTarget } from "../../src/capabilities/memory-settings.js";
 import { checkMemories } from "../../src/capabilities/memory-organizer.js";
 import { pilot } from "../memory-cases.mjs";
-import { holdout, holdoutFingerprint } from "../p2/p45.mjs";
+const separate = process.argv[3] === "--p65-live";
+const { holdout, holdoutFingerprint, controls: newControls } =
+  separate ? await import("./p65.mjs") : await import("../p2/p45.mjs");
 import { judge } from "../p2/results.mjs";
 import { meter } from "./ledger.mjs";
 import { ask } from "./chat.mjs";
@@ -20,7 +22,7 @@ assert.ok(["pilot", "main", "mixed"].includes(stage));
 assert.equal(process.env.PGDATABASE, "p5_ci");
 assert.equal(process.env.PGHOST, "127.0.0.1");
 assert.equal(process.env.P5_TEST_FIXTURE, join(process.env.P1_DATA_DIR, "../fixture.json"));
-const root = resolve(".w7-runs/p6");
+const root = resolve(separate ? ".w7-runs/p65" : ".w7-runs/p6");
 for (const path of [process.env.MEMORY_VECTOR_SOCKET, process.env.MEMORY_NLI_SOCKET])
   assert.ok(statSync(path).isSocket());
 if (stage === "mixed") assert.ok(existsSync(join(root, "main.done")));
@@ -59,7 +61,7 @@ const pilotQueries = [
   "汇报按什么顺序排",
   "正文怎样对齐",
 ];
-const controls = [
+const controls = newControls ?? [
   "怎么清洁吉他",
   "咖啡杯怎么去渍",
   "什么是命令行",
@@ -99,7 +101,11 @@ const samples =
         expectedContent: ["默认使用英文回复", "默认用列表格式输出"][i],
       }))
     : stage === "mixed"
-      ? mixed
+      ? separate ? [{
+          group: "BATCH", project: null, notes: [],
+          prompts: ["以后用英文回复", "以后用列表输出", "以后午餐吃豆腐"],
+          query: "按以前约定的午餐、语言和输出形式安排两天午餐，缺少的约定标为待定。",
+        }] : mixed
       : holdout;
 let control = 0;
 async function one(s, arm, index, question) {

@@ -3,11 +3,13 @@
 // a different run. Never send generated replies to an external grader.
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { createHash } from "node:crypto";
-import { holdout, holdoutFingerprint } from "../p2/p45.mjs";
 import { summarize } from "../p2/results.mjs";
 const root = process.argv[2] ?? ".w7-runs/p6";
+const { holdout, holdoutFingerprint, controls: newControls } = resolve(root) === resolve(".w7-runs/p65")
+  ? await import("./p65.mjs") : await import("../p2/p45.mjs");
+let control = 0;
 const load = (file) => readFileSync(join(root, file), "utf8").trim();
 const jsonl = (file) => load(file).split("\n").map(JSON.parse);
 const rows = jsonl("main.jsonl");
@@ -24,7 +26,7 @@ const pairs = holdout.map((s, i) => {
       (r) => r.group === s.group && r.expectWrite === !!s.query && r.chat.question === pair[0].chat.question
     )
   );
-  if (s.query) assert.equal(pair[0].chat.question, s.query);
+  if (s.query || newControls) assert.equal(pair[0].chat.question, s.query || newControls[control++]);
   return {
     id: s.id,
     question: pair[0].chat.question,

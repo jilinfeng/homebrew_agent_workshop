@@ -1,22 +1,24 @@
 // Single-process experiment. Credentials stay out of the fixture and traces.
 // Persist a slot before dispatch. Unknown outcomes block subsequent calls.
 import { readFileSync, writeFileSync, mkdirSync, readdirSync, existsSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import assert from "node:assert/strict";
 
 export function meter(stage, root) {
   const key = readFileSync("keys/deepseek-key.md", "utf8").trim();
   if (!/^sk-[a-zA-Z0-9_-]+$/.test(key)) throw Error("Missing DeepSeek key");
-  const previous = readdirSync(".w7-runs/v072/requests").filter((n) => /^\d+$/.test(n)).length;
+  const separate = resolve(root) === resolve(".w7-runs/p65");
   const folder = join(root, "requests");
   mkdirSync(folder, { recursive: true, mode: 0o700 });
-  const cap = 800 - previous;
+  const cap = separate ? 600 : 800 - readdirSync(".w7-runs/v072/requests").filter((n) => /^\d+$/.test(n)).length;
   const receipts = [];
   let used = 0,
     input = 0,
     output = 0;
   for (; existsSync(join(folder, String(used + 1))); used++) {
     const prior = JSON.parse(readFileSync(join(folder, String(used + 1) + ".json"), "utf8"));
+    assert.ok(Number.isSafeInteger(prior.input) && prior.input >= 0 &&
+      Number.isSafeInteger(prior.output) && prior.output >= 0 && prior.input + prior.output > 0, "Invalid receipt");
     if (prior.stage === stage) receipts.push(prior);
     input += prior.input;
     output += prior.output;
@@ -95,6 +97,7 @@ export function meter(stage, root) {
           if (
             !Number.isSafeInteger(u?.prompt_tokens) ||
             !Number.isSafeInteger(u?.completion_tokens) ||
+            u.prompt_tokens < 0 || u.completion_tokens < 0 ||
             u.total_tokens !== u.prompt_tokens + u.completion_tokens ||
             u.total_tokens < 1
           )
