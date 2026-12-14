@@ -50,6 +50,8 @@ jobs:
         run: MEMORY_ORGANIZER_MODEL=qwen bash scripts/verify-workbench.sh
       - name: Verify automatic memory collection with the restricted Worker role
         run: W6_TEST_ORGANIZER=1 bash scripts/verify-workbench.sh
+      - name: Verify memory rejection, automatic evidence and cross-session recall over HTTP
+        run: bash scripts/verify-workbench.sh --memory-flow
       - name: Verify W7 isolation, Wiki rebuilds and scheduled answers with local model fixtures
         run: npm run verify:w7:integration
       - name: Build P5 Web and Worker images

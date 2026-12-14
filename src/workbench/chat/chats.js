@@ -4,6 +4,7 @@ import { database, transaction } from "../../database/client.js";
 import { requireModel, runtimeConfig } from "../../config/runtime.js";
 import { budgetLimitErrors } from "../../usage/limits.js";
 import { organizerTarget } from "../../capabilities/memory-settings.js";
+import { memoryIntent } from "../../capabilities/memory-intent.js";
 import { checkedSkillVersion } from "../../capabilities/skills.js";
 import { RequestError } from "../request.js";
 import { allowGrowth, lockStorage } from "../../resources/storage.js";
@@ -56,7 +57,8 @@ export async function chatHistory(workspaceId, id) {
           'approvalDecision', r.approval_decision,
           'approvalState', CASE WHEN r.status='running' THEN CASE
             WHEN r.approval_revoked THEN 'toolDisabled'
-            WHEN r.approval_decision='approve' OR r.approval_resume IS NOT NULL THEN 'resuming'
+            WHEN r.approval_decision='approve' OR r.approval_resume IS NOT NULL
+              OR (r.approval_decision='reject' AND r.approval->>'tool'='memory_edit') THEN 'resuming'
             WHEN r.approval IS NOT NULL AND r.approval_decision IS NULL THEN 'waitingApproval' END END,
           'approvalRecords', coalesce((
             SELECT jsonb_agg(coalesce(outcome.payload->'automaticApproval', jsonb_build_object(
@@ -149,7 +151,8 @@ export async function createRun(workspaceId, { id, runId, model, locale, prompt,
       INSERT INTO p1_runs(id, session_id, model, locale, prompt, skill_version_id, workspace_id, thinking_level, input_artifacts, approval_mode, organizer_target, kb_scope)
       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
       ON CONFLICT (id) DO NOTHING`,
-    [runId, id, model, locale, prompt, skill, workspaceId, thinkingLevel ?? null, options.artifactIds, approvalMode, scope?.mode==="only" ? null : organizerTarget(), scope]);
+    [runId, id, model, locale, prompt, skill, workspaceId, thinkingLevel ?? null, options.artifactIds, approvalMode,
+      scope?.mode === "only" || memoryIntent(prompt) !== "automatic" ? null : organizerTarget(), scope]);
     if (!inserted.rowCount) throw new RequestError("notFound", 404);
     await client.query("UPDATE p1_sessions SET updated_at = clock_timestamp() WHERE id = $1", [id]);
     if (plan) await publishImageFiles(plan, root, (records) => storeChatImages(client, workspaceId, runId, records));
@@ -187,7 +190,9 @@ export async function appendRunEvent(client, runId, payload, { status, error, un
     WITH changed AS (
       UPDATE p1_runs SET seq = seq + 1, answer = coalesce($9, answer) || $2, thinking = coalesce($10, thinking) || $3,
         usage = coalesce($4, usage), status = coalesce($5, status), error = coalesce($6, error),
-        organizer_finished_target = CASE WHEN kb_state IS NULL THEN $11 END
+        organizer_finished_target = CASE WHEN $11::text IS NOT NULL AND kb_state IS NULL AND NOT EXISTS (
+          SELECT FROM p1_events e WHERE e.run_id=$1 AND e.payload #>> '{approval,tool}'='memory_edit'
+        ) THEN $11 END
       WHERE id = $1 AND status IN ('queued', 'running')
         AND (NOT $8 OR NOT cancel_requested)
       RETURNING id, seq, workspace_id

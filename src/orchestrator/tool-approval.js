@@ -104,8 +104,13 @@ export async function consumeApproval(client, run) {
   return rowCount === 1;
 }
 
+export function declinedMemoryEdit(run) {
+  return run.approval?.tool === "memory_edit" && run.approval_decision === "reject";
+}
+
 export async function checkpointApprovalResult({ client, run, runDir, manager, saved }) {
   const id = run.approval.id;
+  const rejected = declinedMemoryEdit(run);
   await saveTranscript(manager, runDir, id + ".result.jsonl");
   // Publish the known result and its immutable transcript together.
   await transaction(client, async (connection) => {
@@ -113,9 +118,13 @@ export async function checkpointApprovalResult({ client, run, runDir, manager, s
       UPDATE p1_runs SET approval=NULL, approval_decision=NULL, approval_executing=false,
         approval_resume=$3::jsonb || jsonb_build_object('answer', answer, 'thinking', thinking,
           'chatArtifactIds', ARRAY(SELECT id FROM p5_chat_artifact_staging WHERE run_id=$1))
-      WHERE id=$1 AND approval->>'id'=$2 AND approval_executing`, [run.id, id, { id, saved }]);
+      WHERE id=$1 AND approval->>'id'=$2 AND (
+        (NOT $4 AND approval_executing) OR
+        ($4 AND approval->>'tool'='memory_edit' AND approval_decision='reject'
+          AND NOT approval_executing AND NOT cancel_requested AND NOT approval_revoked)
+      )`, [run.id, id, { id, saved }, rejected]);
     if (!rowCount) throw new Error("Approval result unavailable");
-    await appendRunEvent(connection, run.id, approvalOutcome(run.approval, "executed"));
+    await appendRunEvent(connection, run.id, approvalOutcome(run.approval, rejected ? "rejected" : "executed"));
   });
 }
 

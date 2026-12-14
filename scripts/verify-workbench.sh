@@ -112,6 +112,10 @@ image_workspace="$(node -e 'console.log(require(process.env.P5_TEST_FIXTURE).a.w
 printf '%s\n' synthetic-image-credential | node src/database/setup.js import-model-credential "$image_workspace" deepseek
 
 export NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 P1_ARTIFACT_ACCEL=0
+if [[ "${1:-}" = --memory-flow ]]; then
+  export P5_MEMORY_FLOW=1 MEMORY_ORGANIZER_MODEL=qwen MEMORY_SEMANTIC=1 MEMORY_EXPAND_BATCH=0 MEMORY_ISOLATED_MODELS=0
+  unset MEMORY_NLI_SOCKET MEMORY_VECTOR_SOCKET
+fi
 stub_port="$(local_port)"
 if [[ "$P5_CHAT_SANDBOX" = 1 ]]; then
   mkdir -m 700 "$P3_SANDBOX_SPOOL"
@@ -149,7 +153,11 @@ for attempt in {1..80}; do
 done
 curl --noproxy '*' --silent --fail "$P5_TEST_URL/" >/dev/null
 
-node scripts/verify-p5.mjs
+if [[ "${1:-}" = --memory-flow ]]; then
+  node scripts/verify-memory-flow.mjs
+else
+  node scripts/verify-p5.mjs
+fi
 if grep -q 'Automation queue error' "$stage/web.log"; then
   echo 'The Web producer emitted a queue error' >&2
   exit 1

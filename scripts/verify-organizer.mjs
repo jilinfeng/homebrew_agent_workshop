@@ -57,6 +57,16 @@ try {
   await turn("以后默认用英文回复", temp);
   const pending = async () => (await admin.query("SELECT FROM memory_pending WHERE workspace_id=$1", [w])).rowCount;
   const english = "以后默认用英文回复";
+  // Simulate an in-flight older Web run whose target was captured before
+  // manual approval. Clearing the active checkpoint must not restore learning.
+  const proposed = await submit(english);
+  await withDatabaseScope({ workspaceId: w }, async () => {
+    const id = randomUUID();
+    await appendRunEvent(database(), proposed, { approval: { id, tool: "memory_edit" } });
+    await appendRunEvent(database(), proposed, { approval: null, approvalId: id, approvalOutcome: "rejected" });
+  });
+  await finish(proposed);
+  assert.equal(await pending(), 0, "a declined memory edit must not enter automatic collection");
   for (const model of ["", "deepseek"]) {
     const startedBefore = await submit(english);
     process.env.MEMORY_ORGANIZER_MODEL = model;
