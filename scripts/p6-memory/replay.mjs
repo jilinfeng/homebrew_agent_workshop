@@ -2,11 +2,16 @@
 // synthetic notes. This neither replays PostgreSQL nor measures the new prompt.
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
-import { holdout } from "../p2/p45.mjs";
+const separate = process.argv.includes("--p65");
+const { holdout } = separate ? await import("./p65.mjs") : await import("../p2/p45.mjs");
 import { semanticGroups, semanticRequest, reviewedActions } from "../../src/capabilities/memory-semantic.js";
 
-const dir = ".w7-runs/p6/requests";
-const rows = readFileSync(".w7-runs/p6/main.jsonl", "utf8").trim().split("\n").map(JSON.parse);
+const root = separate ? ".w7-runs/p65" : ".w7-runs/p6";
+const dir = root + "/requests";
+const rows = readFileSync(root + "/main.jsonl", "utf8")
+  .trim()
+  .split("\n")
+  .map(JSON.parse);
 const captures = readdirSync(dir)
   .filter((f) => f.endsWith(".json"))
   .map((f) => JSON.parse(readFileSync(dir + "/" + f, "utf8")))
@@ -17,6 +22,7 @@ const summary = {
   accepted: 0,
   previouslyWritten: 0,
   restored: [],
+  wrongWritesBlocked: [],
   quarantined: [],
   stillSkipped: [],
   assumedStop: 0,
@@ -51,6 +57,7 @@ for (const c of captures) {
   if (prior.correct) summary.previouslyWritten++;
   if (!accepted.length) {
     assert.ok(!prior.correct);
+    if (prior.writes) summary.wrongWritesBlocked.push(c.index + 1);
     summary.stillSkipped.push(c.index + 1);
     continue;
   }

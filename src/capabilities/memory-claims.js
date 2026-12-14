@@ -74,6 +74,12 @@ export function aliasTitles(title, content, { barrier = false } = {}) {
     possibleTopics(content) ??
     families.find((names) => names.includes(title) || names.includes(subject)) ??
     (veto.test(content) ? language : null);
+  // Related media need not be the same object. Treat overlapping layout
+  // assignments as a potential duplicate only, never as proof of identity.
+  if (claim?.attribute === "方向" && ["海报", "宣传画"].includes(claim.subject)) {
+    const related = claim.subject === "海报" ? "宣传画" : "海报";
+    return [...new Set([title, ...family, claim.scope + related + "方向"])];
+  }
   if (!family) return [title];
   return family.includes(title) ? family : [title, ...family];
 }

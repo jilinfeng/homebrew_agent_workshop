@@ -132,3 +132,17 @@ test("nested titles require an exact lookup and never bypass a condition veto", 
   const soft = note("行李", "行李尽量小于五公斤");
   assert.ok(!searchPlan([soft], "行李的硬性上限").permitsLookup(soft, { query: "行李" }));
 });
+
+test("possible duplicate layout is blocked without cross-subject voting or suppressing distinct attributes", () => {
+  const add = response({ op: "ADD", refs: ["S1"] });
+  const notes = [note("海报", "海报必须竖版")];
+  for (const prompt of ["今后宣传画务必让高度大于宽度", "以后宣传画必须按宽大于高排布"]) {
+    assert.deepEqual(semanticActions(add, plan(prompt, notes)), []);
+    assert.deepEqual(semanticActions(response(vote), plan(prompt, notes)), []);
+  }
+  assert.equal(
+    semanticActions(add, plan("今后宣传画务必让高度大于宽度", [note("海报", "海报必须保存为PNG")])).length,
+    1
+  );
+  assert.equal(semanticActions(add, plan("今后线上宣传画务必让高度大于宽度", notes)).length, 1);
+});
