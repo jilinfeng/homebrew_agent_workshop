@@ -111,33 +111,52 @@ test("P6 resumes paid organizer receipts locally and refuses duplicate chats", a
   assert.throws(() => ledger.begin({ ...tag, type: "chat" }), /Cannot resend/);
 });
 
-for (const [name, used, input, output] of [
-  ["requests", 600, 1, 1],
-  ["input", 1, 2500000, 1],
-  ["output", 1, 1, 249000],
-]) {
-  test("P6.5 stops before dispatch at the independent " + name + " limit", async (t) => {
-    const folder = ".w7-runs/p65";
-    const { request, sent } = setup(t, "", folder);
-    const dir = join(folder, "requests");
-    for (let i = 1; i <= used; i++) {
-      writeFileSync(join(dir, String(i)), "{}");
-      writeFileSync(join(dir, i + ".json"), JSON.stringify({ stage: "pilot", input, output }));
-    }
-    const ledger = meter("main", folder);
-    ledger.begin({ arm: "basic", index: 0, type: "chat" });
-    await assert.rejects(request(), /limit reached/);
-    assert.equal(sent(), 0);
-    assert.equal(readdirSync(dir).length, used * 2);
-    assert.equal(readFileSync(".w7-runs/v072/requests/stop", "utf8"), "budget");
-  });
-}
+for (const run of ["p65", "p7"])
+  for (const [name, used, input, output] of [
+    ["requests", 600, 1, 1],
+    ["input", 1, 2500000, 1],
+    ["output", 1, 1, 249000],
+  ]) {
+    test(run + " stops before dispatch at the independent " + name + " limit", async (t) => {
+      const folder = ".w7-runs/" + run;
+      const { request, sent } = setup(t, "", folder);
+      const dir = join(folder, "requests");
+      for (let i = 1; i <= used; i++) {
+        writeFileSync(join(dir, String(i)), "{}");
+        writeFileSync(join(dir, i + ".json"), JSON.stringify({ stage: "pilot", input, output }));
+      }
+      const ledger = meter("main", folder);
+      ledger.begin({ arm: "basic", index: 0, type: "chat" });
+      await assert.rejects(request(), /limit reached/);
+      assert.equal(sent(), 0);
+      assert.equal(readdirSync(dir).length, used * 2);
+      assert.equal(readFileSync(".w7-runs/v072/requests/stop", "utf8"), "budget");
+    });
+  }
 
 test("P6.5 holds out complete statements, notes and questions from the previous main set", async () => {
   const { holdout: previous } = await import("../scripts/p2/p45.mjs");
   const { holdout, controls } = await import("../scripts/p6-memory/p65.mjs");
-  const content = (rows) => rows.flatMap((s) => [...s.prompts, ...s.notes.map((n) => n.content), s.query]).filter(Boolean);
+  const content = (rows) =>
+    rows.flatMap((s) => [...s.prompts, ...s.notes.map((n) => n.content), s.query]).filter(Boolean);
   const old = new Set(content(previous));
   assert.ok([...content(holdout), ...controls].every((s) => !old.has(s)));
   assert.equal(new Set([...holdout.map((s) => s.query).filter(Boolean), ...controls]).size, 100);
+});
+
+test("P7 uses new prompts, notes and follow-ups against both prior main sets", async () => {
+  const p6 = await import("../scripts/p2/p45.mjs");
+  const p65 = await import("../scripts/p6-memory/p65.mjs");
+  const { holdout, controls } = await import("../scripts/p6-memory/p7.mjs");
+  const text = (rows) =>
+    rows.flatMap((s) => [...s.prompts, ...s.notes.map((n) => n.content), s.query]).filter(Boolean);
+  const old = new Set([...text(p6.holdout), ...text(p65.holdout), ...p65.controls]);
+  assert.ok([...text(holdout), ...controls].every((line) => !old.has(line)));
+  assert.equal(new Set([...holdout.map((s) => s.query).filter(Boolean), ...controls]).size, 100);
+  assert.deepEqual(
+    ["REINFORCE", "ADD", "UPDATE", "DISTINCT", "IGNORE", "CONFLICT"].map(
+      (g) => holdout.filter((s) => s.group === g).length
+    ),
+    [40, 20, 10, 10, 10, 10]
+  );
 });

@@ -226,6 +226,20 @@ export function openPair(item, old, plan, legacyTitle, slots) {
       ],
     };
   }
+  // A single-character change to a short field (e.g. a rate vs an
+  // amount) can leave the full sentence almost unchanged. Recheck the
+  // bare terms even for legacy votes or an unhelpful model partition.
+  const field = /^(?:标明|标注|标出|注明|记录|填写|写明|填入|列明|列出|显示|展示|登记|报告|描述|指定|设置)([\p{Script=Han}]{2})$/u;
+  const [x, y] = candidate.pairs[1].map((text) => field.exec(text)?.[1]);
+  if (x && y && x !== y && (x[0] === y[0] || x[1] === y[1])) {
+    candidate.thresholds ??= [0.995, 0.97];
+    const index = candidate.pairs.findIndex(([a, b]) => a === x && b === y);
+    if (index >= 0) candidate.thresholds[index] = 0.995;
+    else {
+      candidate.pairs.push([x, y]);
+      candidate.thresholds.push(0.995);
+    }
+  }
   const { names } = candidate;
   // Also check unbatched signals and read-only neighbours. Their text never
   // goes to inference. A competing signal is a veto, not another vote.
@@ -235,6 +249,48 @@ export function openPair(item, old, plan, legacyTitle, slots) {
   )
     return;
   return candidate;
+}
+
+// ADD never becomes REINFORCE. A likely duplicate can only lose its
+// proposed insertion. No target, generated title or evidence is inferred.
+export async function vetoDuplicateAdds(writes, catalog, diagnostics) {
+  const checks = [];
+  const blocked = new Set();
+  for (const entry of writes) {
+    if (entry.id || !entry.explicit) continue;
+    const proposed = openFrame(entry.content);
+    if (!proposed?.modal) continue;
+    for (const m of catalog) {
+      if (m.readonly || !m.full) continue;
+      const prior = openFrame(m.text);
+      if (
+        !prior ||
+        prior.modal !== proposed.modal ||
+        prior.name !== m.title ||
+        qualifiers(prior.predicate) !== qualifiers(proposed.predicate)
+      )
+        continue;
+      // Bound this optional veto independently from the paid call. A
+      // crowded catalog alone is not evidence against unrelated additions.
+      if (checks.length >= 10) break;
+      checks.push({
+        entry,
+        pairs: [
+          [prior.sentence, proposed.sentence],
+          [prior.name, proposed.name],
+          [prior.predicate, proposed.predicate],
+        ],
+        thresholds: [0.995, 0.99, 0.97],
+      });
+    }
+  }
+  if (!checks.length) return writes;
+  const decisions = await checkPairs(checks);
+  diagnostics.duplicateChecks = checks.length;
+  if (!decisions.length) diagnostics.unavailable = true;
+  for (const [i, c] of checks.entries()) if (decisions[i] !== false) blocked.add(c.entry);
+  diagnostics.blockedAdds = blocked.size;
+  return writes.filter((entry) => !blocked.has(entry));
 }
 
 // Both directions on the whole sentence AND on the remaining action.

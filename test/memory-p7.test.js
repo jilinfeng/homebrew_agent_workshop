@@ -167,3 +167,41 @@ test("same-title independent scopes preserve strict bounds and cause no overwrit
     []
   );
 });
+
+test("similar short fields require isolated confirmation even when the proposal omits slots", async (t) => {
+  const f = await fixture(t);
+  const a = ["", "海图", "必须", "标注", "航线"],
+    b = ["", "海图", "务必", "标明", "航向"];
+  f.score = (i) => (i === 2 ? [0.974, 0.991] : [1, 1]);
+  for (const patch of [
+    { slots: [a, b] },
+    {},
+    {
+      slots: [
+        ["", "海图", "必须", "", "标注航线"],
+        ["", "海图", "务必", "", "标明航向"],
+      ],
+    },
+  ]) {
+    assert.deepEqual(await reviewedActions(choice(patch), request(a, b)), []);
+    assert.deepEqual(f.received.at(-1).at(-1), ["航线", "航向"]);
+  }
+});
+
+test("a mistaken add can be vetoed but never promoted to reinforcement", async (t) => {
+  const f = await fixture(t);
+  const proposal = {
+    finish_reason: "stop",
+    message: { content: JSON.stringify({ actions: [{ op: "ADD", refs: ["S1"] }] }) },
+  };
+  const a = ["", "会议记录", "必须", "保留", "原话"];
+  const b = ["", "会谈笔录", "务必", "保存", "原句"];
+  const status = {};
+  assert.deepEqual(await reviewedActions(proposal, request(a, b), status), []);
+  assert.equal(status.blockedAdds, 1);
+  f.score = (i) => (i === 1 ? [0.13, 1] : [1, 1]);
+  assert.equal((await reviewedActions(proposal, request(a, b)))[0].id, undefined);
+  f.score = () => [1, 1];
+  assert.equal((await reviewedActions(proposal, request(a, b.with(2, "尽量")))).length, 1);
+  assert.equal(f.received.length, 2);
+});

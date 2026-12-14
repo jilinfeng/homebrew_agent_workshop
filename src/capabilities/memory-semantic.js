@@ -1,6 +1,6 @@
 import { candidate, extractionBody, hasCredential } from "./memory-extraction.js";
 import { aliasTitles, compatibleNeighbour, compareClaims, parseClaim, supportsClaim } from "./memory-claims.js";
-import { checkPairs, frameMatch, groundedSlots, openFrame, openPair } from "./memory-nli.js";
+import { checkPairs, frameMatch, groundedSlots, openFrame, openPair, vetoDuplicateAdds } from "./memory-nli.js";
 import { duration } from "./memory-quantity.js";
 import { vectorScores } from "./memory-vectors.js";
 import { searchMemories } from "./memory.js";
@@ -312,6 +312,11 @@ export function semanticActions(choice, plan, diagnostics = {}) {
 // pairs. Invalid references, conflicts and neighbours are checked both times.
 export async function reviewedActions(choice, plan, diagnostics = {}) {
   if (!process.env.MEMORY_NLI_SOCKET) return evaluateActions(choice, plan, diagnostics, null, true);
+  const writes = await reviewReinforcements(choice, plan, diagnostics);
+  return vetoDuplicateAdds(writes, plan.catalog, diagnostics);
+}
+
+async function reviewReinforcements(choice, plan, diagnostics) {
   const candidates = [];
   const first = {};
   const fallback = evaluateActions(choice, plan, first, (item, old, legacyTitle, slots) => {
