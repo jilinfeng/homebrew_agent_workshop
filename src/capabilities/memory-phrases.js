@@ -1,0 +1,357 @@
+// A domain defines interchangeable noun phrases and a closed predicate. A
+// topic match alone only vetoes competing writes. Never strip unknown words.
+function lexicon(...groups) {
+  return new Map(
+    groups.flatMap((g) => {
+      const names = g.split("|");
+      return names.map((name) => [name, names]);
+    })
+  );
+}
+
+const formats = lexicon(
+  "PNG|便携式网络图形",
+  "JPEG|JPG",
+  "SVG|可缩放矢量图形",
+  "PDF|便携式文档格式",
+  "CSV|逗号分隔值",
+  "TSV|制表符分隔值",
+  "ZIP",
+  "JSON",
+  "XML",
+  "Markdown|MD",
+  "WebP",
+  "UTF-8|UTF8",
+  "LF",
+  "CRLF"
+);
+const formatNames = new Map([...formats].map(([k, [v]]) => [k.toLowerCase(), v]));
+
+const domains = [
+  {
+    subjects: lexicon(
+      "插图|配图",
+      "图标",
+      "图表",
+      "压缩包|打好的文件包",
+      "归档包",
+      "导出文件",
+      "附件",
+      "文档",
+      "报告",
+      "报表",
+      "图像|图片",
+      "设计稿",
+      "屏幕截图|截屏|截图",
+      "照片|相片",
+      "头像|个人资料图",
+      "海报",
+      "封面",
+      "缩略图",
+      "配置文件",
+      "数据文件",
+      "行尾|每行末端",
+      "源文件",
+      "源代码|源码",
+      "表格",
+      "日志文件",
+      "清单",
+      "简历",
+      "发票",
+      "账单"
+    ),
+    attribute: "格式",
+    titles: ["格式", "文件格式"],
+    parse(rest) {
+      const m = rest.match(
+        /^(?:文件格式|格式)?(?:保存为|存为|存成|导出为|导出成|输出为|采用|使用|选用|用|设为|为)([a-zA-Z0-9\p{Script=Han}-]+?)(?:格式)?$/u
+      );
+      return m && formatNames.get(m[1].toLowerCase());
+    },
+  },
+  {
+    subjects: lexicon(
+      "枕套|枕头套|包在枕头外的布罩",
+      "床单",
+      "被套",
+      "毛巾",
+      "浴巾",
+      "衬衫|衬衣",
+      "上衣",
+      "外套",
+      "袜子",
+      "手套",
+      "筷子|买筷|买筷子",
+      "勺子|汤匙",
+      "椅子|座椅",
+      "桌子",
+      "窗帘",
+      "围巾",
+      "杯子|水杯",
+      "购物袋",
+      "背包",
+      "茶具"
+    ),
+    attribute: "材质",
+    titles: ["材质"],
+    parse(rest) {
+      const m = rest.match(
+        /^(?:材质|面料)?(?:使用|采用|选用|选|用|挑|买|为)(?:用)?(全棉|纯棉|百分之百棉纤维|竹制|竹材|竹子|实木|不锈钢|陶瓷|亚麻|真丝|羊毛|玻璃)(?:制作|做成)?(?:的)?$/u
+      );
+      if (m) return { 全棉: "纯棉", 百分之百棉纤维: "纯棉", 竹制: "竹材", 竹子: "竹材" }[m[1]] ?? m[1];
+    },
+  },
+  {
+    subjects: lexicon(
+      "红茶|black tea",
+      "绿茶|green tea",
+      "乌龙茶",
+      "咖啡|coffee",
+      "拿铁",
+      "美式咖啡",
+      "豆浆",
+      "牛奶",
+      "奶茶",
+      "果汁",
+      "柠檬水",
+      "可可"
+    ),
+    attribute: "配料",
+    titles: ["饮品", "饮料"],
+    parse(rest) {
+      const m = rest.match(/^(不加|不放|免|省去|加|放|加入)(糖|冰|冰块|牛奶|奶精|蜂蜜|盐|白糖|奶|柠檬)$/u);
+      if (m) return (["加", "放", "加入"].includes(m[1]) ? "加" : "不加") + (m[2] === "冰块" ? "冰" : m[2]);
+    },
+  },
+  {
+    subjects: lexicon(
+      "工时|工作时长|耗费的工作时间",
+      "耗时|耗用时间",
+      "计时",
+      "会议时间",
+      "时间戳",
+      "运行时长",
+      "考勤时间",
+      "打卡时间",
+      "时长"
+    ),
+    attribute: "精度",
+    parse(rest) {
+      const m = rest.match(
+        /^(?:精确到|精确至|精度为|以)(小时|分钟|分|秒|毫秒)(?:为最小计量单位|为最小单位)?$/u
+      );
+      if (m && rest.startsWith("以") === rest.endsWith("单位")) return m[1] === "分" ? "分钟" : m[1];
+    },
+  },
+  {
+    subjects: lexicon("命令行程序|终端工具|命令行工具|CLI程序", "脚本", "测试程序", "编译器", "服务进程"),
+    attribute: "输出流",
+    parse(rest) {
+      const m = rest.match(
+        /^(失败|出错|成功)(?:时)?(?:把报错信息|将错误信息|将结果)?(?:输出到|写入|写)(标准错误流|标准输出流|stderr|stdout)$/u
+      );
+      if (!m || (rest.includes("信息") && m[1] === "成功") || (rest.includes("结果") && m[1] !== "成功"))
+        return;
+      return (
+        (m[1] === "成功" ? "成功" : "失败") + (["标准错误流", "stderr"].includes(m[2]) ? "stderr" : "stdout")
+      );
+    },
+  },
+  {
+    subjects: lexicon(
+      "买书|购书|购入图书|购买图书",
+      "买鞋|购鞋",
+      "买衣服|购买衣服",
+      "买菜|采购蔬菜",
+      "买票|购票",
+      "电影票|购买电影票|买电影票|去影院观影",
+      "火车票|购买火车票",
+      "机票|购买机票",
+      "门票|购买门票"
+    ),
+    attribute: "购买渠道",
+    titles: ["购买渠道"],
+    parse(rest) {
+      const m = rest.match(
+        /^(?:去|选|在|通过)?(实体店|线下门店|实体门店|线上|网上|网络|线下|官网|官方网站)(?:买|购买|订票|购票)?$/u
+      );
+      if (m)
+        return (
+          { 线下门店: "实体店", 实体门店: "实体店", 网上: "线上", 网络: "线上", 官方网站: "官网" }[m[1]] ??
+          m[1]
+        );
+    },
+  },
+  {
+    subjects: lexicon(
+      "常量名|常量名称|恒定值的标识符",
+      "变量名|变量名称",
+      "类名|类名称",
+      "函数名|函数名称",
+      "表名",
+      "列名",
+      "文件名",
+      "目录名",
+      "字段名"
+    ),
+    attribute: "大小写",
+    titles: ["代码风格", "命名"],
+    parse(rest) {
+      const m = rest.match(
+        /^(?:全用|一律采用|全部使用|统一用|用|采用|使用)(大写字母|小写字母|全大写|全小写|uppercase|lowercase)$/u
+      );
+      if (m) return m[1].includes("大写") || m[1] === "uppercase" ? "大写" : "小写";
+    },
+  },
+  {
+    subjects: lexicon("按钮|按键控件", "卡片", "文本框|输入框", "对话框|弹窗", "图片", "边框"),
+    attribute: "圆角",
+    titles: ["设计"],
+    parse(rest) {
+      if (/^(?:四角都|的每个拐角均|四个角都)(?:要圆润|做成弧形|使用圆角|设为圆角)$/u.test(rest))
+        return "四角";
+    },
+  },
+  {
+    subjects: lexicon("主干|主线|主分支|主干分支", "开发分支", "发布分支", "测试分支"),
+    attribute: "提交策略",
+    titles: ["分支"],
+    parse(rest) {
+      if (/^(?:直接|径直)(?:提交|递交)(?:改动|变更|代码)?$/u.test(rest)) return "直接提交";
+    },
+  },
+];
+
+// Generic headings apply only to their own subject class.
+const headings = new Map([
+  ["压缩包", ["归档"]],
+  ["命令行程序", ["脚本"]],
+  ...["枕套", "床单", "被套"].map((s) => [s, ["床品", "面料"]]),
+  ...["筷子", "勺子", "杯子"].map((s) => [s, ["餐具"]]),
+  ...["电影票", "火车票", "机票", "门票"].map((s) => [s, ["购票"]]),
+]);
+
+const modes = lexicon(
+  "必须|务必|一定要|一定得",
+  "优先|首选",
+  "仅|只",
+  "只能",
+  "默认",
+  "禁止|不允许|不得",
+  "尽量",
+  "最好",
+  "偏好",
+  "统一"
+);
+const names = domains.flatMap((domain) => [...domain.subjects.keys()]).sort((a, b) => b.length - a.length);
+const head = new RegExp(
+  "^(本地|云端|线上|线下|国内|国际|月度|年度|工作日|周末|默认)?(" + names.join("|") + ")(.+)$",
+  "iu"
+);
+const modal = new RegExp("^(" + [...modes.keys()].sort((a, b) => b.length - a.length).join("|") + ")", "u");
+
+function parts(text) {
+  let plain = text.replace(/^(?:以后|今后|长期|请记住)/u, "");
+  const leadingBan = plain.startsWith("禁止在");
+  if (leadingBan) plain = plain.slice(3);
+  const drink = plain.startsWith("喝");
+  if (drink) plain = plain.slice(1);
+  const m = head.exec(plain);
+  if (!m) return;
+  const [, prefix = "", name, raw] = m;
+  const scope = prefix === "默认" ? "" : prefix;
+  return domains.flatMap((domain) => {
+    const { subjects, attribute } = domain;
+    const aliases = subjects.get(name) ?? subjects.get(name.toLowerCase());
+    if (!aliases || (leadingBan && attribute !== "提交策略") || (drink && attribute !== "配料")) return [];
+    let rest = raw;
+    if (drink) rest = rest.replace(/^时/u, "");
+    if (attribute === "提交策略") rest = rest.replace(/^上/u, "");
+    const word = modal.exec(rest)?.[1];
+    const strength = leadingBan ? "禁止" : prefix === "默认" ? "默认" : word ? modes.get(word)[0] : "";
+    if (word && !leadingBan && prefix !== "默认") rest = rest.slice(word.length);
+    const topics = aliases.map((n) => scope + n + attribute);
+    const titles = [
+      ...new Set([
+        ...topics,
+        ...aliases.map((n) => scope + n),
+        ...aliases.map((n) => n + attribute),
+        ...(domain.titles ?? []),
+        ...(headings.get(aliases[0]) ?? []),
+      ]),
+    ];
+    return [
+      {
+        domain,
+        rest,
+        claim: { subject: aliases[0], scope, attribute, strength, topics, titles, structured: true },
+      },
+    ];
+  });
+}
+// Allow a previously unseen name when both sentences spell it out exactly.
+// Only the attribute, its units and the surrounding assignment syntax vary.
+// Modifiers, conjunctions and negations cannot become part of the name.
+const fieldAliases = lexicon("等待时长|等待时间", "间隔时间|时间间隔", "保留时长|保留时间", "行距|行间距");
+function namedSetting(text) {
+  const plain = text.replace(/^(?:以后|今后|请记住|长期)/u, "");
+  const m = plain.match(
+    /^(?:把|将)?([\p{Script=Han}a-zA-Z]{2,16}?)(?:的)?(文件格式|保存格式|导出格式|等待时长|等待时间|超时时间|间隔时间|时间间隔|刷新间隔|保留时长|保留时间|行间距|行距)(.*)$/u
+  );
+  if (
+    !m ||
+    /不|非|仅|只|必须|尽量|禁|默认|之前|之后|不要|改|和|或|别|请|若|每|把|将|设为|用|为|的/u.test(m[1])
+  )
+    return;
+  const [, subject, field, rest] = m;
+  const aliases = fieldAliases.get(field) ?? [field];
+  const attribute = aliases[0];
+  const topics = aliases.map((key) => subject + key);
+  const titles = [...topics, subject, ...aliases.map((key) => subject + "的" + key)];
+  const data = { subject, attribute, topics, titles, structured: true, scope: "" };
+  const setting = rest.match(/^(必须|务必|一定要|默认|尽量)?(?:设置为|设为|定为|为|使用|采用|用|设成)(.+)$/u);
+  if (!setting) return data;
+  const strength = modes.get(setting[1])?.[0] ?? "";
+  const raw = setting[2];
+  let value;
+  if (field.endsWith("格式")) value = formatNames.get(raw.toLowerCase());
+  else if (attribute === "行距") {
+    const size = raw.match(/^([1-9][0-9]?)(像素|px|磅|pt)$/u);
+    if (size) value = size[1] + (["像素", "px"].includes(size[2]) ? "px" : "pt");
+  } else {
+    const duration = raw.match(/^([1-9][0-9]?)(天|日|小时|分钟|秒|毫秒)$/u);
+    if (duration)
+      value =
+        Number(duration[1]) *
+        { 天: 86400000, 日: 86400000, 小时: 3600000, 分钟: 60000, 秒: 1000, 毫秒: 1 }[duration[2]];
+  }
+  return { ...data, strength, value };
+}
+
+export function parsePhrase(text) {
+  const named = namedSetting(text);
+  if (named?.value != null) return named;
+  for (const { domain, rest, claim } of parts(text) ?? []) {
+    const value = domain.parse(rest);
+    if (!value) continue;
+    if (claim.attribute === "提交策略" && claim.strength !== "禁止") continue;
+    return { ...claim, value };
+  }
+}
+export function phraseVetoes(text) {
+  const plain = text.replace(/^(?:以后|今后|请记住|长期)?(?:不要|别|不再|请勿)/u, "");
+  const named = namedSetting(plain);
+  if (named) return named.topics;
+  const topics = parts(plain)?.flatMap(({ domain, rest, claim }) => {
+    if (/^[0-9]/u.test(rest)) return [];
+    if (
+      domain.attribute === "格式" &&
+      !/格式|保存为|存成|存为|导出|输出|png|jpeg|jpg|zip|svg|pdf|csv|tsv|json|xml|markdown|webp|utf-?8|lf/iu.test(
+        rest
+      )
+    )
+      return [];
+    return claim.topics;
+  });
+  return topics?.length ? topics : undefined;
+}

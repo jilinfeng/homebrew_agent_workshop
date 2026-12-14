@@ -1,5 +1,5 @@
 import { candidate, extractionBody, hasCredential } from "./memory-extraction.js";
-import { aliasTitles, compareClaims, parseClaim, supportsClaim } from "./memory-claims.js";
+import { aliasTitles, compatibleNeighbour, compareClaims, parseClaim, supportsClaim } from "./memory-claims.js";
 import { vectorScores } from "./memory-vectors.js";
 import { searchMemories } from "./memory.js";
 
@@ -244,6 +244,7 @@ function resolveWrite(op, items, old, catalog, reasons) {
   const structured = op === "REINFORCE" && (parseClaim(content)?.structured ||
     items.some((m) => parseClaim(m.text)?.structured || parseClaim(m.content)?.structured));
   const direct = !structured && items.every((m) => (!m.title || m.title === title) && sameClaim(m.content, content, title));
+  let neighbour;
   if (!direct) {
     if (op !== "REINFORCE") return;
     const priorTitle = subject(clean(old.content)).slice(0, 100);
@@ -252,14 +253,19 @@ function resolveWrite(op, items, old, catalog, reasons) {
       return;
     }
     const aliases = aliasTitles(title, content);
-    if (catalog.some(({note}) => note.id !== old.id &&
-        aliasTitles(note.title, note.content).some(name => aliases.includes(name)))) {
-      reasons?.add("ambiguousTarget");
-      return;
+    const others = catalog.filter(({note}) => note.id !== old.id &&
+      aliasTitles(note.title, note.content).some(name => aliases.includes(name)));
+    if (others.length) {
+      const [other] = others;
+      if (others.length !== 1 || !other.full || other.readonly || !compatibleNeighbour(old, other.note)) {
+        reasons?.add("ambiguousTarget");
+        return;
+      }
+      neighbour = { id: other.note.id, revision: other.note.revision };
     }
   }
   const sources = items.flatMap((m) => m.sources);
-  return { id: old?.id, revision: old?.revision, title, content, summary: content,
+  return { id: old?.id, revision: old?.revision, title, content, summary: content, ...(neighbour && { neighbour }),
     kind: old?.kind ?? first.kind, sources, explicit: first.explicit,
     runs: sources.map((r) => r.run_id), explicitRuns: items.filter((m) => m.explicit).flatMap((m) => m.sources.map((r) => r.run_id)) };
 }

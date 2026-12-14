@@ -5,7 +5,7 @@ import { requireModel, runtimeConfig } from "../config/runtime.js";
 import { modelBinding } from "../agent-runtime/model-credentials.js";
 import { modelProfile } from "../agent-runtime/pi-session.js";
 import { decryptCredential } from "./credentials.js";
-import { aliasTitles } from "./memory-claims.js";
+import { aliasTitles, compatibleNeighbour } from "./memory-claims.js";
 import { conflictingTopics, semanticActions, semanticGroups, rankedSemanticRequest, signalFor, topicTitle } from "./memory-semantic.js";
 import { candidate, extractionBody, selectedEvidence } from "./memory-extraction.js";
 import { maintainScope, listMemories, memoryTopic, saveLearnedMemory } from "./memory.js";
@@ -205,8 +205,14 @@ async function organize({ workspace, project }, signal) {
       }
       const titles = m => semantic ? aliasTitles(m.title, m.content) : [m.title];
       const topics = new Set(titles(entry).map(name => memoryTopic(project, name)));
-      if (current.some(m => m.id !== entry.id && (m.content === entry.content ||
-          titles(m).some(name => topics.has(memoryTopic(project, name)))))) return false;
+      const others = current.filter(m => m.id !== entry.id && (m.content === entry.content ||
+        titles(m).some(name => topics.has(memoryTopic(project, name)))));
+      if (entry.neighbour) {
+        const [other] = others;
+        return semantic && others.length === 1 && other.id === entry.neighbour.id &&
+          other.revision === entry.neighbour.revision && compatibleNeighbour(entry, other);
+      }
+      return others.length === 0;
     });
   }
   const profile = modelProfile(model, process.env, "off");

@@ -1,3 +1,4 @@
+import { parsePhrase, phraseVetoes } from "./memory-phrases.js";
 import { objectAliases, parseStructure } from "./memory-structure.js";
 
 // Closed, whole-statement comparisons for supporting an existing note. A name
@@ -16,7 +17,7 @@ export function parseClaim(raw) {
     .normalize("NFKC")
     .trim()
     .replace(/[。.!！]$/u, "");
-  const structured = parseStructure(sentence);
+  const structured = parseStructure(sentence) ?? parsePhrase(sentence);
   if (structured) return structured;
   const text = sentence.replace(/^(?:以后|今后|请记住|长期)?(?:默认)?/u, "");
   // The original six canonical forms encode a single unqualified preference
@@ -49,6 +50,7 @@ export function aliasTitles(title, content, { barrier = false } = {}) {
   const family =
     (barrier ? claim?.titles : claim?.topics) ??
     claim?.titles ??
+    (content ? phraseVetoes(content) : undefined) ??
     objectAliases(content) ??
     families.find((names) => names.includes(title) || names.includes(subject)) ??
     (veto.test(content) ? language : null);
@@ -77,4 +79,28 @@ export function supportsClaim(items, old, priorTitle) {
         compareClaims(parseClaim(m.content), claim) === "equivalent"
     )
   );
+}
+
+// Only an already proven, explicit reinforcement can coexist with a second
+// automated note. Never select by similarity, recency or model confidence.
+export function compatibleNeighbour(target, neighbour) {
+  if (!neighbour.sourceRun || neighbour.locked || neighbour.expired || neighbour.stage === "archived" ||
+      target.kind !== neighbour.kind || (neighbour.summary && neighbour.summary !== neighbour.content)) return false;
+  const a = parseClaim(target.content);
+  const b = parseClaim(neighbour.content);
+  if (!a?.structured || !b?.structured || a.subject !== b.subject || a.attribute !== b.attribute ||
+      a.scope !== b.scope || a.strength.includes("禁止") || b.strength.includes("禁止")) return false;
+  // A hard and soft instruction agreeing on the exact same value are
+  // compatible. Only the note whose modality matches the source gains a vote.
+  if (a.strength !== b.strength)
+    return a.value === b.value && [a.strength, b.strength].every(v => ["必须","尽量","最好"].includes(v));
+  if (a.attribute === "照明") return a.value[0] !== b.value[0];
+  if (a.attribute === "输出流") return a.value.slice(0,2) !== b.value.slice(0,2);
+  // An upper and a lower bound may both apply. Require a nonempty interval
+  // in the same normalized unit. Two upper bounds remain ambiguous.
+  if (!["时长","层次","保留期"].includes(a.attribute)) return false;
+  const [min,max] = a.value.startsWith("至少") ? [a.value,b.value] : [b.value,a.value];
+  const low = /^至少(\d+)(分钟|天)?$/u.exec(min);
+  const high = /^最多(\d+)(分钟|天)?$/u.exec(max);
+  return !!low && !!high && low[2] === high[2] && Number(low[1]) <= Number(high[1]);
 }

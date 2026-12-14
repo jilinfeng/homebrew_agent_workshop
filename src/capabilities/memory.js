@@ -240,6 +240,15 @@ const relatedTerms = [
 ];
 const generalPreference = /回复语言|回答语言|语言偏好|输出格式|回答风格|回复风格|答复风格|称呼|语言习惯|^(?:language|response style|format|output format)$/iu;
 
+// Common verbs, units and bare numbers are poor evidence for a topic.
+// Keep explicit short keyword searches intact. Apply the stricter filter
+// to automatic context only, so an exact tool lookup still works.
+const genericTerms = new Set(("以后 今后 请记 记住 我的 约定 通常 一般 喜欢 偏好 默认 固定 " +
+  "什么 怎么 如何 之前 之后 哪些 必须 一定 定要 务必 禁止 不得 要求 尽量 首选 优先 " +
+  "采用 使用 选用 选择 统一 全部 显示 格式 设置 设为 输出 文件 时间 分钟 小时 " +
+  "失败 成功 处理 规则 方法 方式 顺序 至少 最多 国内 国际 年度 月度 存成 保存 " +
+  "应该 可以 需要 进行 这个 那个 还是 不是 请问 单位 作为 个人 一律").split(" "));
+
 function lexicalScores(items, topic, preferences) {
   const normalize = (s) => s.normalize("NFKC").toLowerCase();
   const query = normalize(topic.trim());
@@ -248,6 +257,11 @@ function lexicalScores(items, topic, preferences) {
   // A generic preference verb alone does not make an unrelated object relevant.
   if (query.length > 2) {
     for (const word of ["喜欢", "偏好", "一般", "通常", "默认", "什么", "之前", "以后", "我的", "约定"]) words.delete(word);
+  }
+  if (preferences && query.length > 2) {
+    for (const word of words) {
+      if (genericTerms.has(word) || /^[0-9]+$/u.test(word)) words.delete(word);
+    }
   }
   const aliases = relatedTerms.filter((group) => group.some((term) => query.includes(term)));
   return items.map((item) => {
@@ -260,29 +274,62 @@ function lexicalScores(items, topic, preferences) {
     }
     if (query && (title.includes(query) || query.includes(title))) score += 16;
     if (query && body.includes(query)) score += 8;
-    for (const word of words) score += title.includes(word) ? 4 : body.includes(word) ? 1 : 0;
+    let matches = 0;
+    let exactWord = false;
+    for (const word of words) {
+      if (title.includes(word)) score += 4;
+      else if (body.includes(word)) {
+        matches++;
+        if (/^[a-z][a-z0-9_]{2,}$/u.test(word) && body.split(/[^a-z0-9_]+/u).includes(word)) exactWord = true;
+      }
+    }
+    // For automatic injection a lone body bigram across unrelated words
+    // needs corroboration. Keep the title, explicit queries and aliases.
+    if (!preferences || score || matches > 1 || query.length <= 2 || exactWord) score += matches;
     return { item, score };
   });
 }
 
+// A question may mention a known subject alias without stating its value.
+// Preserve event direction on follow-ups. A title is not proof of a vote.
+export function subjectHint(query, claim) {
+  if (!query || !claim?.structured) return 0;
+  const names = claim.topics.map(t => t.slice(0, -claim.attribute.length));
+  if (!names.some(n => n.length >= 2 && query.includes(n))) return 0;
+  if (claim.attribute === "照明") {
+    const phase = names.map(n => query.split(n)[1]?.match(/^之?(前|后)/u)?.[1]).find(Boolean);
+    if (phase && !claim.value.startsWith(phase)) return -1;
+  }
+  return 1;
+}
+
 export function searchMemories(items, topic, preferences = false, vectors) {
   const ranked = lexicalScores(items, topic, preferences);
-  if (vectors?.size) {
-    // A close neighbour may reorder lexical hits. Adding an entirely new
-    // note to chat requires a strong unique winner, even for explicit search.
-    const [best, second = 0] = [...vectors.values()].sort((a,b) => b-a);
-    const parsed = parseClaim(topic);
-    for (const row of ranked) {
-      const similarity = vectors.get(row.item.id);
-      if (similarity == null) continue;
-      if (parsed) {
-        const match = compareClaims(parsed, parseClaim(row.item.content));
-        if (match === "equivalent") row.score += 12;
-        else if (match !== "unknown") continue;
+  const parsed = (preferences || vectors?.size) && parseClaim(topic);
+  const [best, second = 0] = vectors ? [...vectors.values()].sort((a,b) => b-a) : [];
+  for (const row of ranked) {
+    const similarity = vectors?.get(row.item.id);
+    if (preferences && !parsed) {
+      const hint = subjectHint(topic, parseClaim(row.item.content));
+      if (hint < 0) {
+        row.score = 0;
+        continue;
       }
-      const clear = similarity === best && best >= (vectors.size === 1 ? 0.75 : 0.68) && best - second >= 0.06;
-      if (row.score || clear) row.score += Math.max(0, similarity - 0.55) * 24;
+      if (hint > 0) row.score += 6;
     }
+    if (parsed) {
+      const match = compareClaims(parsed, parseClaim(row.item.content));
+      if (match === "equivalent") row.score += 24;
+      else if (match !== "unknown") {
+        // A fully identified statement about another subject cannot win
+        // on shared units, action words, or a high dense score.
+        if (preferences && !generalPreference.test(row.item.title)) row.score = 0;
+        continue;
+      }
+    }
+    if (similarity == null) continue;
+    const clear = similarity === best && best >= (vectors.size === 1 ? 0.75 : 0.68) && best - second >= 0.06;
+    if (row.score || clear) row.score += Math.max(0, similarity - 0.55) * 24;
   }
   return ranked.filter(({ score }) => score > 0).sort((a, b) => b.score - a.score).map(({ item }) => item);
 }

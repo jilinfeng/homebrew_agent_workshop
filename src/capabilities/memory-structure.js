@@ -12,6 +12,10 @@ const objects = [
   ["入睡", "睡觉"], ["出门", "离家"], ["回家"], ["起床"],
   ["日期", "日历标注"], ["文件名日期"], ["生效日期"], ["截止日期"],
   ["正文", "主体段落"], ["图注"], ["标题"], ["脚注"], ["摘要"],
+  ["闹铃", "闹钟", "叫醒铃声"], ["铃声"], ["下课铃"], ["门铃"],
+  ["页脚", "每页底部"], ["页眉", "每页顶部"],
+  ["合并", "归并代码", "合并代码"], ["上线"], ["部署"], ["提交代码"],
+  ["租车", "租用汽车"], ["购车", "购买汽车"],
   ["出差", "商务旅行"], ["旅行"], ["通勤"], ["发版", "发布"], ["订票", "买票"], ["订餐"],
 ];
 const names = new Map(objects.flatMap((group) => group.map((name) => [name, group])));
@@ -76,6 +80,10 @@ export function objectAliases(text) {
   }
   const { aliases, scope, rest } = item;
   const attributes = [
+    ["触发动作", /响|立刻|马上/u],
+    ["页码位置", /页码|序号/u],
+    ["复核人数", /复核|检查/u],
+    ["动力", /电动|电力|燃油/u],
     ["失败处理", /失败|不成功/u],
     ["照明", /灯/u],
     ["对齐", /对齐|排整齐/u],
@@ -112,6 +120,26 @@ export function parseStructure(text) {
   }
 
   if (item.interval) return claim("频率", item.interval);
+  if (["闹铃","铃声","下课铃","门铃"].includes(subject)) {
+    const m=rest.match(/^响(?:起)?后(立刻|立即|马上)(起床|离开被窝|开灯|关灯|熄灯|开门)$/u);
+    if(m)return claim("触发动作",({离开被窝:"起床",熄灯:"关灯"})[m[2]]??m[2]);
+  }
+  if (["页脚","页眉"].includes(subject)) {
+    const m=rest.match(/^(居中|正中央|靠左|靠右)(?:放|印|显示)(?:页码|该页的序号)$/u);
+    if(m)return claim("页码位置",m[1]==="正中央"?"居中":m[1]);
+  }
+  if (["合并","上线","部署","提交代码","发版"].includes(subject)) {
+    const m=rest.match(/^之?(前|后)(必须|一定要|务必|尽量)?(?:有)?([0-9一二两三四五六七八九十]{1,3})(?:人|位人员)(?:复核|检查)$/u);
+    if(m && integer(m[3]) && !strength){
+      const result=claim("复核人数",m[1]+integer(m[3])+"人",["审阅"]);
+      result.strength=strengthNames.get(m[2])??m[2]??"";
+      return result;
+    }
+  }
+  if (["租车","购车"].includes(subject) && strength) {
+    const m=rest.match(/^(?:选)?(电动车|电力驱动的|燃油车|混合动力车)$/u);
+    if(m)return claim("动力",m[1]==="电力驱动的"?"电动车":m[1],["座驾"]);
+  }
   if (["打包", "测试", "编译", "校验", "同步"].includes(subject)) {
     const m = rest.match(/^(?:失败|不成功)(?:时|就)?(立即|马上)(终止|停下|停止|重试)$/u);
     if (m) return claim("失败处理", m[2] === "重试" ? "立即重试" : "立即停止", subject === "打包" ? ["构建"] : []);
@@ -131,10 +159,11 @@ export function parseStructure(text) {
     if (m) return claim("对齐", m[1] === "左右边界都排整齐" ? "两端对齐" : m[1], ["排版"]);
   }
   if (["午睡", "午休", "晨练", "冥想", "休息", "会议"].includes(subject)) {
-    const m = rest.match(/^(?:时长|时间)?(限定|定为|设为|为|最多|至少)([0-9一二两三四五六七八九十]{1,3})(分钟|分|小时)$/u);
-    if (m && integer(m[2])) {
+    const m = rest.match(/^(?:时长|时间)?(限定|定为|设为|为|最多|至少)?([0-9一二两三四五六七八九十]{1,3}|半)(分钟|分|小时|刻钟)$/u);
+    if (m && (integer(m[2]) || (m[2] === "半" && m[3] === "小时"))) {
+      const minutes = m[2] === "半" ? 30 : integer(m[2]) * ({ 小时: 60, 刻钟: 15 }[m[3]] ?? 1);
       const bound = ["最多", "至少"].includes(m[1]) ? m[1] : "";
-      return claim("时长", bound + integer(m[2]) * (m[3] === "小时" ? 60 : 1) + "分钟",
+      return claim("时长", bound + minutes + "分钟",
         subject === "午睡" ? ["午休"] : []);
     }
   }

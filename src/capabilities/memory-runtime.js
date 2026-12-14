@@ -4,8 +4,9 @@ import { tokenEstimate } from "../usage/runtime.js";
 import { database } from "../database/client.js";
 import { RequestError } from "../workbench/request.js";
 import { digest } from "./memory-files.js";
+import { compareClaims, parseClaim } from "./memory-claims.js";
 import { vectorScores } from "./memory-vectors.js";
-import { visibleMemory, recallScope, saveMemory, searchMemories, validateMemory } from "./memory.js";
+import { visibleMemory, recallScope, saveMemory, searchMemories, subjectHint, validateMemory } from "./memory.js";
 import { memoryEndpoint, memorySettings } from "./memory-settings.js";
 
 const recallHint = "\nUse relevant notes directly. For missing past agreements search once with related terms, then read only if needed. Respect current overrides. Never mention unrelated notes.";
@@ -22,18 +23,25 @@ const wrap = (values) => values.length
 const scope = Type.Union([Type.Literal("project"), Type.Literal("personal")]);
 const id = Type.String({ format: "uuid" });
 
-function visibleNotes(items) {
+function visibleNotes(items, topic) {
   const unique = new Map();
+  const claim = topic && parseClaim(topic);
+  const relevance = m => {
+    const old = parseClaim(m.content);
+    return claim ? Number(compareClaims(claim, old) === "equivalent") : subjectHint(topic, old);
+  };
   for (const item of items) {
     const prior = unique.get(key(item));
     if (!prior || (item.projectId && !prior.projectId) ||
-        (item.projectId === prior.projectId && item.locked && !prior.locked)) unique.set(key(item), item);
+        (item.projectId === prior.projectId && item.locked && !prior.locked) ||
+        (topic && item.projectId === prior.projectId && item.locked === prior.locked &&
+          relevance(item) > relevance(prior))) unique.set(key(item), item);
   }
   return [...unique.values()];
 }
 
 export function memorySelection(items, topic, vectors) {
-  const ranked = searchMemories(visibleNotes(items), topic, true, vectors);
+  const ranked = searchMemories(visibleNotes(items, topic), topic, true, vectors);
   const selected = [];
   const deferred = [];
   const values = [];
@@ -109,7 +117,7 @@ async function loadMemory(run, topic, writable, checkpoint) {
   const items = await recallScope(workspace, run.project_id);
   const managing = /(?:搜索|查询|列出|管理|编辑|修改|查看|删除|写入|保存).{0,8}记忆|请记住|\b(?:search|list|edit|manage|show|delete)\b[\w ]{1,12}\bmemor(?:y|ies)\b/iu.test(topic);
   const overrides = writable && !managing && /(?:这次|本次|临时|this time).{0,40}(?:改为|改成|换成|instead)/iu.test(topic);
-  const visible = overrides ? [] : visibleNotes(items);
+  const visible = overrides ? [] : visibleNotes(items, topic);
   const scopeKey = settings.semantic && !overrides && [workspace, run.project_id, settings.version];
   const [vectors] = await vectorScores([topic], visible, scopeKey, Math.min(24, deadline - performance.now()));
   const selection = memorySelection(visible, topic, vectors);
@@ -128,7 +136,7 @@ async function loadMemory(run, topic, writable, checkpoint) {
   }
 
   function get(args) {
-    const item = visibleNotes(items).find((m) => m.id === args.id && scopeOf(m) === args.scope);
+    const item = visibleNotes(items, topic).find((m) => m.id === args.id && scopeOf(m) === args.scope);
     if (!item) throw new RequestError("notFound", 404);
     return item;
   }
@@ -165,7 +173,7 @@ async function loadMemory(run, topic, writable, checkpoint) {
         limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 10 })) }, async (args) => {
         if (!managing && ++searches > 1) return { exhausted: true, results: [] };
         await guard();
-        const allowed = visibleNotes(items).filter((m) => !args.scope || args.scope === scopeOf(m));
+        const allowed = visibleNotes(items, topic).filter((m) => !args.scope || args.scope === scopeOf(m));
         const [scores] = await vectorScores([args.query], allowed, scopeKey, 100);
         if (scopeKey && process.env.MEMORY_VECTOR_SOCKET) await guard();
         return searchMemories(allowed, args.query, false, scores)
