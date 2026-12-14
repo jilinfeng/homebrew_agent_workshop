@@ -59,10 +59,42 @@ export async function recallScope(workspace, projectId) {
   return readScopes(workspace, projectId === null ? [null] : [projectId, null], true);
 }
 
-// Use one scoped transaction for settings and live pointers. No shared
-// queries or cached permissions, including when file I/O is coalesced.
+// Limit a single workspace's burst of new connections in the 16-client
+// pool. Waiting consumes the same foreground budget as the transaction.
+const readers = new Map();
 export async function recallForRun(workspace, projectId, model, deadline) {
   if (databaseScope()?.workspaceId !== workspace) throw new RequestError("notFound", 404);
+  const queue = readers.get(workspace) ?? { active: 0, waiting: new Set() };
+  readers.set(workspace, queue);
+  if (queue.active < 6) {
+    queue.active++;
+  } else {
+    const granted = await new Promise(resolve => {
+      const grant = () => { clearTimeout(timer); resolve(true); };
+      const timer = setTimeout(() => {
+        queue.waiting.delete(grant);
+        resolve(false);
+      }, Math.max(1, deadline - performance.now()));
+      queue.waiting.add(grant);
+    });
+    if (!granted) return;
+  }
+  try {
+    if (performance.now() < deadline) return await readForRun(workspace, projectId, model, deadline);
+  } finally {
+    const next = queue.waiting.values().next().value;
+    if (next) {
+      queue.waiting.delete(next);
+      next();
+    } else if (--queue.active === 0) {
+      readers.delete(workspace);
+    }
+  }
+}
+
+// Use one scoped transaction for settings and live pointers. No shared
+// queries or cached permissions, including when file I/O is coalesced.
+async function readForRun(workspace, projectId, model, deadline) {
   const check = () => {
     if (performance.now() >= deadline) throw new Error("Memory recall deadline");
   };

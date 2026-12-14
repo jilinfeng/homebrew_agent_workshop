@@ -6,7 +6,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { digest, entryName, memoryDocument } from "../src/capabilities/memory-files.js";
 import { readRecallFile, readRecallFiles } from "../src/capabilities/memory-recall-cache.js";
-import { searchPlan, searchMemories } from "../src/capabilities/memory.js";
+import { rawDatabase, withDatabaseScope } from "../src/database/client.js";
+import { recallForRun, searchPlan, searchMemories } from "../src/capabilities/memory.js";
 
 async function fixture(t) {
   const dir = await mkdtemp(join(tmpdir(), "recall-"));
@@ -130,4 +131,43 @@ test("vector skipping is safe for decisive rankings but preserves ties, unanchor
   assert.ok(weak.rank(high).includes(a));
   assert.ok(!weak.rank().includes(a));
   assert.ok(searchMemories(items, "收据有什么用途", false, high).includes(b));
+});
+
+test("concurrent recall bounds connection attempts per workspace and discards expired waiters", async (t) => {
+  const workspace = randomUUID();
+  const other = randomUUID();
+  const gate = Promise.withResolvers();
+  let attempts = 0;
+  t.mock.method(rawDatabase(), "connect", async () => {
+    attempts++;
+    if (attempts <= 6) await gate.promise;
+    return {
+      release() {},
+      async query() {
+        return { rows: [] };
+      },
+    };
+  });
+  function start(workspaceId, budget = 3000) {
+    return withDatabaseScope({ workspaceId }, () =>
+      recallForRun(workspaceId, null, "qwen", performance.now() + budget)
+    );
+  }
+  const active = Array.from({ length: 6 }, () => start(workspace));
+  assert.equal(attempts, 6);
+  const queued = start(workspace);
+  assert.equal(await start(workspace, 5), undefined);
+  assert.equal(attempts, 6);
+  await start(other);
+  assert.equal(attempts, 7);
+  gate.resolve();
+  await Promise.all([...active, queued]);
+  assert.equal(attempts, 8);
+  await assert.rejects(startFromDifferentScope(), /notFound/);
+  function startFromDifferentScope() {
+    return withDatabaseScope({ workspaceId: other }, () =>
+      recallForRun(workspace, null, "qwen", performance.now() + 100)
+    );
+  }
+  assert.equal(attempts, 8);
 });
