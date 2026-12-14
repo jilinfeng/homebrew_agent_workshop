@@ -118,7 +118,8 @@ export async function capacity(sql, workspace, project, dataset = samples) {
       visible: full.some((m) => m.note.id === ids[i]),
     });
   }
-  const p4 = process.env.W6_TEST_P4 === "1";
+  const p45 = process.env.W6_TEST_P45 === "1";
+  const p4 = p45 || process.env.W6_TEST_P4 === "1";
   const second = p4 || process.env.W6_TEST_P35B === "1";
   const p35 = second || process.env.W6_TEST_P35 === "1";
   const controls = [];
@@ -173,6 +174,20 @@ export async function capacity(sql, workspace, project, dataset = samples) {
           "门铃是怎样发声的",
           "光速的单位是什么",
           "如何用纸折出一只小船",
+        ]
+      : []),
+    ...(p45
+      ? [
+          "实木椅子和竹椅有何区别",
+          "书单和目录有什么区别",
+          "咖啡因会影响午睡吗",
+          "屏幕截图有何用途",
+          "压缩包的工作原理是什么",
+          "什么是命令行程序",
+          "灯光对相片有哪些影响",
+          "实体读物如何装订",
+          "行李箱轮子怎么换",
+          "如何鉴别衬衣面料",
         ]
       : []),
     ...(p4

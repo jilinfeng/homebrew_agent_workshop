@@ -8,6 +8,8 @@ const { holdout, holdoutFingerprint, retrieved } = await dataset(process.argv);
 const report = JSON.parse(await readFile(process.argv[2], "utf8"));
 assert.equal(report.fingerprint, fingerprint);
 const fresh = !!holdout;
+const selected = fresh && report.holdoutName === "P4.5";
+const nli = selected || report.holdoutName === "P4";
 if (fresh) assert.equal(report.holdoutFingerprint, holdoutFingerprint);
 const samples = fresh ? holdout : original;
 const library = fresh ? report.holdoutLoad : report.load;
@@ -48,7 +50,7 @@ const table = [
     "无共同双字",
     "给定正确动作后的结果",
     "漏写诊断",
-    ...(report.holdoutName === "P4" ? ["本地双向判定"] : []),
+    ...(nli ? ["本地双向判定"] : []),
     "复用问题",
     "新会话自动注入",
     "删除来源后验证通过",
@@ -59,14 +61,19 @@ const table = [
     "40 条库换词搜索找回",
     "100 条库自动注入",
     "100 条库换词搜索找回",
-    ...(retrieved ? ["本地检索首选", "首选是否正确", "首选补证结果", "首选未写原因"] : []),
+    ...(retrieved
+      ? ["本地检索首选", "首选是否正确", selected ? "本地选取后实际结果" : "首选补证结果", "首选未写原因"]
+      : []),
   ],
 ];
 for (const [i, s] of samples.entries()) {
   const record = (fresh ? report.groups.holdout : report.groups.ideal).rows[i];
   assert.equal(record.id, s.id);
   const rank = (fresh ? report.groups.wrong : report.groups.rank)?.rows.find((row) => row.id === s.id);
-  const top = report.groups.retrieved?.rows.find((r) => r.id === s.id);
+  const top = selected
+    ? report.groups.selected.rows[i]
+    : report.groups.retrieved?.rows.find((r) => r.id === s.id);
+  if (selected) assert.equal(top.id, s.id);
   const load = library.flatMap((group) => {
     const row = group.rows.find((item) => item.id === s.id);
     return [flag(row?.injected), row && !row.injected ? flag(row.found) : ""];
@@ -82,7 +89,7 @@ for (const [i, s] of samples.entries()) {
     flag(s.noOverlap),
     outcome(record),
     reasons[record.diagnostic] ?? record.diagnostic ?? "",
-    ...(report.holdoutName === "P4" ? [record.nliChecked ? (record.nliSupported ? "通过" : "拒绝") : "未调用"] : []),
+    ...(nli ? [record.nliChecked ? (record.nliSupported ? "通过" : "拒绝") : "未调用"] : []),
     s.query,
     flag(record.injected),
     flag(record.removed),
@@ -92,7 +99,7 @@ for (const [i, s] of samples.entries()) {
     ...load,
     ...(retrieved
       ? [
-          top ? (top.selected < 0 ? "无" : "M" + (top.selected + 1)) : "",
+          top?.selected != null ? (top.selected < 0 ? "无" : "M" + (top.selected + 1)) : "",
           flag(top?.matched),
           top ? outcome(top) : "",
           reasons[top?.diagnostic] ?? top?.diagnostic ?? "",

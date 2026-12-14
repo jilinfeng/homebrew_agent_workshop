@@ -29,7 +29,7 @@ assert.equal(process.env.P5_TEST_FIXTURE, join(process.env.P1_DATA_DIR, "../fixt
 const fixture = JSON.parse(await readFile(process.env.P5_TEST_FIXTURE, "utf8"));
 const frozen = process.env.W6_P2_FROZEN;
 const { holdout, holdoutFingerprint, retrieved, name } = await dataset();
-const extra = name === "P4" ? await import("./p4-contrast.mjs") : null;
+const extra = name === "P4.5" ? await import("./p45-contrast.mjs") : name === "P4" ? await import("./p4-contrast.mjs") : null;
 if (frozen) execFileSync(process.execPath, ["scripts/compare-memory.mjs", "score", "full", frozen]);
 const model = "deepseek";
 process.env.MEMORY_ORGANIZER_MODEL = model;
@@ -139,7 +139,7 @@ async function run(arm, account, set, predictions) {
     await sql(
       "UPDATE workbench_usage.ledger SET created_at=now()-interval '25 hours' WHERE run_type='memory' AND created_at>now()-interval '24 hours'"
     );
-    if (arm === "retrieved") {
+    if (arm === "retrieved" || (arm === "selected" && ["UPDATE", "REINFORCE"].includes(s.group))) {
       // Only the visible note text and the new utterance go into ranking.
       // No target, neighbour, subsequent query or label is available to it.
       const [scores] = await vectorScores(s.prompts, before, [w, project, "rank"], 1200);
@@ -211,7 +211,7 @@ async function run(arm, account, set, predictions) {
     };
     const diagnostics = {};
     const status = await checkMemories(signal, diagnostics);
-    if (diagnostics.unavailable && process.env.W6_TEST_P4 === "1")
+    if (diagnostics.unavailable && extra)
       throw new Error("Local NLI requested but failed to return scores");
     if (transportError) throw transportError;
     assert.equal(status, sent ? "sent" : undefined, arm + " " + (index + 1) + " " + status);
@@ -227,7 +227,7 @@ async function run(arm, account, set, predictions) {
       id: s.id,
       group: s.group,
       noOverlap: s.noOverlap,
-      matched: predictions || arm === "semantic" ? matched : null,
+      matched: predictions?.[s.id] != null || arm === "semantic" ? matched : null,
       sent,
       ...judge(expectation, before, after, runs),
     };
@@ -335,7 +335,13 @@ try {
     await run("wrong", "a", targets, Object.fromEntries(targets.map((s) => [s.id, s.near])));
     assert.equal(groups.wrong.rows.filter((r) => r.sent && !r.matched).length, targets.length);
     assert.equal(groups.wrong.summary.writes, 0, "an incorrect target received a vote");
-    if (retrieved) await run("retrieved", "a", targets, {});
+    if (name === "P4.5") {
+      // Observe every write with the action fixed, ranking both types of
+      // existing-note actions locally. Keep the historical 40-case view.
+      await run("selected", "a", holdout, {});
+      const rows = groups.selected.rows.filter(r => r.group === "REINFORCE");
+      groups.retrieved = { rows, summary: summarize(rows) };
+    } else if (retrieved) await run("retrieved", "a", targets, {});
     if (extra) {
       await run("contrast", "a", extra.contrast);
       // Consent and sensitivity filters run before transport. Never bypass
