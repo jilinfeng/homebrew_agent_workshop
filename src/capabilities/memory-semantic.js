@@ -1,6 +1,6 @@
 import { candidate, extractionBody, hasCredential } from "./memory-extraction.js";
 import { aliasTitles, compatibleNeighbour, compareClaims, parseClaim, supportsClaim } from "./memory-claims.js";
-import { checkPairs, openFrame, openPair } from "./memory-nli.js";
+import { checkPairs, frameMatch, openFrame, openPair } from "./memory-nli.js";
 import { duration } from "./memory-quantity.js";
 import { vectorScores } from "./memory-vectors.js";
 import { searchMemories } from "./memory.js";
@@ -76,21 +76,26 @@ function directory(notes) {
 // then a blend of vector similarity and reciprocal lexical rank. Only the
 // allocation of full rows changes, never the catalog numbering or write rules.
 function detailOrder(catalog, batch, vectors) {
-  const candidates = catalog.flatMap(({ note, text, title, readonly }, i) =>
-    text ? [{ i, note, text, title, readonly, claim: parseClaim(text) }] : []);
+  const candidates = catalog.flatMap(({ note, text, title, readonly }, i) => {
+    if (!text) return [];
+    const claim = parseClaim(text);
+    return [{ i, note, text, title, readonly, claim, frame: !claim && openFrame(text) }];
+  });
   // Resolve equal lexical ranks independently of recency and input order.
   candidates.sort((a,b) => Number(a.readonly) - Number(b.readonly) ||
     a.title.localeCompare(b.title) || a.text.localeCompare(b.text));
   const notes = candidates.map(m => m.note);
   const queues = batch.map(({ text }, q) => {
     const claim = parseClaim(text);
+    const frame = !claim && openFrame(text);
     const ranks = new Map(searchMemories(notes, text).map((m,i) => [m.id, i]));
     return candidates.map(m => {
       const rank = ranks.get(m.note.id);
       const lexical = rank == null ? 0 : 1 / (1 + rank);
       const dense = Math.max(0, (vectors[q]?.get(m.note.id) ?? 0) - 0.5);
       const exact = claim && compareClaims(claim, m.claim) === "equivalent";
-      return { ...m, score: (exact ? 10 : 0) + lexical + dense * 8 };
+      const aligned = frameMatch(frame, m.frame) === 1;
+      return { ...m, score: (exact ? 10 : aligned ? 6 : 0) + lexical + dense * 8 };
     }).sort((a,b) => b.score - a.score);
   });
   const seen = new Set();

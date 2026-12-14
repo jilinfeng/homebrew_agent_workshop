@@ -5,6 +5,7 @@ import { database } from "../database/client.js";
 import { RequestError } from "../workbench/request.js";
 import { digest } from "./memory-files.js";
 import { compareClaims, parseClaim } from "./memory-claims.js";
+import { frameMatch, openFrame } from "./memory-nli.js";
 import { vectorScores } from "./memory-vectors.js";
 import { visibleMemory, recallScope, saveMemory, searchMemories, subjectHint, validateMemory } from "./memory.js";
 import { memoryEndpoint, memorySettings } from "./memory-settings.js";
@@ -26,9 +27,12 @@ const id = Type.String({ format: "uuid" });
 function visibleNotes(items, topic) {
   const unique = new Map();
   const claim = topic && parseClaim(topic);
+  const statement = topic && !claim && openFrame(topic);
   const relevance = m => {
     const old = parseClaim(m.content);
-    return claim ? Number(compareClaims(claim, old) === "equivalent") : subjectHint(topic, old);
+    if (claim) return Number(compareClaims(claim, old) === "equivalent");
+    const frame = !old && openFrame(m.content);
+    return frameMatch(statement, frame) || subjectHint(topic, old, frame);
   };
   for (const item of items) {
     const prior = unique.get(key(item));

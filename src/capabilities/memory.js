@@ -1,3 +1,4 @@
+import { frameMatch, openFrame } from "./memory-nli.js";
 import { compareClaims, parseClaim } from "./memory-claims.js";
 import { capacityVictim, lifecycle } from "./memory-lifecycle.js";
 import { randomUUID } from "node:crypto";
@@ -292,16 +293,18 @@ function lexicalScores(items, topic, preferences) {
 
 // A question may mention a known subject alias without stating its value.
 // Preserve event direction on follow-ups. A title is not proof of a vote.
-export function subjectHint(query, claim) {
-  if (!query || !claim?.structured) return 0;
-  const names = claim.names ?? claim.topics.map(t => t.slice(0, -claim.attribute.length));
+export function subjectHint(query, claim, frame) {
+  if (!query || (!claim?.structured && !frame)) return 0;
+  const names = frame ? [...frame.names] : claim.names ?? claim.topics.map(t => t.slice(0, -claim.attribute.length));
   if (!names.some(n => n.length >= 2 && query.includes(n))) return 0;
   // Only disambiguate comparable positive requirements. Keep both when
   // the question is asking about the distinction itself.
-  const hard = /硬性|硬要求|强制|必须|务必|一定要/u.test(query);
+  const hard = /硬性|硬要求|(?<!非)(?:强制|必须)|务必|一定要/u.test(query);
   const soft = /尽量|最好|软性|建议|非强制|非必须/u.test(query);
-  if (hard !== soft && ["必须","尽量","最好"].includes(claim.strength) &&
-      hard !== (claim.strength === "必须")) return -1;
+  const strength = frame?.modal ?? claim.strength;
+  if (hard !== soft && ["必须","尽量","最好"].includes(strength) &&
+      hard !== (strength === "必须")) return -1;
+  if (frame) return 1;
   if (claim.attribute === "输出流") {
     const failed = /失败|出错|报错/u.test(query);
     const success = query.includes("成功");
@@ -327,6 +330,9 @@ function impersonalQuestion(topic) {
   // In an assignment question the preposition 为 and the interrogative
   // 什么 are separate words. Do not suppress retrieval as a causal question.
   if (/(?:设定|设置|设|定|改|替换|导出|保存|另存|存|转换|输出|选择|选|显示|标记|命名|指定|统一)为什么/u.test(text)) return false;
+  // General effects and comparisons can mention the exact name of a
+  // preference. Explicit requests about a saved rule were handled above.
+  if (/有(?:何|什么|哪些)(?:影响|作用|利弊|风险|好处|坏处|意义|优缺点)|(?:会|能|是否|如何|怎样)(?:对.+产生)?影响|(?:影响|作用|利弊|优缺点)(?:是|有)(?:什么|哪些)|会导致|有什么区别|有何区别/u.test(text)) return true;
   if (/是谁(?:发明|发现|提出)|有(?:什么|哪些)用(?:途)?[?？。]?$|(?:是)?(?:怎样|如何).+的[?？。]?$|(?:工作|基本|实现|运行)原理|(?:怎样|如何)(?:辨别|区分|判断|鉴别)|(?:发明|发展)史/u.test(text)) return true;
   return /^(?:介绍一下|科普|解释一下|解释什么是|什么是|普通人|一般人|成年人)|换算(?:成|为)|等于多少|为什么|一般(?:怎么|如何|需要)|(?:产区|种类|品种|成分|起源|原理|用途|区别|好处|危害)(?:有哪|是什么|在哪)/u.test(text);
 }
@@ -340,16 +346,20 @@ export function searchMemories(items, topic, preferences = false, vectors) {
   }
   const ranked = lexicalScores(items, topic, preferences);
   const parsed = (preferences || vectors?.size) && parseClaim(topic);
+  const statement = preferences && !parsed && openFrame(topic);
   const [best, second = 0] = vectors ? [...vectors.values()].sort((a,b) => b-a) : [];
   for (const row of ranked) {
     const similarity = vectors?.get(row.item.id);
     if (preferences && !parsed) {
-      const hint = subjectHint(topic, parseClaim(row.item.content));
-      if (hint < 0) {
+      const old = parseClaim(row.item.content);
+      const frame = !old && openFrame(row.item.content);
+      const match = frameMatch(statement, frame);
+      const hint = match || subjectHint(topic, old, frame);
+      if (hint < 0 && !generalPreference.test(row.item.title)) {
         row.score = 0;
         continue;
       }
-      if (hint > 0) row.score += 6;
+      if (hint > 0) row.score += match ? 24 : 6;
     }
     if (parsed) {
       const match = compareClaims(parsed, parseClaim(row.item.content));

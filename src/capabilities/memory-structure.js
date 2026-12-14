@@ -167,7 +167,7 @@ export function parseStructure(text) {
     if (m) return claim("对齐", m[1] === "左右边界都排整齐" ? "两端对齐" : m[1], ["排版"]);
   }
   if (["午睡", "午休", "晨练", "冥想", "休息", "会议", "小组会", "通话", "跑步", "散步", "练琴", "阅读"].includes(subject)) {
-    const value = duration(rest.replace(/^(?:的?(?:时长|时间))?(?:限定|定为|设为|为|是|设置为|设成)?/u, ""));
+    const value = duration(rest.replace(/^(?:的?(?:时长|时间))?(?:限定|定为|设为|为|是|设置为|设定为|设定成|设置成|设成)?/u, ""));
     if (value) return claim("时长", value, subject === "午睡" ? ["午休"] : []);
   }
   if (["目录", "导航", "菜单", "大纲"].includes(subject)) {
@@ -222,9 +222,9 @@ export function parseStructure(text) {
     }
   }
   if (["纸质书", "电子书", "书单", "期刊目录", "照片", "录像"].includes(subject)) {
-    const match = rest.match(/^(?:按|依照?)(出版日期|出版时间|作者|作者姓氏|写作人家族名|书名|拍摄时间|拍摄时刻|相机按下快门的时间|大小)(升序|降序|由早到晚|由晚到早|从早到晚|从晚到早|从小到大|从大到小)?(?:排序|排列)$/u);
+    const match = rest.match(/^(?:按|依照?)(出版日期|出版的日子|面世的日子|出版时间|作者|作者姓氏|写作人家族名|书名|拍摄时间|拍摄时刻|相机按下快门的时间|大小)(升序|降序|由早到晚|由晚到早|从早到晚|从晚到早|从小到大|从大到小)?(?:排序|排列)$/u);
     if (match) {
-      const key = ({ 拍摄时刻: "拍摄时间", 相机按下快门的时间: "拍摄时间", 写作人家族名: "作者姓氏" })[match[1]] ?? match[1];
+      const key = ({ 出版的日子: "出版日期", 面世的日子: "出版日期", 拍摄时刻: "拍摄时间", 相机按下快门的时间: "拍摄时间", 写作人家族名: "作者姓氏" })[match[1]] ?? match[1];
       let order = match[2] ?? "";
       if (/早|晚/u.test(order) && !/日期|时间/u.test(key)) return;
       if (order.endsWith("到早") || order.endsWith("到小")) order = "降序";

@@ -34,10 +34,34 @@ export function openFrame(text) {
   if (!text || text.length > 160 || hasCredential(text)) return;
   const sentence = normalize(text);
   const match = frame.exec(sentence) ?? plainFrame.exec(sentence);
-  if (!match || disqualifiers.some((re) => re.test(match[1]) || re.test(match[3]))) return;
+  if (!match) return;
+  // Screen whole words before single-character vetoes. A noun such as
+  // 摘要 does not express an obligation. Keep the actual words in both
+  // model inputs and compare time qualifiers separately below.
+  const screen = (s) => s.replace(/便当|摘要|概要|提要|要点|主要|重要|当天|当日/gu, "词");
+  const subject = screen(match[1]),
+    action = screen(match[3]);
+  if (disqualifiers.some((re) => re.test(subject) || re.test(action))) return;
   const [, name, modal, predicate] = match;
   const names = new Set([name, ...(structureNames(name) ?? []), ...phraseNames(name)]);
   return { sentence, name, names, modal: strength(modal), predicate };
+}
+
+// Shared by automatic recall, directory packing and final verification.
+// Matching anchors supply a candidate only. They never prove equivalence.
+function qualifiers(predicate) {
+  return (
+    predicate.match(
+      /向东|向西|向南|向北|向外|向内|里面|外面|上面|下面|上层|下层|开始|结束|先|最后|当天|当日|次日|昨日|本周|下周|本月|上月|下月|主要|重要/gu
+    ) ?? []
+  )
+    .map((word) => (word === "当日" ? "当天" : word))
+    .join("|");
+}
+export function frameMatch(left, right) {
+  if (!left || !right) return 0;
+  if (!left.names.has(right.name) || !right.names.has(left.name)) return -1;
+  return left.modal === right.modal && qualifiers(left.predicate) === qualifiers(right.predicate) ? 1 : -1;
 }
 
 export function competingNote(note, id, names) {
@@ -57,20 +81,7 @@ export function openPair(item, old, plan, legacyTitle) {
     return;
   const left = openFrame(old.content);
   const right = openFrame(item.text);
-  if (
-    !left ||
-    !right ||
-    left.modal !== right.modal ||
-    (!left.names.has(old.title) && old.title !== legacyTitle) ||
-    !left.names.has(right.name) ||
-    !right.names.has(left.name)
-  )
-    return;
-  // A change of temporal or spatial direction is a veto even if the
-  // classifier treats the surrounding actions as paraphrases.
-  const direction = (p) =>
-    p.match(/向东|向西|向南|向北|向外|向内|里面|外面|上面|下面|上层|下层|开始|结束|先|最后/gu)?.join() ?? "";
-  if (direction(left.predicate) !== direction(right.predicate)) return;
+  if (frameMatch(left, right) !== 1 || (!left.names.has(old.title) && old.title !== legacyTitle)) return;
   const names = [...new Set([...left.names, ...right.names])];
   // Also check unbatched signals and read-only neighbours. Their text never
   // goes to inference. A competing signal is a veto, not another vote.

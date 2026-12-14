@@ -32,6 +32,46 @@ const formatNames = new Map([...formats].map(([k, [v]]) => [k.toLowerCase(), v])
 const domains = [
   {
     subjects: lexicon(
+      "插图|配图",
+      "封面",
+      "图标",
+      "图像|图片",
+      "海报",
+      "照片|相片",
+      "缩略图",
+      "头像|个人资料图",
+      "屏幕截图|截屏|截图",
+      "设计稿"
+    ),
+    attribute: "比例",
+    parse(rest) {
+      if (/^(?:保持|保留|维持)(?:原始|原有|原来)的?(?:比例|宽高比|长宽比)(?:不变)?$/u.test(rest))
+        return "原比例";
+    },
+  },
+  {
+    subjects: lexicon(
+      "会议纪要",
+      "会议记录",
+      "交接记录",
+      "日报",
+      "周报",
+      "月报",
+      "工作日志",
+      "进度报告",
+      "交接单",
+      "待办清单"
+    ),
+    attribute: "事项",
+    parse(rest) {
+      const m = rest.match(
+        /^(?:写明|列出|列明|记录|注明|标明)(待办|尚未完成|未完成|已完成|已经完成)的?(任务|事项|工作)$/u
+      );
+      if (m) return m[1].startsWith("已") ? "已完成" : "待办";
+    },
+  },
+  {
+    subjects: lexicon(
       "交换文件|用于传输的档案|用于交换的文件",
       "安装包",
       "备份|备份文件",
@@ -144,8 +184,13 @@ const domains = [
     attribute: "配料",
     titles: ["饮品", "饮料"],
     parse(rest) {
-      const m = rest.match(/^(不加|不放|免|省去|加|放|加入)(糖|冰|冰块|牛奶|牛乳|奶精|蜂蜜|盐|白糖|奶|柠檬)$/u);
-      if (m) return (["加", "放", "加入"].includes(m[1]) ? "加" : "不加") + ({ 冰块: "冰", 牛乳: "牛奶" }[m[2]] ?? m[2]);
+      const m = rest.match(
+        /^(不加|不放|免|省去|加|放|加入)(糖|冰|冰块|牛奶|牛乳|奶精|蜂蜜|盐|白糖|奶|柠檬)$/u
+      );
+      if (m)
+        return (
+          (["加", "放", "加入"].includes(m[1]) ? "加" : "不加") + ({ 冰块: "冰", 牛乳: "牛奶" }[m[2]] ?? m[2])
+        );
     },
   },
   {
@@ -173,9 +218,11 @@ const domains = [
     subjects: lexicon("命令行程序|终端工具|命令行工具|CLI程序", "脚本", "测试程序", "编译器", "服务进程"),
     attribute: "输出流",
     parse(rest) {
-      const m = rest.replace(/^正常结束/u, "成功").match(
-        /^(失败|出错|成功)(?:时)?(?:(?:把|将)(?:错误信息|报错信息|结果))?(?:输出到|写入|写)(标准错误流|标准输出流|stderr|stdout)$/u
-      );
+      const m = rest
+        .replace(/^正常结束/u, "成功")
+        .match(
+          /^(失败|出错|成功)(?:时)?(?:(?:把|将)(?:错误信息|报错信息|结果))?(?:输出到|写入|写)(标准错误流|标准输出流|stderr|stdout)$/u
+        );
       if (!m || (rest.includes("信息") && m[1] === "成功") || (rest.includes("结果") && m[1] !== "成功"))
         return;
       return (
@@ -265,13 +312,13 @@ const modes = lexicon(
   "只能",
   "默认",
   "禁止|不允许|不得",
-  "尽量",
+  "尽量|尽可能",
   "最好",
   "偏好",
   "统一"
 );
 export function phraseNames(name) {
-  const groups = domains.flatMap(({subjects}) => subjects.get(name) ?? []);
+  const groups = domains.flatMap(({ subjects }) => subjects.get(name) ?? []);
   return [...new Set(groups)];
 }
 const names = domains.flatMap((domain) => [...domain.subjects.keys()]).sort((a, b) => b.length - a.length);
@@ -304,7 +351,7 @@ function parts(text) {
     )
       return [];
     let rest = raw;
-    if (drink) rest = rest.replace(/^时/u, "");
+    if (drink || attribute === "购买渠道") rest = rest.replace(/^时/u, "");
     if (attribute === "提交策略") rest = rest.replace(/^上/u, "");
     const word = modal.exec(rest)?.[1];
     const strength = leadingBan ? "禁止" : prefix === "默认" ? "默认" : word ? modes.get(word)[0] : "";
@@ -342,7 +389,7 @@ const fieldAliases = lexicon(
 function namedSetting(text) {
   const plain = text.replace(/^(?:以后|今后|请记住|长期)/u, "");
   const m = plain.match(
-    /^(?:把|将)?([\p{Script=Han}a-zA-Z]{2,16}?)(?:的)?(文件格式|保存格式|导出格式|等待时长|等待时间|超时时间|间隔时间|时间间隔|刷新间隔|保留时长|保留时间|行间距|行距|字号|字体大小|宽度|高度|边距|缩进|重试间隔|采样间隔|轮询间隔|缓存时长)(.*)$/u
+    /^(?:把|将)?([\p{Script=Han}a-zA-Z]{2,16}?)(?:的)?(文件格式|保存格式|导出格式|等待时长|等待时间|超时时间|间隔时间|时间间隔|刷新间隔|保留时长|保留时间|行间距|行距|字号|字体大小|宽度|高度|边距|缩进|重试间隔|采样间隔|轮询间隔|缓存时长|时长)(.*)$/u
   );
   if (
     !m ||
@@ -377,10 +424,17 @@ export function parsePhrase(text) {
   if (named?.value != null) return named;
   for (const { domain, rest, claim } of parts(text) ?? []) {
     // A selection modal may take a material directly ("首选羊毛").
-    const value = domain.parse(rest) ?? (claim.attribute === "材质" &&
-      ["优先", "偏好"].includes(claim.strength) ? domain.parse("选" + rest) : undefined);
+    const value =
+      domain.parse(rest) ??
+      (claim.attribute === "材质" && ["优先", "偏好"].includes(claim.strength)
+        ? domain.parse("选" + rest)
+        : undefined);
     if (!value) continue;
     if (claim.attribute === "提交策略" && claim.strength !== "禁止") continue;
+    // Preserve the universal quantifier whether it was parsed as a modal
+    // or as part of the casing verb. "Default" and "prefer" remain distinct.
+    if (claim.attribute === "大小写" && !claim.strength && /^(?:全用|全部使用|一律采用)/u.test(rest))
+      claim.strength = "统一";
     return { ...claim, value };
   }
 }
