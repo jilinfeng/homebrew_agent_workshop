@@ -87,3 +87,21 @@ test("a title alias survives an unparsed body, but an attribute cannot pull unre
   assert.deepEqual(ids([access, log], "访问日志一般保留多长时间"), []);
   assert.deepEqual(ids([access, log], "按我们的约定访问日志一般保留多长时间"), [access.id]);
 });
+
+test("a lexicon term inside a longer heading does not stand in for the shorter subject", () => {
+  const weekly = note("周报", "周报必须列出已完成的事项");
+  const form = note("周报模板", "周报模板必须附上填写范例");
+  const table = note("餐桌", "餐桌必须靠窗摆放");
+  for (const items of [
+    [weekly, form, table],
+    [table, form, weekly],
+  ]) {
+    assert.deepEqual(ids(items, "项目的周报需要写哪类任务"), ["周报"]);
+    assert.deepEqual(ids(items, "每周汇报的要求"), ["周报"]);
+    assert.deepEqual(ids(items, "周报模板要附什么"), ["周报模板"]);
+    assert.deepEqual(ids(items, "周报模板和周报的要求"), ["周报", "周报模板"]);
+    assert.deepEqual(ids(items, "餐桌需要摆在哪边"), ["餐桌"]);
+    assert.deepEqual(ids(items, "如何设计周报模板"), []);
+    assert.deepEqual(ids(items, "按照本项目的约定如何设计周报模板"), ["周报模板"]);
+  }
+});

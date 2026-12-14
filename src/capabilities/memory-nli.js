@@ -36,7 +36,7 @@ export function openFrame(text) {
   // Questions can contain an obligation or a verb without asserting a
   // value. Leave them to subject-based recall and never offer them as votes.
   if (
-    /什么|哪些|哪种|哪个|哪项|哪里|哪儿|怎样|怎么|如何|何时|为何|是否|多少|多久|多长|多大|多高|多宽|多重|几时|几天|几次|几年|几周|几月|几个|几份|几分|谁|[吗呢]$/u.test(
+    /什么|哪|怎样|怎么|如何|何时|为何|是否|多少|多久|多长|多大|多高|多宽|多重|几时|几天|几次|几年|几周|几月|几个|几份|几分|谁|[吗呢]$/u.test(
       sentence
     )
   )

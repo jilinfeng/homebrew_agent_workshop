@@ -277,8 +277,9 @@ function lexicalScores(items, topic, preferences) {
       if (preferences && group === materials) continue;
       if (group.some((term) => title.includes(term))) {
         score += 8;
-        // Shared attributes alone never identify the subject of a preference.
-        if (preferences) subjects.push(...group);
+        // A longer title may receive a lexical hint, but only a complete
+        // subject can compete as an alias when another note matches exactly.
+        if (preferences && group.includes(title)) subjects.push(...group);
       } else if (group.some((term) => body.includes(term))) score += 3;
     }
     if (query && (title.includes(query) || query.includes(title))) score += 16;
