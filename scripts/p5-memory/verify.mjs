@@ -138,6 +138,73 @@ async function ask(query, byId, projectId = project, session) {
     },
   };
 }
+// Outside the timed batches, exercise real permission and file transitions
+// on the same worker. Both fresh lookups and previous handles must agree.
+async function transitions(byId) {
+  const { title } = notes.find((n) => !n.personal);
+  const target = [...byId.values()].find((n) => n.title === title);
+  const { query } = probes.find((p) => p.group === "explicit" && p.expected[0] === title);
+  async function active() {
+    const result = await ask(query, byId);
+    assert.ok(result.row.hits.includes(title));
+    await scope(() => result.memory.guard());
+    return result.memory;
+  }
+  const invalidated = (m) =>
+    assert.rejects(
+      scope(() => m.guard()),
+      /memoryConflict/
+    );
+  const prior = await active();
+  const content = title + "必须标明变更日期";
+  const updated = await scope(() =>
+    saveMemory(workspaceId, target.id, {
+      projectId: project,
+      title,
+      kind: target.kind,
+      revision: target.revision,
+      content,
+      summary: content,
+    })
+  );
+  assert.equal(updated.revision, target.revision + 1);
+  byId.set(updated.id, updated);
+  await invalidated(prior);
+  const changed = await active();
+  // The worker cannot change consent or delete memories. Simulate a
+  // concurrent web edit using the isolated fixture connection.
+  const exclude = async (excluded) =>
+    assert.equal(
+      (
+        await admin.query(
+          "UPDATE memory_settings SET excluded=$2,version=gen_random_uuid() WHERE workspace_id=$1",
+          [workspaceId, excluded]
+        )
+      ).rowCount,
+      1
+    );
+  await exclude([project]);
+  await invalidated(changed);
+  const denied = await ask(query, byId);
+  assert.equal(denied.row.available, false);
+  assert.deepEqual(denied.memory.tools, []);
+  await exclude([]);
+  await invalidated(changed);
+  const restored = await active();
+  // Leave both the Markdown file and its cached copy in place.
+  assert.equal(
+    (await admin.query("DELETE FROM p3_memories WHERE id=$1 AND workspace_id=$2", [updated.id, workspaceId]))
+      .rowCount,
+    1
+  );
+  byId.delete(updated.id);
+  await invalidated(restored);
+  const after = await ask(query, byId);
+  assert.ok(after.row.available && !after.row.hits.includes(title));
+  assert.ok(!after.memory.context.versions.some(([id]) => id === updated.id));
+  return true;
+}
+
 try {
   const items = await setup();
   const byId = new Map(items.map((n) => [n.id, n]));
@@ -185,7 +252,7 @@ try {
   }
   const report = {
     fingerprint,
-    ...(batches && { batches }),
+    ...(batches && { batches, transitions: await transitions(byId) }),
     vectors: !!process.env.MEMORY_VECTOR_SOCKET,
     rows,
     summary,

@@ -60,7 +60,8 @@ function counters() {
 
 export async function loadTest(ask, sessions) {
   const batches = [];
-  for (const concurrency of [1, 4, 8, 16]) {
+  const levels = process.env.W6_RELEVANCE_COLD === "1" ? [16] : [1, 4, 8, 16];
+  for (const concurrency of levels) {
     const ids = await sessions(probes.length);
     const { counts, restore } = counters();
     try {
