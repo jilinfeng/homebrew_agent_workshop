@@ -7,6 +7,7 @@ import {
   semanticGroups,
   semanticRequest,
 } from "../src/capabilities/memory-semantic.js";
+import { searchPlan } from "../src/capabilities/memory.js";
 import { memorySelection } from "../src/capabilities/memory-runtime.js";
 
 const note = (title, content, id = "a") => ({
@@ -118,4 +119,16 @@ test("split DSML never reaches deltas or session; normal markup and real tool ca
     assert.deepEqual(result.at(-1).message, msg(expected));
     assert.doesNotMatch(JSON.stringify(result), /DSML|secret/);
   }
+});
+
+test("nested titles require an exact lookup and never bypass a condition veto", () => {
+  const short = note("备份", "备份保留四周");
+  const longer = note("备份目录", "备份目录按年份分组", "long");
+  const plan = searchPlan([short, longer], "备份目录一般放在哪");
+  assert.deepEqual(plan.rank(), [longer]);
+  assert.ok(plan.permitsLookup(short, { query: "备份" }));
+  assert.ok(plan.permitsLookup(short, { id: short.id }));
+  assert.ok(!plan.permitsLookup(short, { query: "保留时间" }));
+  const soft = note("行李", "行李尽量小于五公斤");
+  assert.ok(!searchPlan([soft], "行李的硬性上限").permitsLookup(soft, { query: "行李" }));
 });

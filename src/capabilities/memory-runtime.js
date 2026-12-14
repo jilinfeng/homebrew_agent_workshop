@@ -149,9 +149,9 @@ async function loadMemory(run, topic, writable, checkpoint, deadline) {
     if (items.some((m) => versions.get(m.id) !== m.revision)) throw conflict();
   }
 
-  function readable() {
+  function readable(args) {
     const notes = visibleNotes(items, topic);
-    return managing || !plan.focusedIds ? notes : notes.filter(m => plan.focusedIds.has(m.id));
+    return managing || !plan.permitsLookup ? notes : notes.filter(m => plan.permitsLookup(m, args));
   }
   function get(args, notes = visibleNotes(items, topic)) {
     const item = notes.find((m) => m.id === args.id && scopeOf(m) === args.scope);
@@ -193,7 +193,7 @@ async function loadMemory(run, topic, writable, checkpoint, deadline) {
         limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 10 })) }, async (args) => {
         if (!managing && ++searches > 1) return { exhausted: true, results: [] };
         await guard();
-        const allowed = readable().filter((m) => !args.scope || args.scope === scopeOf(m));
+        const allowed = readable(args).filter((m) => !args.scope || args.scope === scopeOf(m));
         const [scores] = await vectorScores([args.query], allowed, scopeKey, 100);
         if (scopeKey && process.env.MEMORY_VECTOR_SOCKET) await guard();
         return searchMemories(allowed, args.query, false, scores)
@@ -207,7 +207,7 @@ async function loadMemory(run, topic, writable, checkpoint, deadline) {
     tool("memory_read", "Read the current Markdown note by scope and ID.", { scope, id }, async (args) => {
       if (!managing && ++reads > 2) return { exhausted: true };
       await guard();
-      const m = get(args, readable());
+      const m = get(args, readable(args));
       return { ...reference(m), title: m.title, kind: m.kind, summary: m.summary, content: m.content };
     }),
   ];

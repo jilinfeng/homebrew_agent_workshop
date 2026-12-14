@@ -517,7 +517,16 @@ export function searchPlan(items, topic, preferences = true, withVectors = false
   // A broad model-generated keyword must not undo an explicit subject
   // selection. Leave open questions and management searches unrestricted.
   const focused = relevant.length < ranked.length || relevant.some(row => row.veto);
-  return { get needsVectors() { return needsVectors(); }, rank,
-    focusedIds: focused && preferences && !parsed && !statement
-      ? new Set(relevant.filter(row => !row.veto).map(row => row.item.id)) : null };
+  const focusedIds = focused && preferences && !parsed && !statement
+    ? new Set(relevant.filter(row => !row.veto).map(row => row.item.id)) : null;
+  // A user may explicitly look up a shorter title inside a longer one.
+  // Permit only the exact name or ID, never revive an incompatible condition.
+  const nested = focusedIds && new Set(ranked.filter(({item, veto}) =>
+    !veto && !focusedIds.has(item.id) && item.title.length >= 2 && topic.includes(item.title)
+  ).map(row => row.item.id));
+  function permitsLookup(item, args) {
+    return !focusedIds || focusedIds.has(item.id) ||
+      (nested.has(item.id) && (args.query === item.title || args.id === item.id));
+  }
+  return { get needsVectors() { return needsVectors(); }, rank, permitsLookup };
 }
