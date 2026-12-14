@@ -79,6 +79,11 @@ for account in a b; do
   printf 'synthetic-model-%s\n' "$account" | node src/database/setup.js import-model-credential "$workspace_id" qwen
 done
 
+if [[ "${W6_TEST_RELEVANCE:-0}" = 1 ]]; then
+  node scripts/p5-memory/verify.mjs
+  exit 0
+fi
+
 if [[ "${W6_TEST_P2:-0}" = 1 ]]; then
   for account in a b; do
     workspace_id="$(node -e 'console.log(require(process.env.P5_TEST_FIXTURE)[process.argv[1]].workspaceId)' "$account")"
