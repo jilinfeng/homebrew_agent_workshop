@@ -7,7 +7,8 @@ import { join, resolve } from "node:path";
 import { createHash } from "node:crypto";
 import { summarize } from "../p2/results.mjs";
 const root = process.argv[2] ?? ".w7-runs/p6";
-const { holdout, holdoutFingerprint, controls: newControls } = resolve(root) === resolve(".w7-runs/p65")
+const { holdout, holdoutFingerprint, controls: newControls } = resolve(root) === resolve(".w7-runs/p7")
+  ? await import("./p7.mjs") : resolve(root) === resolve(".w7-runs/p65")
   ? await import("./p65.mjs") : await import("../p2/p45.mjs");
 let control = 0;
 const load = (file) => readFileSync(join(root, file), "utf8").trim();
@@ -85,6 +86,11 @@ const group = (items) => {
     rawToolMarkup: count(items, (r) => r.chat.answer.includes("DSML")),
     failedBatches: count(items, (r) => r.diagnostic.batchFailed),
     quarantined: count(items, (r) => r.diagnostic.quarantined),
+    extracted: count(items, (r) => r.diagnostic.extracted),
+    ungrounded: count(items, (r) => r.diagnostic.ungrounded),
+    slotCandidates: count(items, (r) => r.diagnostic.slotCandidates),
+    nliChecked: count(items, (r) => r.diagnostic.checked),
+    supportedWrites: count(items, (r) => r.diagnostic.supported && r.correct),
     rejectedActions: count(items, (r) => r.diagnostic.rejected > 0),
     fallbackAnswers: count(items, (r) => r.chat.answer.includes("未能完成记忆查询，暂时无法确认这项约定。")),
     storageWithoutInjection: count(items, (r) => r.correct && !r.used),

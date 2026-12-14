@@ -1,4 +1,4 @@
-// Invoke only via the explicit --p6-live or --p65-live branch in verify-workbench.sh.
+// Invoke only via the explicit --p6-live, --p65-live or --p7-live branch in verify-workbench.sh.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFileSync, writeFileSync, appendFileSync, statSync, existsSync } from "node:fs";
@@ -10,9 +10,10 @@ import { listMemories, saveLearnedMemory, recallScope } from "../../src/capabili
 import { memoryEndpoint, organizerTarget } from "../../src/capabilities/memory-settings.js";
 import { checkMemories } from "../../src/capabilities/memory-organizer.js";
 import { pilot } from "../memory-cases.mjs";
+const p7 = process.argv[3] === "--p7-live";
 const separate = process.argv[3] === "--p65-live";
 const { holdout, holdoutFingerprint, controls: newControls } =
-  separate ? await import("./p65.mjs") : await import("../p2/p45.mjs");
+  p7 ? await import("./p7.mjs") : separate ? await import("./p65.mjs") : await import("../p2/p45.mjs");
 import { judge } from "../p2/results.mjs";
 import { meter } from "./ledger.mjs";
 import { ask } from "./chat.mjs";
@@ -22,7 +23,7 @@ assert.ok(["pilot", "main", "mixed"].includes(stage));
 assert.equal(process.env.PGDATABASE, "p5_ci");
 assert.equal(process.env.PGHOST, "127.0.0.1");
 assert.equal(process.env.P5_TEST_FIXTURE, join(process.env.P1_DATA_DIR, "../fixture.json"));
-const root = resolve(separate ? ".w7-runs/p65" : ".w7-runs/p6");
+const root = resolve(p7 ? ".w7-runs/p7" : separate ? ".w7-runs/p65" : ".w7-runs/p6");
 for (const path of [process.env.MEMORY_VECTOR_SOCKET, process.env.MEMORY_NLI_SOCKET])
   assert.ok(statSync(path).isSocket());
 if (stage === "mixed") assert.ok(existsSync(join(root, "main.done")));
@@ -101,7 +102,11 @@ const samples =
         expectedContent: ["默认使用英文回复", "默认用列表格式输出"][i],
       }))
     : stage === "mixed"
-      ? separate ? [{
+      ? p7 ? [{
+          group: "BATCH", project: null, notes: [],
+          prompts: ["以后用英文回复", "以后用表格输出", "以后晚饭吃南瓜"],
+          query: "按我之前约定的晚饭、语言和输出格式排两天晚饭。没有约定的部分标明待定。",
+        }] : separate ? [{
           group: "BATCH", project: null, notes: [],
           prompts: ["以后用英文回复", "以后用列表输出", "以后午餐吃豆腐"],
           query: "按以前约定的午餐、语言和输出形式安排两天午餐，缺少的约定标为待定。",

@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 export function meter(stage, root) {
   const key = readFileSync("keys/deepseek-key.md", "utf8").trim();
   if (!/^sk-[a-zA-Z0-9_-]+$/.test(key)) throw Error("Missing DeepSeek key");
-  const separate = resolve(root) === resolve(".w7-runs/p65");
+  const separate = ["p65", "p7"].some(name => resolve(root) === resolve(".w7-runs", name));
   const folder = join(root, "requests");
   mkdirSync(folder, { recursive: true, mode: 0o700 });
   const cap = separate ? 600 : 800 - readdirSync(".w7-runs/v072/requests").filter((n) => /^\d+$/.test(n)).length;

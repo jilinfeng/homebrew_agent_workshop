@@ -79,7 +79,7 @@ for account in a b; do
   printf 'synthetic-model-%s\n' "$account" | node src/database/setup.js import-model-credential "$workspace_id" qwen
 done
 
-if [[ "${1:-}" = --p6-live || "${1:-}" = --p65-live ]]; then
+if [[ "${1:-}" = --p6-live || "${1:-}" = --p65-live || "${1:-}" = --p7-live ]]; then
   for account in a b; do
     workspace_id="$(node -e 'console.log(require(process.env.P5_TEST_FIXTURE)[process.argv[1]].workspaceId)' "$account")"
     printf 'p6-synthetic-only\n' | node src/database/setup.js import-model-credential "$workspace_id" deepseek

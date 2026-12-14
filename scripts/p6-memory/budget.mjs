@@ -4,8 +4,9 @@ import assert from "node:assert/strict";
 import { modelProfile } from "../../src/agent-runtime/pi-session.js";
 import { prepareBasic, prepareSemantic } from "../../src/capabilities/memory-organizer.js";
 import { pilot } from "../memory-cases.mjs";
-const separate = process.argv.includes("--p65");
-const { holdout, holdoutFingerprint } = separate ? await import("./p65.mjs") : await import("../p2/p45.mjs");
+const p7 = process.argv.includes("--p7");
+const separate = p7 || process.argv.includes("--p65");
+const { holdout, holdoutFingerprint } = p7 ? await import("./p7.mjs") : separate ? await import("./p65.mjs") : await import("../p2/p45.mjs");
 
 globalThis.fetch = async () => {
   throw Error("Offline estimate only");
