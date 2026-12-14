@@ -35,7 +35,7 @@ process.env.MEMORY_ORGANIZER_MODEL = model;
 process.env.MEMORY_SEMANTIC = "1";
 
 async function setup() {
-  await admin.query("INSERT INTO p5_projects(id,workspace_id,title) VALUES($1,$2,'relevance')", [
+  await admin.query("INSERT INTO p5_projects(id,workspace_id,name) VALUES($1,$2,'relevance')", [
     project,
     workspaceId,
   ]);
