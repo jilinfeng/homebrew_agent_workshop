@@ -246,7 +246,7 @@ node scripts/review-memory.mjs --p3 labels > "$out/AI标注.jsonl"
 
 ```bash
 out=$(mktemp -d)
-unset W6_TEST_P25 W6_TEST_P3 W6_TEST_P35 W6_TEST_P35B W6_TEST_P4 W6_P2_FROZEN W6_P2_NLI MEMORY_NLI_SOCKET
+unset W6_TEST_P25 W6_TEST_P3 W6_TEST_P35 W6_TEST_P35B W6_TEST_P4 W6_TEST_P45 W6_P2_FROZEN W6_P2_NLI MEMORY_NLI_SOCKET
 export W6_TEST_P2=1 W6_TEST_P35B=1
 MEMORY_VECTOR_SOCKET= W6_P2_REPORT="$out/lexical.json" bash scripts/verify-workbench.sh
 test -S "$MEMORY_VECTOR_SOCKET" && W6_P2_REPORT="$out/acceptance.json" bash scripts/verify-workbench.sh
@@ -290,7 +290,7 @@ TOKENIZERS_PARALLELISM=false OPENBLAS_NUM_THREADS=1 "$d/runtime/bin/python" -I s
 pid=$!
 trap 'kill "$pid" 2>/dev/null || true' EXIT
 while ! test -S "$MEMORY_NLI_SOCKET"; do kill -0 "$pid"; sleep 0.2; done
-unset W6_TEST_P25 W6_TEST_P3 W6_TEST_P35 W6_TEST_P35B W6_P2_FROZEN W6_P2_NLI
+unset W6_TEST_P25 W6_TEST_P3 W6_TEST_P35 W6_TEST_P35B W6_TEST_P45 W6_P2_FROZEN W6_P2_NLI
 export W6_TEST_P2=1 W6_TEST_P4=1
 MEMORY_NLI_SOCKET= W6_P2_REPORT="$out/rules.json" bash scripts/verify-workbench.sh
 W6_P2_REPORT="$out/acceptance.json" bash scripts/verify-workbench.sh
@@ -302,3 +302,43 @@ node scripts/review-memory.mjs --p4 labels > "$out/AI标注.jsonl"
 同题基线按 P3.5 的方法导出 `2d7649b`，使用本轮脚本、相同向量服务和 `W6_TEST_P4=1`，清空 `MEMORY_NLI_SOCKET` 并将报告写为 `$out/baseline.json`。三个报告齐备后运行 `node scripts/p2/compare-p4.mjs "$out" > "$out/三组对照.csv"`，逐项核对指纹、行 ID、选项和结果。对照脚本不启动推理。
 
 [主集](../../scripts/p2/p4.mjs)沿用 P3.5 的评分方式，每个满载库另跑 50 条无关问题。[强制提议集](../../scripts/p2/p4-contrast.mjs)每个主题一条等义和四条非等义表达，每次只有一个旧目标，通过预筛后始终提出补证。预筛跳过的反例单列，单独看 `groups.contrast`。复核调用与规则放行分别记录，`nliChecked` 表示收到有效分数，`nliSupported` 表示通过整批动作校验。最终以实际落库的 `correct` 和 `writes` 为准。参见[本轮成绩与限制](../plan/0.7.2实施与验收.md#p4-开放式语义判定)。
+
+### P4.5 语义召回与判定协同优化
+
+前台自动召回和后台目录排序共用[对象别名与限定条件](../../src/capabilities/memory-nli.js)。两句都能识别时，双向别名、强制程度、方向和时间一致的候选靠前。追问可以只说别名，仍保留手工锁定和项目覆盖。自动注入会过滤部分通用影响和区别问题，显式搜索与明确提及个人或项目约定的追问仍可用。
+
+候选排序只决定优先看哪条记忆。补证还要独立通过结构化规则或 P4 的四次蕴含打分及写入复查。比如「摘要」中的「要」不表示强制，「当天」与「当日」可比较，「次日」不能替代「当天」。涉及借出与归还、收货与发货等不同事件时，阻止开放式补证。「页脚注明什么」等问句只按追问处理。向量与本地判定的部署方式及默认开关不变。
+
+#### P4.5 同题复验
+
+按上节启动两个本地服务，在仓库根目录运行。基线目录放在仓库内以复用依赖。先确认 Docker 可用。
+
+```bash
+set -e
+test -S "$MEMORY_VECTOR_SOCKET" && test -S "$MEMORY_NLI_SOCKET" || exit 1
+unset W6_TEST_P25 W6_TEST_P3 W6_TEST_P35 W6_TEST_P35B W6_TEST_P4 W6_P2_FROZEN W6_P2_NLI
+export W6_TEST_P2=1 W6_TEST_P45=1
+mkdir -p .w7-runs/v072
+out=$(mktemp -d "$PWD/.w7-runs/v072/p45.XXXXXX")
+mkdir "$out/base"
+git archive 3423926 src package.json | tar -x -C "$out/base"
+cp -R scripts "$out/base/"
+(
+  cd "$out/base"
+  sed '/^cd "\$(git rev-parse --show-toplevel)"/d' scripts/verify-workbench.sh > check.sh
+  W6_P2_REPORT="$out/baseline.json" bash check.sh
+)
+MEMORY_NLI_SOCKET= W6_P2_REPORT="$out/rules.json" bash scripts/verify-workbench.sh
+W6_P2_REPORT="$out/acceptance.json" bash scripts/verify-workbench.sh
+node scripts/p2/compare-p4.mjs "$out" --p45 > "$out/三组对照.csv"
+node scripts/p2/export.mjs "$out/acceptance.json" --p45 > "$out/acceptance.csv"
+node scripts/review-memory.mjs --p45 export > "$out/盲审模板.jsonl"
+node scripts/review-memory.mjs --p45 labels > "$out/AI标注.jsonl"
+node "$out/base/scripts/p2/p45-followup.mjs" > "$out/P4问句.json"
+node scripts/p2/p45-followup.mjs > "$out/P45问句.json"
+```
+
+- [主集](../../scripts/p2/p45.mjs)的 `groups.selected` 实跑全部 100 题。测试程序给定动作，强化与更新由本地检索首选决定目标，没选到时跳过。排序器仅看到本次表达和该范围内的旧条目。该路径用于评测，线上仍由整理模型提议动作及目标。分母为 80 条应写样本，另核对 20 条应跳过样本。
+- `groups.holdout` 给定动作和目标，作为诊断上限。`groups.retrieved` 是 `selected` 中的 40 条补证，不能相加。`groups.wrong` 强制指定另一条近似记忆。[额外 80 题](../../scripts/p2/p45-contrast.mjs)与每库 60 条无关问题均单独计分。满载测试用已存的旧目标，写入后的新会话复用另测。
+- [事件集](../../scripts/p2/p45-events.mjs)每对共用一条旧记忆，等义和事件变更各 40 条，强制提出补证，核对 `groups.events`。[问句集](../../scripts/p2/p45-followup.mjs)使用 40 条可见记忆、80 条追问与 20 条常识问题，独立调用实际向量服务和前台选择函数，仅测排序与选中情况。
+- 三组对照表按本地选取后的实际结果、额外对照和事件集输出。逐题表同时列出给定目标与本地首选结果。盲审模板须由独立人员填好副本，再运行 `node scripts/review-memory.mjs --p45 audit <副本路径>`。详见[验收记录](../plan/0.7.2实施与验收.md#p45-语义召回与判定协同优化)。
