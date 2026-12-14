@@ -1,3 +1,5 @@
+import { phraseNames } from "./memory-phrases.js";
+import { structureNames } from "./memory-structure.js";
 import { focusSubjects, generalPreference, impersonalQuestion } from "./memory-relevance.js";
 import { frameMatch, openFrame } from "./memory-nli.js";
 import { compareClaims, parseClaim } from "./memory-claims.js";
@@ -351,6 +353,14 @@ export function searchMemories(items, topic, preferences = false, vectors) {
       const old = parseClaim(row.item.content);
       const frame = !old && openFrame(row.item.content);
       row.subjects.push(...subjectNames(old, frame));
+      // An unparseable body can still have an exact, known title. Limit
+      // title expansion to retrieval, without granting any vote or update.
+      if (!old && !frame && !statement) {
+        const title = row.item.title;
+        const aliases = [...(structureNames(title) ?? []), ...phraseNames(title)];
+        row.subjects.push(...aliases);
+        if (aliases.some(n => n !== title && n.length >= 2 && topic.includes(n))) row.score += 6;
+      }
       const match = frameMatch(statement, frame);
       const hint = match || subjectHint(topic, old, frame);
       if (hint < 0 && !generalPreference(row.item)) {

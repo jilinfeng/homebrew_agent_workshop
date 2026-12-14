@@ -75,3 +75,15 @@ test("subject filtering retains explicit lookups, scoped overrides, and unanchor
   assert.deepEqual(ids([regular], "起床提醒如何安排", new Map([[regular.id, 0.94]])), [regular.id]);
   assert.deepEqual(ids([regular, style], "按项目设置，闹钟有什么作用"), [style.id, regular.id].sort());
 });
+
+test("a title alias survives an unparsed body, but an attribute cannot pull unrelated notes", () => {
+  const spoon = note("勺子", "勺子必须选不锈钢材质");
+  const cloth = note("毛衣材质", "毛衣采用羊毛");
+  assert.deepEqual(ids([spoon, cloth], "汤匙的材质限制"), [spoon.id]);
+  const access = note("访问日志", "访问日志保留五天");
+  const log = note("日志", "日志保留两周");
+  const distractor = note("项目文档", "项目文档附上规范");
+  assert.deepEqual(ids([access, log, distractor], "项目中访问日志保留多久"), [access.id]);
+  assert.deepEqual(ids([access, log], "访问日志一般保留多长时间"), []);
+  assert.deepEqual(ids([access, log], "按我们的约定访问日志一般保留多长时间"), [access.id]);
+});
