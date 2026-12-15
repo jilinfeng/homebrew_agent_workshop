@@ -2,7 +2,7 @@
 
 自托管的个人 AI 助手。每个普通账号有一个私有工作区，可以跨设备继续聊天、处理项目文件、让定时任务交付结果。管理员用独立账号配置模型、控制用量和排查运行问题。
 
-**[v0.7.9 上下文相关性与回答可靠性](plan/0.7.9上下文相关性与回答可靠性.md)** · [遗留问题](plan/0.7.9上下文相关性与回答可靠性.md#遗留问题与关闭条件) · [v0.8.0 评测中心设计](plan/0.8.0评测中心.md) · [管理端与用户端待办](plan/README.md) · [本地启动](working/p1-workbench.md#compose-启动) · [生产部署与恢复](working/gitflow-and-deploy.md)
+**[v0.7.9 上下文相关性与回答可靠性](plan/0.7.9上下文相关性与回答可靠性.md)** · [遗留问题](plan/0.7.9上下文相关性与回答可靠性.md#遗留问题与关闭条件) · [v0.8.0 评测中心](working/evaluation-center.md) · [管理端与用户端待办](plan/README.md) · [本地启动](working/p1-workbench.md#compose-启动) · [生产部署与恢复](working/gitflow-and-deploy.md)
 
 ## 用户端
 
@@ -22,7 +22,7 @@
 | --- | --- |
 | 工作区管理 | [按邮箱或工作区 ID 查找](working/gitflow-and-deploy.md#开通-a1-管理端)，查看运行、配置、用量、配额与审计，切换账号时保留栏目。 |
 | 平台设置 | [模型与能力](working/gitflow-and-deploy.md#发布-a2-模型与能力配置)支持凭据测试、轮换与撤销，策略可预览差异、发布和回滚。按平台默认值和工作区覆盖值设置[预算](working/gitflow-and-deploy.md#a3-用量账本与预算)和[资源配额](working/gitflow-and-deploy.md#a3-资源配额)。 |
-| 运营与审计 | [概览和运行中心](working/gitflow-and-deploy.md#a4-运行中心和日志告警)提供健康状态、告警、运行时间线与恢复操作。评测页可查看固定回归报告和[记忆评测对照](working/w6-memory.md#v076-p1-记忆评测报告)，也可为专用测试账号[触发一次记忆整理](working/w6-memory.md#v074-手动触发记忆评测)，平台审计可按工作区和运行查询。 |
+| 运营与审计 | [概览和运行中心](working/gitflow-and-deploy.md#a4-运行中心和日志告警)提供健康状态、告警、运行时间线与恢复操作。[评测中心](working/evaluation-center.md)可查看固定回归、对照记忆和知识库报告、复制复测清单，也可为专用测试账号[触发一次记忆整理](working/w6-memory.md#v074-手动触发记忆评测)，平台审计可按工作区和运行查询。 |
 
 ## 本地启动
 

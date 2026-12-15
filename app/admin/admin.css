@@ -231,3 +231,28 @@
 .context-bar { height: 10px; border-radius: 6px; display: flex; overflow: hidden; margin: 14px 0 10px; }
 .context-values { display: flex; flex-wrap: wrap; gap: 7px 16px; font-size: 13px; }
 .context-values i { display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 5px; }
+
+.eval-tabs, .eval-actions { display:flex; flex-wrap:wrap; align-items:start; gap:10px; margin-top:18px; }
+.admin .eval-tabs a { border:1px solid var(--admin-line); border-radius:7px; background:white; padding:8px 14px; text-decoration:none; font-size:14px; }
+.admin .eval-tabs a[aria-current] { background:var(--admin-accent); color:white; border-color:var(--admin-accent); }
+.eval-report { font-size:14px; line-height:1.65; }
+.eval-report select { min-width:0; max-width:100%; }
+.eval-report .eval-warning { background:#fff7e6; color:#795010; border-left:3px solid #ce8924; padding:8px 12px; margin-top:12px; }
+.eval-report small { display:block; color:var(--admin-muted); font-size:12px; }
+.eval-report .eval-regressed { color:var(--admin-danger); }
+.eval-report .eval-improved { color:#176645; }
+.eval-actions > div { flex:1; min-width:200px; }
+.eval-actions summary { cursor:pointer; color:var(--admin-accent); margin:8px 0; }
+.eval-actions textarea { width:100%; min-height:100px; }
+.eval-report input[type=checkbox] { width:17px; height:17px; accent-color:var(--admin-accent); }
+.eval-report .admin-table td, .eval-report .admin-table th { white-space:normal; }
+@media (max-width:760px) {
+  .eval-report .memory-results table, .eval-report tbody { display:block; min-width:0; }
+  .eval-report .admin-table tr { display:grid; grid-template-columns:32px 1fr; align-items:center; border-bottom:1px solid var(--admin-line); padding:8px 0; }
+  .eval-report .admin-table td, .eval-report .admin-table th { padding:4px; border:0; }
+  .eval-report thead { display:block; }
+  .eval-report thead th:not(:first-child) { display:none; }
+  .eval-report thead tr::after { content:"全选当前可复测项"; font-size:13px; }
+  .eval-report td[data-label] { grid-column:1/-1; display:grid; grid-template-columns:48px 1fr; }
+  .eval-report td[data-label]::before { content:attr(data-label); color:var(--admin-muted); }
+}

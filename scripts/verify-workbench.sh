@@ -113,8 +113,20 @@ printf '%s\n' synthetic-image-credential | node src/database/setup.js import-mod
 
 export NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 P1_ARTIFACT_ACCEL=0
 if [[ "${1:-}" = --memory-flow ]]; then
-  for mode in local production; do
-    node src/admin/evidence.js evaluation "docs/plan/评测样例/075-$mode.json" >/dev/null
+  for suite in memory knowledge; do
+    if [[ "$suite" = memory ]]; then
+      echo '{"suite":"memory-12-v1","items":["02-basic","02-semantic"]}' > "$stage/plan.json"
+    else
+      echo '{"suite":"w7-vue-40-v1","route":"B","items":["24","32"]}' > "$stage/plan.json"
+    fi
+    node scripts/evaluation-retest.mjs mock "$stage/plan.json" - v0.8.0 1 "$stage/$suite.json"
+    node src/admin/evidence.js evaluation "$stage/$suite.json" >/dev/null
+  done
+  node -e 'require("node:fs").writeFileSync(process.argv[1]," ".repeat(65537))' "$stage/oversize.json"
+  if node src/admin/evidence.js evaluation "$stage/oversize.json" 2>"$stage/reject.log"; then exit 1; fi
+  grep -q "Report exceeds 64 KiB" "$stage/reject.log"
+  for sample in 075-local 079-local 079-production 079-w7-b1 079-w7-b2; do
+    node src/admin/evidence.js evaluation "docs/plan/评测样例/$sample.json" >/dev/null
   done
   export P5_MEMORY_FLOW=1 MEMORY_ORGANIZER_MODEL=qwen MEMORY_SEMANTIC=1 MEMORY_EXPAND_BATCH=0 MEMORY_ISOLATED_MODELS=0
   unset MEMORY_NLI_SOCKET MEMORY_VECTOR_SOCKET
