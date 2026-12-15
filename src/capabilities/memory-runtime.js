@@ -15,6 +15,17 @@ import { memoryIntent } from "./memory-intent.js";
 import { limitsOutput } from "../workbench/chat/prompt.js";
 
 const recallHint = "\nApply relevant field order and exclusions in the answer. Omit excluded fields even from explanations and derived metrics. Search once only for missing past agreements. Read only a matching subject with its exact scope and ID. Respect current overrides. Never mention unrelated notes or print tool markup.";
+// Keep the guidance separate from untrusted note text. Never presume a
+// particular field order or add data when the user did not ask for it.
+export function memoryTaskHint(topic) {
+  if (/比较|对比|比一比|\bcompare\b/iu.test(topic))
+    return "\nFor an ordered comparison, complete the first requested category across ALL options before the next, unless the user explicitly requests grouping by option. Use supplied facts only.";
+  if (/(?:推荐|需求|摘要|信息)卡|\b(?:summary|recommendation) card\b/iu.test(topic) &&
+      !/详细|展开|分析|长文|详细说明|\b(?:detailed|analysis)\b/iu.test(topic))
+    return "\nKeep cards concise. Use supplied facts and matching field preferences only. Do not add advice, checklists, scoring or follow-up questions unless requested. A known value replaces any missing-value label.";
+  return "";
+}
+
 const scopeOf = (item) => item.projectId ? "project" : "personal";
 const reference = (item) => ({ scope: scopeOf(item), id: item.id, revision: item.revision });
 const conflict = () => new RequestError("memoryConflict", 409);
@@ -280,7 +291,7 @@ async function loadMemory(run, topic, writable, checkpoint, deadline) {
         : recallHint;
       const automatic = settings.automatic && intent === "automatic" && !overrides
         ? "\nAutomatic memory review runs separately. Answer the current request without trying to save preferences or claiming they have been saved." : "";
-      const guidance = canGuide ? hint + automatic : "";
+      const guidance = canGuide ? hint + automatic + memoryTaskHint(topic) : "";
       const base = guidance ? { ...request, systemPrompt: (request.systemPrompt ?? "") + guidance } : request;
       const { prompt, refs } = fitMemory(selection.values, base, model);
       measure?.(prompt, guidance, request, {

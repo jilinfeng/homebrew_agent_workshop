@@ -166,3 +166,11 @@ test("project card and restricted output guidance are attached to the matching r
   assert.match(outputGuidance("写一张需求卡，只列预算", "zh"),/严格/);
   assert.equal(outputGuidance("介绍光合作用", "zh"),"");
 });
+
+test("memory guidance preserves the user's grouping and detailed card requests", async () => {
+  const { memoryTaskHint } = await import("../src/capabilities/memory-runtime.js");
+  assert.match(memoryTaskHint("比较两款设备"),/across ALL options/);
+  assert.match(memoryTaskHint("制作推荐卡"),/known value/);
+  assert.equal(memoryTaskHint("制作推荐卡并详细分析优劣"),"");
+  assert.equal(memoryTaskHint("写内部会议提醒"),"");
+});
