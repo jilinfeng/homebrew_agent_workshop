@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { validateAnswer } from "../src/knowledge/runtime.js";
-import { fuse } from "../src/knowledge/retrieve.js";
+import { sectionMatch } from "../src/knowledge/query.js";
+import { fuse, unreadHits } from "../src/knowledge/retrieve.js";
 import { captureScope } from "../src/knowledge/scope.js";
 
 test("only current, issued evidence codes may be cited", () => {
@@ -42,4 +43,40 @@ test("a requested exception in another document survives a crowded main-rule ran
   assert.ok(rows.length <= 7);
   assert.ok(rows.some(r => r.document_id === "0"));
   assert.ok(rows.some(r => r.document_id === "8"));
+});
+
+test("normalize grouped evidence codes without accepting an invented reference or link", () => {
+  const state = { supplemented: true, evidence: { K1: {}, K2: {} } };
+  for (const text of ["内容【K1、K2】", "内容[K1, K2]", "内容[ K1 ][k2]"]) {
+    const result = validateAnswer(text, state, true);
+    assert.equal(result.answer, "内容[K1][K2]");
+    assert.ok(result.refs.every(r => r.cited));
+  }
+  for (const text of ["内容[K1, K3]", "内容【K1、K2】(url)", "内容[K1] [K2, K999]"]) {
+    assert.match(validateAnswer(text, state, true).answer, /资料不足/);
+  }
+});
+
+test("two selected documents retain evidence when raw scores favour one source", () => {
+  const hit = (id, score, ordinal = 0) => ({ document_id: id, revision_id: id, ordinal, score });
+  const rows = [hit("primary",1),hit("primary",.99,1), ...["a","b","c","d","e"].map(id => hit(id,.95)), hit("secondary",.15)];
+  const result = fuse(rows, rows, ["primary","secondary"]);
+  assert.ok(result.some(r => r.document_id === "primary"));
+  assert.ok(result.some(r => r.document_id === "secondary"));
+  assert.ok(result.length <= 7);
+});
+
+test("section focus finds an inner heading beyond the top hits without guessing its ordinal", () => {
+  const hit = (id, ordinal, section = false) => ({ collection_id:"lib", revision_id:id, document_id:id, ordinal, score:1/(ordinal+1), section });
+  const higher = Array.from({ length:10 }, (_,i) => hit("guide", i));
+  const section = hit("guide", 40, true);
+  const result = fuse(higher, [...higher, section]);
+  assert.ok(result.some(row => row.ordinal === 40));
+  assert.ok(result.length <= 3);
+  assert.deepEqual(unreadHits([...higher, section, hit("second",0), hit("third",0), hit("fourth",0)], [higher[0]]),
+    [section, hit("second",0), hit("third",0)]);
+  assert.deepEqual(unreadHits([section, hit("second",0)], [section], "guide"), []);
+  assert.ok(sectionMatch("运输 / 退费 {#refund}", "运输 退费"));
+  assert.ok(!sectionMatch("运输 / 退费 / 说明", "退费"));
+  assert.ok(!sectionMatch("运输 / 退费 {#refund}", "refund"));
 });

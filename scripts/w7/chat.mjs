@@ -72,6 +72,18 @@ const server = createServer(async (req, res) => {
     send({ content: "已关闭" });
     send({}, "stop");
   } else if (!id && !toolData.length) invoke("kb_search", { query: "冷链" });
+  else if (id && prompt.includes("补读校验")) {
+    const blocks = toolData.map(data => JSON.parse(data).evidence ?? []);
+    if (!blocks.length) invoke("kb_search", { queryId: id, keywords: ["寄存期限"] });
+    else if (blocks.length === 1) invoke("kb_read", { query: "附件退回" });
+    else {
+      const general = blocks[0].find(item => item.text.includes("寄存期限七天"));
+      const extra = blocks[1].find(item => item.text.includes("封签完整"));
+      send({ content: general && extra && !blocks[0].some(item => item.path.endsWith("lookup.md"))
+        ? "七天，封签完整【" + general.id + "、" + extra.id + "】" : "缺少依据" });
+      send({}, "stop");
+    }
+  }
   else if (id && toolData.length < 2 && !toolData.join().includes("K1"))
     invoke("kb_search", { queryId: id, keywords: ["温控特例", "免收"] });
   else if (prompt.includes("寄存规则")) {
@@ -306,7 +318,16 @@ try {
       const page = await api(root + "citation", { runId: both.id, id: source.id });
       assert.match(page.blocks[0].body, source.path.endsWith("exceptions.md") ? /冷藏品限一天/ : /寄存期限七天/);
     }
+    await upload("lookup.md", "# 售后\n## 首项\n原件。\n## 次项\n清单。\n## 附件退回\n封签完整。", 3);
+    const focused = await ask("普通寄存期限，补读校验", scope);
+    assert.match(focused.answer, /七天，封签完整\[K\d+\]\[K\d+\]/);
+    const linked = focused.knowledgeRefs.filter(r => r.cited);
+    assert.equal(linked.length, 2);
+    const extra = linked.find(r => r.path.endsWith("lookup.md"));
+    const page = await api(root + "citation", { runId: focused.id, id: extra.id });
+    assert.ok(page.blocks.some(b => b.body.includes("封签完整")));
     await api(root + "settings", await settingsFor(api, library, { ...options, enabled: false }));
+    await api(root + "citation", { runId: focused.id, id: extra.id }, 404);
     for (const source of cited) await api(root + "citation", { runId: both.id, id: source.id }, 404);
     console.log("Cross-document rule, exception, missing evidence and revoked citations passed");
   } finally {

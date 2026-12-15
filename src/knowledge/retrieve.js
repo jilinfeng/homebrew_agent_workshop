@@ -53,7 +53,7 @@ export async function discover(workspace, ids, query) {
     }
     choices.push(doc);
   }
-  return { choices, stale };
+  return { choices, stale, base };
 }
 
 // Same seven-block budget for all routes. Reserve one raw hit and up to
@@ -90,6 +90,10 @@ export function fuse(base, extra, chosen = [], route = "improved") {
       pick(base.find(row => row.exception), 3);
       pick(base.find(row => !row.exception), 3);
     }
+    // Keep the strongest expansion as well as a specific subsection and each selected document.
+    pick(extra.find(r => r.section), 3);
+    pick(extra[0], 1);
+    for (const id of chosen) pick(order.find(r => r.document_id === id), 1);
     for (const row of extra) {
       if (selected.size >= 4) break;
       pick(row, 1);
@@ -104,11 +108,25 @@ export function fuse(base, extra, chosen = [], route = "improved") {
   return [...selected.values()].sort((a, b) => b.score - a.score);
 }
 
-export async function supplement(workspace, ids, query, keywords, chosen, route) {
+export async function supplement(workspace, ids, query, keywords, chosen, baseHits) {
   if (keywords.length > 8 || chosen.length > 3) throw unavailable();
   const [base, extra] = await Promise.all([
-    rank(workspace, ids, query),
-    keywords.join(" ").trim() ? rank(workspace, ids, keywords.join(" ")) : [],
+    baseHits ?? rank(workspace, ids, query),
+    keywords.join(" ").trim() ? rank(workspace, ids, keywords.join(" "), { sections: true }) : [],
   ]);
-  return fuse(base, extra, chosen, route);
+  return fuse(base, extra, chosen);
+}
+
+// One focused read can cover several documents. Never repeat an already issued block.
+export function unreadHits(hits, issued, document) {
+  const seen = new Set(issued.map(keyOf));
+  const fresh = hits.filter(r => (!document || r.document_id === document) && !seen.has(keyOf(r)));
+  const section = fresh.find(r => r.section);
+  const result = section ? [section] : [];
+  for (const row of fresh) {
+    if (!row || result.some(r => r.document_id === row.document_id)) continue;
+    result.push(row);
+    if (result.length === 3) break;
+  }
+  return result;
 }
