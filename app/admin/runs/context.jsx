@@ -17,6 +17,7 @@ const labels = {
   completed:"完成", failed:"失败", unknown:"结果未知", started:"进行中", prepared:"已准备", sent:"已发起",
   released:"已释放", reserved:"已预留", denied:"预算或策略拒绝", settled:"已结算", tool:"工具",
 };
+const roles = { S:"系统", U:"用户", A:"助手", T:"工具", X:"其他" };
 const number = value => value == null ? "—" : value.toLocaleString("zh-CN");
 
 function Breakdown({ t }) {
@@ -28,10 +29,13 @@ function Breakdown({ t }) {
       <div className="context-values">{segments.map(([key,label,color]) =>
         <span key={key}><i style={{background:color}}/>{label} {number(t[key])}</span>)}</div>
       <p>估算 {number(total)} Token · 消息 {t.messages} 条 · 工具 {t.tools} 个 · 图片 {t.images} 张</p>
+      {t.outline && <details><summary>请求消息顺序（前 {t.outline.length} 条）</summary>
+        <p>{[...t.outline].map(role => roles[role]).join(" → ")}</p></details>}
     </>}
     <p>模型窗口 {number(t.window)} · 输出上限 {number(t.outputLimit)} · 非缓存输入 {number(t.input)} / 缓存 {number(t.cached)} / 输出 {number(t.output)}</p>
     <p>历史 {labels[t.history] ?? "未记录"} · 历史消息 {number(t.historyMessages)} · 移除工具 {number(t.removedTools)}</p>
-    {t.compression && <p>压缩 {labels[t.compression]} · {labels[t.compressionState]} · 压缩前 {number(t.beforeTokens)} Token · 消息净减少 {t.discardedMessages} 条 · 摘要 {t.summaryBytes} 字节</p>}
+    {t.compression && <p>压缩 {labels[t.compression]} · {labels[t.compressionState]} · 压缩前 {number(t.beforeTokens)} Token · 压缩后约 {number(t.afterTokens)} Token
+      · 消息净减少 {number(t.discardedMessages)} 条（用户减少 {number(t.reducedUsers)} · 助手减少 {number(t.reducedAnswers)} · 工具结果减少 {number(t.reducedTools)}） · 摘要 {number(t.summaryBytes)} 字节</p>}
     <p>记忆 {labels[t.memory] ?? "未记录"}{t.eligible != null &&
       <> · 可用 {t.eligible} → 去重及过滤 {t.visible} → 相关 {t.ranked} → 入选 {t.selected} → 注入 {number(t.included)}
         {t.selected > t.included && " · 上下文预算不足"}{t.ranked > t.selected && " · 数量或字节上限"}</>}</p>

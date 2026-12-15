@@ -9,8 +9,9 @@ BEGIN
       (k IN ('messages','tools','images','systemTokens','memoryTokens','historyTokens','historyMessages',
         'userTokens','definitionTokens','resultTokens','assistantTokens','window','outputLimit','input','output','cached',
         'eligible','visible','ranked','selected','included','libraries','candidates','evidence','evidenceBytes',
-        'overBudget','stale','expansions','elapsed','removedTools','beforeTokens','summaryBytes','discardedMessages')
+        'overBudget','stale','expansions','elapsed','removedTools','beforeTokens','summaryBytes','discardedMessages','afterTokens','reducedUsers','reducedAnswers','reducedTools')
         AND jsonb_typeof(v)='number' AND v::text ~ '^[0-9]{1,12}$')
+      OR (k='outline' AND v::text ~ '^"[SUATX]{0,128}"$')
       OR (k IN ('memory','history','failure','compression','compressionState','stage') AND v::text IN
         ('"excluded"','"unapproved"','"disabled"','"temporary"','"strict"','"timeout"','"failed"','"override"','"enabled"','"recovery"',
          '"knowledge"','"permission"','"continued"','"fresh"','"resumed"','"rate"','"authorization"','"network"',
@@ -22,7 +23,7 @@ BEGIN
     WHERE n::text !~ '^\["[a-f0-9]{8}", "(included|budget|limit|override|irrelevant|filtered)"\]$'
   )) THEN RAISE invalid_parameter_value; END IF;
   IF data ? 'compressionState' AND NOT data ? 'stage' THEN
-    IF data - ARRAY['compression','compressionState','beforeTokens','summaryBytes','discardedMessages'] <> '{}'::jsonb
+    IF data - ARRAY['compression','compressionState','beforeTokens','summaryBytes','discardedMessages','afterTokens','reducedUsers','reducedAnswers','reducedTools'] <> '{}'::jsonb
       THEN RAISE invalid_parameter_value; END IF;
     UPDATE workbench_usage.ledger SET context_trace=context_trace || data
       WHERE id=ticket AND workspace_id=workbench_scope.workspace() AND metric='model'

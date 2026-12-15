@@ -11,12 +11,14 @@ export function payloadTrace(payload, injected = "", guidance = "") {
   const messages = payload.messages;
   if (!Array.isArray(messages)) return {};
   const current = messages.findLastIndex(m => m.role === "user");
-  const trace = { messages: messages.length, tools: payload.tools?.length ?? 0, images: 0,
+  const trace = { outline: "", messages: messages.length, tools: payload.tools?.length ?? 0, images: 0,
     systemTokens: 0, memoryTokens: 0, historyTokens: 0, userTokens: 0,
     definitionTokens: payload.tools?.length ? estimate(payload.tools) : 0,
     resultTokens: 0, assistantTokens: 0, historyMessages: 0 };
   for (const [i, message] of messages.entries()) {
     const system = ["system", "developer"].includes(message.role);
+    if (i < 128) trace.outline += system ? "S" : message.role === "user" ? "U" :
+      message.role === "tool" ? "T" : message.role === "assistant" ? "A" : "X";
     const field = system ? "systemTokens" : i < current ? "historyTokens" :
       message.role === "user" ? "userTokens" : message.role === "tool" ? "resultTokens" : "assistantTokens";
     if (field === "historyTokens") trace.historyMessages++;

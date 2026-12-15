@@ -41,17 +41,29 @@ export function createUsageMeter(client, kind, run) {
     compression = undefined;
     await record(lastTicket, data);
   }
+  function roleCounts(messages) {
+    const counts = { user: 0, assistant: 0, toolResult: 0, total: messages.length };
+    for (const message of messages) {
+      if (["user","assistant","toolResult"].includes(message.role)) counts[message.role]++;
+    }
+    return counts;
+  }
   function compaction(event, session) {
     if (event.type === "compaction_start") {
-      beforeCount = session.messages.length;
+      beforeCount = roleCounts(session.messages);
       compression = { compression: event.reason, compressionState: "started" };
     }
     if (event.type === "compaction_end") {
+      const after = roleCounts(session.messages);
+      const reduction = role => beforeCount && Math.max(0, beforeCount[role] - after[role]);
       compression = { compression: event.reason,
         compressionState: event.result ? "completed" : event.aborted ? "aborted" : "failed",
         beforeTokens: event.result?.tokensBefore,
         summaryBytes: Buffer.byteLength(event.result?.summary ?? ""),
-        discardedMessages: Math.max(0, (beforeCount ?? 0) - session.messages.length) };
+        afterTokens: event.result?.estimatedTokensAfter,
+        reducedUsers: reduction("user"), reducedTools: reduction("toolResult"),
+        reducedAnswers: reduction("assistant"), discardedMessages: reduction("total") };
+      beforeCount = undefined;
     }
   }
   async function record(ticket, trace, began) {

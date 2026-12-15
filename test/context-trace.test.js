@@ -10,7 +10,7 @@ test("wire roles are disjoint and images and secrets stay out of snapshots", () 
     {role:"user", content:[{type:"text",text:"abcd"},{type:"image_url",image_url:{url:"secret"}}]},
     {role:"assistant", tool_calls:[{arguments:"secret"}]}, {role:"tool",content:"结果"},
   ], tools:[{name:"secret"}]}, "私密", "规则");
-  assert.deepEqual(trace, { messages:6, tools:1, images:1, historyMessages:2, historyTokens:2, systemTokens:1,
+  assert.deepEqual(trace, { outline:"SUAUAT", messages:6, tools:1, images:1, historyMessages:2, historyTokens:2, systemTokens:1,
     userTokens:1, memoryTokens:4, definitionTokens:5, assistantTokens:6, resultTokens:2 });
   assert.equal(failureReason({message:"HTTP 429 secret"}), "rate");
   assert.equal(failureReason({message:"timed out"}), "timeout");
@@ -48,15 +48,15 @@ test("diagnostics follow final payload, preserve settlement, and flush trailing 
     onPayload: () => ({messages:[{role:"user",content:"abcd"}]}),
   });
   for await (const event of stream) assert.equal(event.type,"done");
-  meter.compaction({type:"compaction_start",reason:"threshold"},{messages:[1,2,3]});
-  meter.compaction({type:"compaction_end",reason:"threshold",result:{tokensBefore:400,summary:"私密"}},{messages:[1]});
+  meter.compaction({type:"compaction_start",reason:"threshold"},{messages:[{role:"user"},{role:"toolResult"},{role:"assistant"}]});
+  meter.compaction({type:"compaction_end",reason:"threshold",result:{tokensBefore:400,estimatedTokensAfter:120,summary:"私密"}},{messages:[{role:"assistant"}]});
   await meter.flushCompression();
   await meter.flushCompression();
   assert.equal(settled,1);
   assert.equal(data.length,2);
   assert.equal(data[0].userTokens,1);
   assert.equal(data[0].cached,3);
-  assert.deepEqual(data[1],{compression:"threshold",compressionState:"completed",beforeTokens:400,summaryBytes:6,discardedMessages:2});
+  assert.deepEqual(data[1],{compression:"threshold",compressionState:"completed",beforeTokens:400,summaryBytes:6,discardedMessages:2,afterTokens:120,reducedUsers:1,reducedTools:1,reducedAnswers:0});
   const original = client.query;
   client.query = (sql, params) => {
     if (sql.includes("record_context")) throw new Error("offline");

@@ -405,6 +405,9 @@ async function verifyTrace(runId) {
   for (const [i, item] of models.entries()) {
     assert.equal(item.trace.messages, JSON.parse(calls[i].text).length);
     assert.equal(item.trace.tools, calls[i].names.length);
+    assert.equal(item.trace.stage, "sent");
+    assert.equal(item.trace.outline, JSON.parse(calls[i].text).map(m =>
+      ({system:"S",developer:"S",user:"U",assistant:"A",tool:"T"})[m.role] ?? "X").join(""));
     assert.equal(item.trace.memory, "strict");
     assert.ok(item.trace.elapsed >= 0 && item.trace.systemTokens > 0);
   }
