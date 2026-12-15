@@ -627,3 +627,16 @@ W6_TEST_P2=1 W6_TEST_P45=1 W6_P2_REPORT="$d/verify.json" bash scripts/verify-wor
 ```
 
 [阶段结果及待办](../plan/0.7.2实施与验收.md#p75-原文定位与语义等价回放)列出正式成绩和回放差异。CSV 最后两列保留 P7 的问题与回答，不包含 P7.5 新生成的问答。
+
+### v0.7.6 P1 记忆评测报告
+
+进入「管理端 → 评测 → 记忆评测对照」。有两批报告时，可分别选择基线和当前批次，筛选退步、未通过或未执行的题。最近 30 份评测报告共用同一归档列表。没有记忆报告时仅展示调度和原固定回归。
+
+使用迁移账号把脱敏报告挂载到迁移容器，沿用 `node src/admin/evidence.js evaluation /evidence/report.json` 导入。只导入一次，先导入基线，再导入当前批次。报告上限 64 KiB。参考 [v0.7.5 本地](../plan/评测样例/075-local.json)和[生产](../plan/评测样例/075-production.json)。这两份历史样例保留了原始分数，生产第 02 题双组均未执行。
+
+- `suite` 固定为 `memory-12-v1`。填写版本 `version`、提交 `revision`、环境 `local` 或 `production`、正整数批次号 `batch` 和模型 `deepseek-flash`、`glm` 或 `qwen`。表单显示的导入时间与测试时间分开理解。
+- `cases` 必须覆盖 01–12 的 `basic`、`semantic` 两组各一次。未执行填 `pending`，不填用量和分数。前置失败填 `precondition`，记录真实用量，保留在分母。所有执行项的 `calls` 包含整理调用 `organizer`，`tokens` 为输入与输出合计。
+- 完成评分后填 `points`，按当轮、写入、读取、跨会话复用、边界分别记 15、30、15、20、20 分或零分。满分且 `prohibited` 为 false 才填 `passed`，其余填 `failed`。通过转为失败或前置失败计为退步，任一侧未执行则不可比。
+- 仅允许导入结构化字段。请在受控环境完成评分与脱敏，勿上传原始会话、客户资料或密钥。导入程序重新构造白名单记录。不同模型或工具范围的差异只能用于排查。
+
+用 `node --test test/memory-report.test.js` 复算样例，按 P0 的联验命令验证导入、权限和切换基线。
