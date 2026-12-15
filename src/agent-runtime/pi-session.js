@@ -10,7 +10,7 @@ import {
   stripFrontmatter,
 } from "@earendil-works/pi-coding-agent";
 import { lazyStream } from "@earendil-works/pi-ai";
-import { memoryStream } from "./memory-stream.js";
+import { memoryStream, recoveryContext } from "./memory-stream.js";
 import { defaultThinkingLevels } from "./model-options.js";
 
 const glmEndpoints = {
@@ -64,7 +64,7 @@ export function modelProfile(name, env = process.env, thinkingLevel) {
 
 export async function createWorker({
   profile, runDir, tools = [], extensionFactories = [], extensionTools = [], observeRequest, observeUsage,
-  smokeContext = true, workspaceSkill, usageMeter,
+  smokeContext = true, workspaceSkill, usageMeter, onDiscardedUsage,
   systemPrompt = "You are a smoke-test assistant. Follow the user's exact tool and response instructions.",
 }) {
   if (!profile.apiKey) {
@@ -121,8 +121,15 @@ export async function createWorker({
         },
       });
       runtime[name] = profile.provider === "deepseek" && profile.prepareContext
-        ? (model, context, options) => lazyStream(model,
-            async () => memoryStream(dispatch(model, context, options)), undefined, options?.signal)
+        ? (model, context, options) => lazyStream(model, async () => {
+            const direct = usageMeter && profile.allowLookupRecovery && recoveryContext(context);
+            return memoryStream(dispatch(model, context, options), direct && ((usage) => {
+              onDiscardedUsage?.(usage);
+              options?.signal?.throwIfAborted();
+              // Reserve and authorize the second call normally, without re-injecting memory.
+              return usageMeter.modelStream(stream, model, direct, options, profile.authorize);
+            }));
+          }, undefined, options?.signal)
         : dispatch;
     }
   }

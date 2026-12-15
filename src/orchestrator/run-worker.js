@@ -483,6 +483,7 @@ async function runJob(lock, run, releaseSession) {
       runDir,
       usageMeter,
       observeUsage: usage.observe,
+      onDiscardedUsage: usage.add,
       workspaceSkill: capabilities.skill,
       tools,
       ...web,

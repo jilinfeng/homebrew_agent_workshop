@@ -258,6 +258,7 @@ async function loadMemory(run, topic, writable, checkpoint, deadline) {
   function bind(profile, record) {
     const authorize = profile.authorize;
     profile.authorize = async () => { await authorize(); await guard(); };
+    profile.allowLookupRecovery = writable && !managing && intent === "automatic" && !overrides;
     let first = true;
     profile.prepareContext = async (request, model, measure) => {
       // Restrict recovery to the current turn, including parallel tool results.

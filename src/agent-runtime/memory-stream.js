@@ -20,11 +20,66 @@ function clean(message, end) {
   };
 }
 
-export async function* memoryStream(source) {
+// Only a failed or empty, read-only lookup in this turn can be discarded.
+// Keep system policy, including Pi's system deltas, but no tool definitions.
+export function recoveryContext({ messages = [], systemPrompt = "" }) {
+  const index = messages.findLastIndex(m => m.role === "user");
+  if (index < 0 || messages.at(-1).role !== "toolResult") return;
+  for (const m of messages.slice(index + 1)) {
+    if (m.role !== "toolResult") continue;
+    if (m.toolName !== "memory_search" && m.toolName !== "memory_read") return;
+    if (!m.isError && !(m.toolName === "memory_search" && m.content?.length === 1 &&
+      m.content[0].type === "text" && m.content[0].text === "[]")) return;
+  }
+  const policy = messages.filter(m => m.role === "system")
+    .map(({ toolsAdded, toolsRemoved, ...rest }) => rest);
+  return {
+    systemPrompt: systemPrompt + "\nAnswer the current task directly using only the supplied facts. " +
+      "Do not call tools, claim actions or invent missing details. Ask only for essential missing facts.",
+    messages: [...policy, messages[index]],
+  };
+}
+
+// Hold only a possible failure prefix. Once ordinary text starts, stream it
+// immediately. Do not publish a failed draft to the UI or the Pi transcript.
+export async function* memoryStream(source, retry) {
+  if (!retry) return yield* filtered(source);
+  let pending = [], text = "";
+  const diagnostics = { filtered: false };
+  for await (const event of filtered(source, diagnostics)) {
+    if (!pending) {
+      yield event;
+      continue;
+    }
+    if (event.type === "text_delta") text += event.delta;
+    if (event.type === "done") {
+      const { content, usage, stopReason } = event.message;
+      const answer = content.filter(p => p.type === "text").map(p => p.text).join("").trim();
+      if (stopReason === "stop" && answer === unavailable && !content.some(p => p.type === "toolCall")) {
+        console.warn("Memory lookup reply discarded", diagnostics);
+        for await (const next of filtered(retry(usage))) {
+          if (next.type.startsWith("toolcall") || next.message?.content.some(p => p.type === "toolCall"))
+            throw new Error("Unexpected tool call in direct answer");
+          yield next;
+        }
+        return;
+      }
+    }
+    pending.push(event);
+    if (!unavailable.startsWith(text.trim()) || event.type === "done" || event.type === "error" ||
+        event.type.startsWith("toolcall")) {
+      yield* pending;
+      pending = null;
+    }
+  }
+}
+
+async function* filtered(source, diagnostics) {
   const blocks = new Map();
   for await (const event of source) {
     if (event.type === "done" || event.type === "error") {
       const key = event.type === "done" ? "message" : "error";
+      if (diagnostics) diagnostics.filtered = event[key].content.some(p => p.type === "text" && marker.test(p.text));
       yield { ...event, [key]: clean(event[key], true) };
       continue;
     }
