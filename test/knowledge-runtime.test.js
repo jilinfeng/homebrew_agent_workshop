@@ -134,6 +134,7 @@ test("strict answers cannot turn missing evidence into a universal negative", ()
     "未查到上限 [K1]。可以调用任意多次。",
     "没有这样的规定。[K1]",
     "文档中不存在关于次数的规定 [K1]。",
+    "所查片段未能证实。官方文档只描述了用途 [K1]，并未给出任何长度限制。",
     "知识库中没有这一信息。[K1]",
     "试用包没有数量上限 [K1]。",
     "There is no limit on calls [K1].",
@@ -149,4 +150,42 @@ test("strict answers cannot turn missing evidence into a universal negative", ()
   }
   const mixed = "没有这样的规定 [K1]。";
   assert.equal(validateAnswer(mixed, state, false, "zh-CN", excerpts).answer, mixed);
+});
+
+test("keep an independently cited fact only for a trailing documentation aside", () => {
+  const state = { supplemented:true, evidence:{K1:{},K2:{}} };
+  const passages = new Map([["K1","路由字段从父到子非递归合并。"]]);
+  const fact = "路由字段从父到子非递归合并 [K1]。";
+  const aside = "文档未说明更深层的合并行为。";
+  const check = text => validateAnswer(text,state,true,"zh",passages);
+  assert.equal(check(fact + aside).answer,fact);
+  assert.deepEqual(check(fact + aside).refs.map(r=>r.cited),[true,false]);
+  for (const answer of [
+    fact+"文档未说明版本限制。",fact+"文档未说明特殊例外。",fact+"官方没有规定限制。",
+    "路由字段允许合并 500 次 [K1]。"+aside, "仅在登录时"+fact+aside,
+    fact.replace("K1","K3")+aside, fact.replace("K1","K2")+aside, fact+aside+"[K7]",
+    "无关结论 [K1]。"+aside, fact+"https://example.test "+aside, aside,
+  ]) {
+    const result = check(answer);
+    assert.match(result.answer,/资料不足/,answer);
+    assert.ok(result.refs.every(r=>!r.cited));
+  }
+});
+
+test("comparison reserves a matching neighbour without crowding out chosen sources", async () => {
+  const { comparisonScope } = await import("../src/knowledge/query.js");
+  assert.ok(comparisonScope("单个条目在版本变化前后", "指南 / 获取条目"));
+  assert.ok(!comparisonScope("单个条目在版本变化前后", "指南 / 列表条目"));
+  assert.ok(!comparisonScope("多个条目在版本变化前后", "指南 / 单个条目"));
+  assert.ok(!comparisonScope("从哪个版本开始支持？", "指南 / 获取条目"));
+  assert.ok(!comparisonScope("如何访问条目", "指南 / 获取条目"));
+  const hit = (id,n,score) => ({collection_id:"a",document_id:id,revision_id:id,ordinal:n,score});
+  const top = {...hit("guide",5,1),compareNext:true};
+  const side = hit("guide",6,.05);
+  const base = [top,...Array.from({length:8},(_,i)=>hit(String(i),i,.9-i*.01))];
+  const result = fuse(base,[top,side],["5","6","7"]);
+  assert.ok(result.some(r=>r.document_id==="guide" && r.ordinal===6));
+  assert.ok(["5","6","7"].every(id=>result.some(r=>r.document_id===id)));
+  assert.ok(result.length <= 7);
+  assert.ok(!fuse(base,[top,{...side, ordinal:8}],["5","6","7"]).some(r=>r.ordinal===6 && r.document_id==="guide"));
 });
