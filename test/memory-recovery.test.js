@@ -37,6 +37,18 @@ test("only failed or empty lookups in the current turn qualify, preserving polic
     assert.equal(recoveryContext({ messages: [empty, user, ...tail] }), undefined);
 });
 
+test("parallel misses and exhausted calls allow recovery, but a hit in the same batch prevents it", () => {
+  const result = value => ({ ...empty, content: [{ type: "text", text: JSON.stringify(value) }] });
+  const exhausted = result({ exhausted: true, results: [] });
+  const read = { ...result({ exhausted: true }), toolName: "memory_read" };
+  const direct = (...tools) => recoveryContext({ messages: [user, ...tools] });
+  assert.ok(direct(empty, exhausted));
+  assert.ok(direct(exhausted, empty, read));
+  assert.equal(direct(result([{ id: "hit" }]), exhausted), undefined);
+  assert.equal(direct(empty, result({ exhausted: true, results: [1] })), undefined);
+  assert.equal(direct(empty, { ...empty, content: [{ type: "text", text: "malformed" }] }), undefined);
+});
+
 test("filtered and literal lookup failures are replaced before streaming, usage counted once", async () => {
   for (const raw of ["\n<｜｜DSML｜｜ calls>private", "  " + failure]) {
     const spent = [];

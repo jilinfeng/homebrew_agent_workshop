@@ -20,17 +20,27 @@ function clean(message, end) {
   };
 }
 
+function missedLookup(result) {
+  if (result.toolName !== "memory_search" && result.toolName !== "memory_read") return false;
+  if (result.isError) return true;
+  if (result.content?.length !== 1 || result.content[0].type !== "text") return false;
+  try {
+    const value = JSON.parse(result.content[0].text);
+    // Parallel calls beyond the per-turn limit return a structured sentinel.
+    if (result.toolName === "memory_read") return value?.exhausted === true && Object.keys(value).length === 1;
+    const rows = value?.exhausted === true ? value.results : value;
+    return Array.isArray(rows) && rows.length === 0;
+  } catch {
+    return false;
+  }
+}
+
 // Only a failed or empty, read-only lookup in this turn can be discarded.
 // Keep system policy, including Pi's system deltas, but no tool definitions.
 export function recoveryContext({ messages = [], systemPrompt = "" }) {
   const index = messages.findLastIndex(m => m.role === "user");
   if (index < 0 || messages.at(-1).role !== "toolResult") return;
-  for (const m of messages.slice(index + 1)) {
-    if (m.role !== "toolResult") continue;
-    if (m.toolName !== "memory_search" && m.toolName !== "memory_read") return;
-    if (!m.isError && !(m.toolName === "memory_search" && m.content?.length === 1 &&
-      m.content[0].type === "text" && m.content[0].text === "[]")) return;
-  }
+  if (!messages.slice(index + 1).filter(m => m.role === "toolResult").every(missedLookup)) return;
   const policy = messages.filter(m => m.role === "system")
     .map(({ toolsAdded, toolsRemoved, ...rest }) => rest);
   return {
