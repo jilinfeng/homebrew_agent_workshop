@@ -76,7 +76,7 @@ export function sectionMatch(heading, query, previousHeading) {
 // Prefer a neighbouring version explanation in the same section. A list
 // example is not a substitute for a single-item example (or vice versa).
 export function comparisonScope(question, heading) {
-  if (!heading?.includes(" / ") || !/(?:前后|之前|以前|之后|以后|版本|before|after|version)/iu.test(question)) return false;
+  if (!heading?.includes(" / ") || !/(?:前后|之前|以前|之后|以后|版本.{0,12}(?:差异|变化|区别)|\b(?:before|after|versus)\b)/iu.test(question)) return false;
   const plural = /列表|数组|多个|批量|循环|v-for|\b(?:array|list|multiple)\b/iu;
   const single = /单个|单一|单项|\bsingle\b/iu;
   return !(single.test(question) && !plural.test(question) && plural.test(heading)) &&
@@ -104,6 +104,7 @@ export async function rank(workspace, ids, query, { sections = false, question =
   if (rows.length > 30000) throw new RequestError("narrowQuery", 413);
   const scores = bm25(rows, query, rows[0]?.total, rows[0]?.avg);
   const normalized = sections && query.normalize("NFKC").toLowerCase();
+  const comparison = sections && !/(?:前提|安装步骤|先决条件|prerequisite)/iu.test(question);
   const requested = tokens.filter(token => exceptionTerms.has(token));
   // SQL returns matching blocks in document order, before scoring. A gap
   // between ordinals must never be treated as an adjacent passage.
@@ -119,7 +120,7 @@ export async function rank(workspace, ids, query, { sections = false, question =
       revision_id,
       ordinal,
       score: scores[i],
-      ...(sections && i + 1 < rows.length && continues(i + 1) && comparisonScope(question, rows[i].heading) &&
+      ...(comparison && i + 1 < rows.length && continues(i + 1) && comparisonScope(question, rows[i].heading) &&
         { compareNext: true }),
       ...(sections && sectionMatch(rows[i].heading, normalized,
         continues(i) ? rows[i - 1].heading : undefined) && { section: true }),

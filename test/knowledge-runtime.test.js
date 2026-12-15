@@ -134,6 +134,7 @@ test("strict answers cannot turn missing evidence into a universal negative", ()
     "未查到上限 [K1]。可以调用任意多次。",
     "没有这样的规定。[K1]",
     "文档中不存在关于次数的规定 [K1]。",
+    "所查片段未能证实。官方文档只描述了用途 [K1]，并未给出任何长度限制。",
     "知识库中没有这一信息。[K1]",
     "试用包没有数量上限 [K1]。",
     "There is no limit on calls [K1].",
@@ -176,6 +177,7 @@ test("comparison reserves a matching neighbour without crowding out chosen sourc
   assert.ok(comparisonScope("单个条目在版本变化前后", "指南 / 获取条目"));
   assert.ok(!comparisonScope("单个条目在版本变化前后", "指南 / 列表条目"));
   assert.ok(!comparisonScope("多个条目在版本变化前后", "指南 / 单个条目"));
+  assert.ok(!comparisonScope("从哪个版本开始支持？", "指南 / 获取条目"));
   assert.ok(!comparisonScope("如何访问条目", "指南 / 获取条目"));
   const hit = (id,n,score) => ({collection_id:"a",document_id:id,revision_id:id,ordinal:n,score});
   const top = {...hit("guide",5,1),compareNext:true};
