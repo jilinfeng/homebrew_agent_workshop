@@ -138,3 +138,39 @@ test("writing, mixed deliverables and unrelated preferences keep their existing 
   const screening = note("我的购房筛选结果", "我的购房筛选结果默认用表格");
   assert.deepEqual(ids([screening], "只做纸面筛选。甲屋两室精装，乙屋三室毛坯。先只要精装。"), [screening.id]);
 });
+
+test("general maintenance and tutorials do not import purchase or project decisions", () => {
+  for (const [title, question] of [
+    ["登山杖", "登山杖磨损了怎么处理"], ["配置文件", "配置文件乱码怎么办"],
+    ["滤芯", "滤芯多久更换一次"], ["清单", "如何用办公软件制作清单"],
+    ["安装包", "安装包如何解压"], ["日志", "日志一般放在哪"],
+  ]) {
+    const rule = note(title, title + "必须标明批次");
+    assert.deepEqual(ids([style,rule], question), [style.id]);
+    assert.ok(ids([style,rule], "按我的约定，" + question).includes(title));
+  }
+});
+
+test("an accessory cannot inherit its subject's exact span", () => {
+  const hat = note("帽子", "帽子必须配有防风绳");
+  const box = note("帽子收纳盒", "帽子收纳盒放在衣柜顶层");
+  const items = [box,hat];
+  assert.deepEqual(ids(items,"帽子必须配什么配件",new Map([[box.id,1]])),[hat.id]);
+  assert.deepEqual(ids(items,"帽子收纳盒放在哪里"),[box.id]);
+  assert.deepEqual(ids(items,"帽子和帽子收纳盒分别有什么要求"), [hat.id,box.id]);
+});
+
+test("project card and restricted output guidance are attached to the matching request", async () => {
+  const { outputGuidance } = await import("../src/workbench/chat/prompt.js");
+  assert.match(outputGuidance("列出这位客户的已知需求。", "zh"),/不查目录/);
+  assert.match(outputGuidance("写一张需求卡，只列预算", "zh"),/严格/);
+  assert.equal(outputGuidance("介绍光合作用", "zh"),"");
+});
+
+test("memory guidance preserves the user's grouping and detailed card requests", async () => {
+  const { memoryTaskHint } = await import("../src/capabilities/memory-runtime.js");
+  assert.match(memoryTaskHint("比较两款设备"),/across ALL options/);
+  assert.match(memoryTaskHint("制作推荐卡"),/known value/);
+  assert.equal(memoryTaskHint("制作推荐卡并详细分析优劣"),"");
+  assert.equal(memoryTaskHint("写内部会议提醒"),"");
+});

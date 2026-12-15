@@ -124,7 +124,8 @@ test("split DSML never reaches deltas or session; normal markup and real tool ca
 test("nested titles require an exact lookup and never bypass a condition veto", () => {
   const short = note("备份", "备份保留四周");
   const longer = note("备份目录", "备份目录按年份分组", "long");
-  const plan = searchPlan([short, longer], "备份目录一般放在哪");
+  assert.deepEqual(searchPlan([short, longer], "备份目录一般放在哪").rank(), []);
+  const plan = searchPlan([short, longer], "本项目备份目录一般放在哪");
   assert.deepEqual(plan.rank(), [longer]);
   assert.ok(plan.permitsLookup(short, { query: "备份" }));
   assert.ok(plan.permitsLookup(short, { id: short.id }));

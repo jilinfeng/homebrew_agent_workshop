@@ -16,6 +16,11 @@ export function needsPublicBriefing(text) {
 
 export function outputGuidance(text, locale) {
   const strict = limitsOutput(text);
+  if (!strict && /需求卡|需求清单|已知需求|整理.{0,10}需求|需求.{0,6}整理|明确.{0,10}待问/u.test(text)) {
+    return locale === "en"
+      ? "Use only confirmed facts. Leave unknown fields open. Apply applicable project fields directly in the card. Do not browse files unless requested or referenced."
+      : "仅将用户明确提供的信息列为已知，推断不能写成事实。未确认的字段留空或列为待问。适用的项目字段直接填入卡片。未要求或引用文件时，直接在对话中回答，不查目录。";
+  }
   if (!strict && !/简报|报表|报告|汇报|清单|统计|汇总|\b(?:report|briefing|summary)\b/iu.test(text)) return "";
   if (locale === "en") return "Honor field restrictions in the current request before relevant saved preferences. " +
     (strict ? "Return only the requested fields. Omit excluded fields even in explanations, headings, tables and derived metrics. If only one count is requested, give just its label, value and unit on one line. Keep totals and subsets separate. Check the answer before sending." :
