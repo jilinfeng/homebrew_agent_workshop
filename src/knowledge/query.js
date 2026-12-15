@@ -63,7 +63,17 @@ export function asksForException(query) {
   return terms(query).some(token => exceptionTerms.has(token));
 }
 
-export async function rank(workspace, ids, query) {
+// Prefer a named subsection over a document whose title mentions the same term.
+// Only the innermost heading counts. Markdown anchors are navigation metadata.
+export function sectionMatch(heading, query, previousHeading) {
+  if (!heading?.includes(" / ") || heading === previousHeading) return false;
+  const leaf = heading.split(" / ").at(-1).replace(/%?\{#[^}]+\}%?/gu, "").replace(/[`*_]/gu, "").trim();
+  if (!leaf || leaf.length < 2) return false;
+  const name = leaf.normalize("NFKC").toLowerCase();
+  return /\p{Script=Han}/u.test(name) ? query.includes(name) : query.split(/[,，;；\s]+/u).includes(name) || name === query;
+}
+
+export async function rank(workspace, ids, query, { sections = false } = {}) {
   if (typeof query !== "string" || !query.trim() || query.length > 3000)
     throw new RequestError("invalidKnowledge", 400);
   const tokens = [...new Set(terms(query))].slice(0, 192);
@@ -74,16 +84,24 @@ export async function rank(workspace, ids, query) {
       SELECT count(*)::int AS total,avg(length)::float8 AS avg FROM kb_blocks
         WHERE workspace_id=$1 AND collection_id=ANY($2)
     )
-    SELECT b.collection_id,b.document_id,b.revision_id,b.ordinal,b.length,stats.*,
+    SELECT b.collection_id,b.document_id,b.revision_id,b.ordinal,b.length,CASE WHEN $4 THEN b.heading END AS heading,stats.*,
       (SELECT jsonb_object_agg(k,v) FROM jsonb_each(b.terms) t(k,v) WHERE k=ANY($3)) AS terms
     FROM kb_blocks b CROSS JOIN stats JOIN kb_collections c ON c.id=b.collection_id
     WHERE b.workspace_id=$1 AND b.collection_id=ANY($2) AND c.enabled AND b.terms ?| $3
     ORDER BY b.collection_id,b.document_id,b.ordinal LIMIT 30001`,
-    [workspace, ids, tokens]
+    [workspace, ids, tokens, sections]
   );
   if (rows.length > 30000) throw new RequestError("narrowQuery", 413);
   const scores = bm25(rows, query, rows[0]?.total, rows[0]?.avg);
+  const normalized = sections && query.normalize("NFKC").toLowerCase();
   const requested = tokens.filter(token => exceptionTerms.has(token));
+  // SQL returns matching blocks in document order, before scoring. A gap
+  // between ordinals must never be treated as an adjacent passage.
+  function continues(i) {
+    const prev = rows[i - 1], row = rows[i];
+    return prev && prev.document_id === row.document_id && prev.ordinal + 1 === row.ordinal &&
+      prev.heading === row.heading;
+  }
   return rows
     .map(({ collection_id, document_id, revision_id, ordinal }, i) => ({
       collection_id,
@@ -91,6 +109,10 @@ export async function rank(workspace, ids, query) {
       revision_id,
       ordinal,
       score: scores[i],
+      ...(sections && sectionMatch(rows[i].heading, normalized,
+        continues(i) ? rows[i - 1].heading : undefined) && { section: true }),
+      ...(sections && rows[i].heading?.includes(" / ") && continues(i) && !continues(i - 1) &&
+        { followsOpening: true }),
       ...(requested.some(token => Object.hasOwn(rows[i].terms, token)) && { exception: true }),
     }))
     .sort((a, b) => b.score - a.score);

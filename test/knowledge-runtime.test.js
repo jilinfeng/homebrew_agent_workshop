@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { validateAnswer } from "../src/knowledge/runtime.js";
-import { fuse } from "../src/knowledge/retrieve.js";
+import { sectionMatch } from "../src/knowledge/query.js";
+import { fuse, unreadHits } from "../src/knowledge/retrieve.js";
 import { captureScope } from "../src/knowledge/scope.js";
 
 test("only current, issued evidence codes may be cited", () => {
@@ -42,4 +43,110 @@ test("a requested exception in another document survives a crowded main-rule ran
   assert.ok(rows.length <= 7);
   assert.ok(rows.some(r => r.document_id === "0"));
   assert.ok(rows.some(r => r.document_id === "8"));
+});
+
+test("normalize grouped evidence codes without accepting an invented reference or link", () => {
+  const state = { supplemented: true, evidence: { K1: {}, K2: {} } };
+  for (const text of ["内容【K1、K2】", "内容[K1, K2]", "内容[ K1 ][k2]"]) {
+    const result = validateAnswer(text, state, true);
+    assert.equal(result.answer, "内容[K1][K2]");
+    assert.ok(result.refs.every(r => r.cited));
+  }
+  for (const text of ["内容[K1, K3]", "内容【K1、K2】(url)", "内容[K1] [K2, K999]"]) {
+    assert.match(validateAnswer(text, state, true).answer, /资料不足/);
+  }
+});
+
+test("two selected documents retain evidence when raw scores favour one source", () => {
+  const hit = (id, score, ordinal = 0) => ({ document_id: id, revision_id: id, ordinal, score });
+  const rows = [hit("primary",1),hit("primary",.99,1), ...["a","b","c","d","e"].map(id => hit(id,.95)), hit("secondary",.15)];
+  const result = fuse(rows, rows, ["primary","secondary"]);
+  assert.ok(result.some(r => r.document_id === "primary"));
+  assert.ok(result.some(r => r.document_id === "secondary"));
+  assert.ok(result.length <= 7);
+});
+
+test("section focus finds an inner heading beyond the top hits without guessing its ordinal", () => {
+  const hit = (id, ordinal, section = false) => ({ collection_id:"lib", revision_id:id, document_id:id, ordinal, score:1/(ordinal+1), section });
+  const higher = Array.from({ length:10 }, (_,i) => hit("guide", i));
+  const section = hit("guide", 40, true);
+  const result = fuse(higher, [...higher, section]);
+  assert.ok(result.some(row => row.ordinal === 40));
+  assert.ok(result.length <= 3);
+  assert.deepEqual(unreadHits([...higher, section, hit("second",0), hit("third",0), hit("fourth",0)], [higher[0]]),
+    [section, hit("second",0), hit("third",0)]);
+  assert.deepEqual(unreadHits([section, hit("second",0)], [section], "guide"), []);
+  assert.ok(sectionMatch("运输 / 退费 {#refund}", "运输 退费"));
+  assert.ok(!sectionMatch("运输 / 退费 / 说明", "退费"));
+  assert.ok(!sectionMatch("运输 / 退费 {#refund}", "refund"));
+});
+
+test("a title match cannot replace a stronger passage in the same file", () => {
+  assert.equal(sectionMatch("Getting Started", "getting started"), false);
+  assert.equal(sectionMatch("Getter %{#getters}%", "getter 参数"), false);
+  const hit = (id, ordinal, score) => ({ document_id: id, revision_id: id, ordinal, score });
+  const raw = Array.from({ length: 8 }, (_, i) => hit(String(i), 0, 1));
+  const best = hit("guide", 1, .9);
+  const section = { ...hit("guide", 2, .5), section: true };
+  const chosen = fuse(raw, [best, section]);
+  assert.deepEqual(chosen.filter(r => r.document_id === "guide").map(r => r.ordinal), [1, 2]);
+});
+
+test("multi-document retrieval preserves close alternatives under the seven block limit", () => {
+  const hit = (id, ordinal, score) => ({ document_id: id, revision_id: id, ordinal, score });
+  const raw = Array.from({ length: 7 }, (_, i) => hit(String(i), 0, 1));
+  const rows = fuse([...raw, hit("manual", 3, .5), hit("manual", 2, .49), hit("manual", 4, .48)], raw, ["0", "manual"]);
+  assert.equal(rows.length, 7);
+  assert.deepEqual(rows.filter(r => r.document_id === "manual").map(r => r.ordinal), [3, 2]);
+});
+
+test("a comparison includes both section openings even if a later example ranks first", () => {
+  const leaf = "条款 / 退款";
+  assert.ok(sectionMatch(leaf, "改签 退款", "条款 / 改签"));
+  assert.ok(!sectionMatch(leaf, "改签 退款", leaf));
+  const hit = (id, ordinal, score, section = false) =>
+    ({ document_id: id, revision_id: id, ordinal, score, section });
+  const raw = Array.from({ length: 8 }, (_, i) => hit(String(i), 0, 1));
+  const extra = [hit("terms", 18, 1), hit("terms", 2, .5, true), hit("terms", 14, .4, true)];
+  const result = fuse(raw, extra, ["1"]);
+  assert.equal(result.length, 7);
+  assert.deepEqual(result.filter(row => row.document_id === "terms").map(row => row.ordinal), [18, 2, 14]);
+});
+
+test("a highly ranked example keeps the opening rule even without a document boost", () => {
+  const hit = (id, ordinal, score) => ({ document_id: id, revision_id: id, ordinal, score });
+  const example = { ...hit("guide", 8, 1), followsOpening: true };
+  const other = Array.from({ length: 7 }, (_, i) => hit(String(i), 0, .95));
+  const result = fuse([example, ...other], [example, ...other, hit("guide", 7, .3)]);
+  assert.deepEqual(result.filter(row => row.document_id === "guide").map(row => row.ordinal), [8, 7]);
+  const alternatives = [hit("1", 0, .6), hit("1", 1, .59), hit("2", 0, .6), hit("2", 1, .59), hit("3", 0, .6)];
+  const crowded = fuse([example, ...alternatives], [example, ...alternatives, hit("guide", 7, .3),
+    { ...hit("extra", 1, .2), section: true }], ["1", "2", "3"]);
+  assert.ok(!crowded.some(row => row.document_id === "guide" && row.ordinal === 7));
+  assert.ok(result.length <= 7);
+});
+
+test("strict answers cannot turn missing evidence into a universal negative", () => {
+  const state = { supplemented: true, evidence: { K1: {}, K2: {} } };
+  const excerpts = new Map([["K1", "每次调用返回一个句柄。"], ["K2", "试用包没有数量上限。"]]);
+  for (const text of [
+    "官方文档中**没有规定**调用次数 [K1]。所查片段未能证实。",
+    "未查到上限 [K1]。可以调用任意多次。",
+    "没有这样的规定。[K1]",
+    "文档中不存在关于次数的规定 [K1]。",
+    "知识库中没有这一信息。[K1]",
+    "试用包没有数量上限 [K1]。",
+    "There is no limit on calls [K1].",
+    "The documentation does not specify a limit [K1].",
+  ]) {
+    const result = validateAnswer(text, state, true, "zh-CN", excerpts);
+    assert.match(result.answer, /所查片段.*资料不足/u, text);
+    assert.ok(result.refs.every(r => !r.cited));
+  }
+  for (const text of ["试用包没有数量上限 [K2]。", "没有找到上限。每次调用返回一个句柄 [K1]。",
+    "用户没有登录时返回首页 [K1]。", "The retrieved excerpts do not establish a limit [K1]."]) {
+    assert.equal(validateAnswer(text, state, true, "zh-CN", excerpts).answer, text);
+  }
+  const mixed = "没有这样的规定 [K1]。";
+  assert.equal(validateAnswer(mixed, state, false, "zh-CN", excerpts).answer, mixed);
 });

@@ -4,6 +4,8 @@
 
 **[v0.7.6 发布验收](plan/0.7.6发布与验收.md)** [遗留问题与补验](plan/0.7.5发布与验收.md#遗留问题与关闭条件) · [下一阶段计划](plan/README.md#下一阶段落地计划) · [管理端与用户端待办](plan/README.md) · [本地启动](working/p1-workbench.md#compose-启动) · [生产部署与恢复](working/gitflow-and-deploy.md)
 
+开发中　[v0.7.7 知识库检索、引用和延迟实测](plan/0.7.7知识库检索与引用.md)
+
 ## 用户端
 
 | 我要做什么 | 入口与使用说明 |
