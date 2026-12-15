@@ -1,14 +1,60 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { trialLabels } from "../trial-labels.js";
 
 const endpoint = "/api/admin/operations/memory-trials";
-const labels = {
-  queued: "排队中", running: "整理中", expired: "请求过期，请重新检查", checked: "已检查，未调用模型",
-  notReady: "会话未空闲或尚未到期", disabled: "授权已变更", sent: "模型调用完成，请核对写入",
-  failed: "检查失败，请核对用量", global: "平台间隔或额度限制", busy: "前台忙，请稍后重试",
-  cooldown: "账号或范围冷却中", budget: "额度不足",
-};
+const formatTime = value => new Date(value).toLocaleString("zh-CN", {
+  timeZone: "Asia/Shanghai", hour12: false, month: "2-digit", day: "2-digit",
+  hour: "2-digit", minute: "2-digit", second: "2-digit",
+});
+
+function BatchStatus({ name, snapshot }) {
+  const { reservation, reasons, retryAt } = snapshot;
+  return <div className="trial-batch">
+    <strong>{name} · 预留 {reservation.toLocaleString("zh-CN")} Token</strong>
+    {reasons.length ? <>
+      <span className="trial-blocked">{reasons.map(reason => trialLabels[reason]).join("，")}</span>
+      <span>{retryAt ? `预计最早可重试 ${formatTime(Math.ceil(Date.parse(retryAt) / 1000) * 1000)}` : "前台结束后请刷新队列"}</span>
+    </> : <span>当前无平台限制</span>}
+  </div>;
+}
+
+function TrialDiagnostics({ row }) {
+  const [result, setResult] = useState(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    async function inspect() {
+      try {
+        const response = await fetch(endpoint + "/" + row.workspace, { signal: controller.signal, cache: "no-store" });
+        if (!response.ok) throw new Error();
+        const data = await response.json();
+        if (!controller.signal.aborted) setResult({ row, data });
+      } catch {
+        if (!controller.signal.aborted) setResult({ row });
+      }
+    }
+    inspect();
+    return () => controller.abort();
+  }, [row]);
+  if (result?.row !== row) return <p role="status">正在核对平台额度…</p>;
+  if (!result.data) return <p role="alert">无法读取平台额度，请刷新队列并确认测试账号授权。</p>;
+  const { standard, expanded } = result.data;
+  return <section className="trial-diagnostics" aria-label="平台整理调度诊断" aria-live="polite">
+    <div className="admin-detail-header">
+      <strong>平台整理余量 · 滚动 24 小时</strong>
+      <small>北京时间 {formatTime(standard.checkedAt)} 更新</small>
+    </div>
+    <dl>
+      <div><dt>剩余次数</dt><dd>{standard.remainingCalls} / {standard.callLimit}</dd></div>
+      <div><dt>剩余 Token</dt><dd>{standard.remainingTokens.toLocaleString("zh-CN")} / {standard.tokenLimit.toLocaleString("zh-CN")}</dd></div>
+    </dl>
+    <BatchStatus name="常规批次" snapshot={standard} />
+    {expanded && <BatchStatus name="扩展批次" snapshot={expanded} />}
+    <small>仅预估平台限制。实际批次、候选条件、账号冷却与预算由 Worker 在执行时核对。刷新不会触发整理。</small>
+  </section>;
+}
+
 const active = status => status === "running" || status === "queued";
 const keyOf = row => row.workspace + "/" + (row.project ?? "personal");
 
@@ -70,6 +116,7 @@ export function MemoryTrials({ initial }) {
       <button type="submit" className="admin-primary" disabled={!row?.pending || busy || items.some(item =>
         item.workspace === row?.workspace && active(item.status))}>触发一次整理</button>
     </form> : <p>暂无评测队列。请先用测试账号开启自动整理并完成对话。</p>}
-    <p role="status">{error || (row && `待处理 ${row.pending} 条 · ${labels[row.status] ?? "未手动触发"}`)}</p>
+    <p role="status">{error || (row && `待处理 ${row.pending} 条 · 最近请求 ${trialLabels[row.status] ?? "未手动触发"}`)}</p>
+    {row && !error && <TrialDiagnostics row={row} />}
   </section>;
 }

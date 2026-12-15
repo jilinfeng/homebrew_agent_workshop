@@ -7,6 +7,7 @@ import { once } from "node:events";
 import { readFile } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import pg from "pg";
+import { withChrome } from "./chrome-session.mjs";
 import { checkMemories } from "../src/capabilities/memory-organizer.js";
 import { rawDatabase } from "../src/database/client.js";
 
@@ -16,7 +17,7 @@ assert.equal(env.PGHOST, "127.0.0.1");
 assert.equal(env.PGDATABASE, "p5_ci");
 assert.equal(env.DATABASE_URL, undefined);
 for (const url of [env.P5_TEST_URL, env.QWEN_BASE_URL]) assert.equal(new URL(url).hostname, "127.0.0.1");
-const { a: { workspaceId } } = JSON.parse(await readFile(env.P5_TEST_FIXTURE));
+const { a: { workspaceId }, b: { workspaceId: other } } = JSON.parse(await readFile(env.P5_TEST_FIXTURE));
 const db = new pg.Client();
 await db.connect();
 env.PGUSER = "workbench_worker";
@@ -83,6 +84,144 @@ async function trial(values, expected) {
   }
   assert.fail("Worker did not finish manual dispatch");
 }
+
+async function platformStatus() {
+  const response = await fetch(trialUrl + "/" + workspaceId, { headers: { cookie: admin } });
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("Cache-Control"), "no-store");
+  const { standard, expanded } = await response.json();
+  assert.equal(expanded, null);
+  assert.deepEqual(Object.keys(standard).sort(), [
+    "callLimit", "checkedAt", "reasons", "remainingCalls", "remainingTokens", "reservation", "retryAt", "tokenLimit",
+  ]);
+  assert.equal(standard.reservation, 6800);
+  return standard;
+}
+
+async function verifyPlatform() {
+  const url = trialUrl + "/" + workspaceId;
+  assert.equal((await fetch(url, { headers: { cookie } })).status, 401);
+  assert.equal((await fetch(trialUrl + "/" + other, { headers: { cookie: admin } })).status, 404);
+  assert.equal((await fetch(trialUrl + "/bad", { headers: { cookie: admin } })).status, 400);
+  const before = await pending();
+  const fixture = randomUUID();
+  const clear = () => db.query("DELETE FROM workbench_usage.ledger WHERE run_id=$1 AND workspace_id=$2", [fixture, other]);
+  // Only the disposable second workspace gets synthetic usage. Oldest row first.
+  async function seed(tokens, age, outcome = "completed", model = "qwen") {
+    const { rows: [row] } = await db.query(`INSERT INTO workbench_usage.ledger
+      (workspace_id,run_type,run_id,operation_id,cycle,metric,model,state,reserved_tokens,charged_tokens,outcome,created_at)
+      VALUES ($1,'memory',$2,gen_random_uuid(),workbench_usage.cycle(now()),'model',$3,'settled',$4,$4,$5,
+        now()-make_interval(secs=>$6)) RETURNING created_at`, [other, fixture, model, tokens, outcome, age]);
+    return row.created_at.getTime();
+  }
+  async function blocked(reasons, until) {
+    const status = await platformStatus();
+    assert.deepEqual(status.reasons, reasons);
+    assert.equal(Date.parse(status.retryAt), until);
+    await trial({}, reasons[0]);
+    return status;
+  }
+  const day = 86400000;
+  // An in-progress chat has no predictable finish time. Keep this row invisible to the Worker.
+  await db.query("BEGIN");
+  try {
+    await db.query(`INSERT INTO p1_runs(id,workspace_id,session_id,model,locale,prompt)
+      SELECT gen_random_uuid(),workspace_id,id,'deepseek','zh-CN','fixture' FROM p1_sessions
+      WHERE workspace_id=$1 LIMIT 1`, [other]);
+    const { rows: [gates] } = await db.query(`SELECT
+      workbench_scope.memory_platform('qwen',false,$1,now(),false) AS shared,
+      workbench_scope.memory_platform('qwen',true,$1,now(),false) AS isolated`, [workspaceId]);
+    assert.deepEqual(gates.shared.reasons, ["busy"]);
+    assert.equal(gates.shared.retryAt, null);
+    assert.deepEqual(gates.isolated.reasons, []);
+  } finally {
+    await db.query("ROLLBACK");
+  }
+  try {
+    const last = await seed(100, 1);
+    await blocked(["platformInterval"], last + 60000);
+    await clear();
+
+    const oldest = await seed(100, 6000);
+    for (let i = 1; i < 30; i++) await seed(100, 6000 - i * 100);
+    const full = await blocked(["platformCalls"], oldest + day);
+    assert.equal(full.remainingCalls, 0);
+    assert.equal(full.remainingTokens, 201000);
+    if (env.P5_TEST_CHROME) {
+      const count = async () => (await db.query("SELECT count(*) FROM workbench_scope.memory_trials")).rows[0].count;
+      const requests = await count();
+      await verifyTrialPanel();
+      assert.equal(await count(), requests);
+    }
+    await db.query("UPDATE workbench_usage.ledger SET created_at=created_at-interval '24 hours' WHERE run_id=$1", [fixture]);
+    const recovered = await platformStatus();
+    assert.deepEqual(recovered.reasons, []);
+    assert.equal(recovered.remainingCalls, 30);
+    assert.equal(recovered.remainingTokens, 204000);
+    assert.equal(recovered.retryAt, null);
+    await clear();
+
+    // The oldest two small rows expiring is insufficient. Wait for the third.
+    await seed(1000, 5200);
+    await seed(1000, 5100);
+    const release = await seed(10000, 5000);
+    for (let i = 1; i < 20; i++) await seed(10000, 5000 - i * 100);
+    const short = await blocked(["platformTokens"], release + day);
+    assert.equal(short.remainingTokens, 2000);
+    await clear();
+
+    // Exactly 6,800 remaining fits a standard call, but not a 10,000-token expanded batch.
+    const drop = await seed(7200, 5000);
+    for (let i = 1; i <= 19; i++) await seed(10000, 5000 - i * 100);
+    assert.deepEqual((await platformStatus()).reasons, []);
+    const { rows: [{ expanded }] } = await db.query(
+      "SELECT workbench_scope.memory_platform('qwen',false,$1,now(),true) expanded", [workspaceId]);
+    assert.equal(expanded.reservation, 10000);
+    assert.deepEqual(expanded.reasons, ["platformTokens"]);
+    assert.equal(Date.parse(expanded.retryAt), drop + day);
+    await clear();
+
+    const failure = await seed(50, 500, "failed");
+    await seed(50, 300, "unknown");
+    await seed(50, 200, "completed", "deepseek");
+    await seed(50, 1, "failed");
+    await blocked(["modelFailures", "platformInterval"], failure + day);
+    await seed(50, 0, "completed");
+    assert.deepEqual((await platformStatus()).reasons, ["platformInterval"]);
+  } finally {
+    await clear();
+  }
+  assert.deepEqual(await pending(), before);
+  assert.equal((await db.query("SELECT count(*) FROM workbench_usage.ledger WHERE run_type='memory'")).rows[0].count, "0");
+  console.log("Platform limits, rolling recovery, trial audit, model isolation and read-only diagnostics passed");
+}
+
+async function verifyTrialPanel() {
+  await withChrome(env.P5_TEST_URL, async ({ call, wait, evaluate }) => {
+    for (const pair of admin.split("; ")) {
+      const split = pair.indexOf("=");
+      await call("Network.setCookie", { url: env.P5_TEST_URL, name: pair.slice(0, split),
+        value: pair.slice(split + 1), path: "/", httpOnly: true });
+    }
+    await call("Page.navigate", { url: env.P5_TEST_URL + "/admin/evaluations" });
+    await wait(() => evaluate(`(() => {
+      const select = document.querySelector(".trial-controls select");
+      if (!select) return false;
+      select.selectedIndex = 1;
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+      return document.querySelector(".trial-diagnostics")?.innerText.includes("平台整理次数已用完");
+    })()`), "platform diagnosis");
+    const panel = await evaluate('document.querySelector(".trial-diagnostics").innerText');
+    assert.match(panel, /0 \/ 30/);
+    assert.match(panel, /预计最早可重试/);
+    await evaluate(`document.querySelector(".trial-diagnostics").dataset.stale = "yes";
+      document.querySelector(".trial-controls").closest("section").querySelector(".admin-secondary").click()`);
+    await wait(() => evaluate('document.querySelector(".trial-diagnostics:not([data-stale])")?.innerText.includes("0 / 30")'),
+      "read-only refresh");
+    assert.ok(await evaluate('document.querySelector(".trial-diagnostics").getBoundingClientRect().right <= innerWidth'));
+  });
+}
+
 async function dispatch(run, first = false) {
   assert.ok((await pending()).includes(run.id), "completed input missing from queue");
   // Only the isolated fixture advances the platform's one-minute model spacing.
@@ -110,8 +249,12 @@ async function dispatch(run, first = false) {
     // Other fixture workspaces can still hold the global foreground guard.
     const { rowCount } = await db.query("UPDATE p1_sessions SET last_finished=now() WHERE workspace_id<>$1", [workspaceId]);
     assert.ok(rowCount);
+    const busy = await platformStatus();
+    assert.deepEqual(busy.reasons, ["busy"]);
+    assert.ok(Date.parse(busy.retryAt) > Date.parse(busy.checkedAt));
     await trial({}, "busy");
     await db.query("UPDATE p1_sessions SET last_finished=now()-interval '3 minutes' WHERE workspace_id<>$1", [workspaceId]);
+    await verifyPlatform();
   } else {
     await trial({ account: 21600 }, "cooldown");
     await trial({ scope: 43200 }, "cooldown");

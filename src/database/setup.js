@@ -231,6 +231,9 @@ try {
       if (!applied.has("memory-trials.sql")) {
         await applyMigration(client, "memory-trials.sql", "./migrations/memory-trials.sql");
       }
+      if (!applied.has("memory-trial-diagnostics.sql")) {
+        await applyMigration(client, "memory-trial-diagnostics.sql", "./migrations/memory-trial-diagnostics.sql");
+      }
       // PgBoss keeps queue metadata separate from tenant data. Only Worker consumes jobs.
       await client.query(`
         GRANT USAGE ON SCHEMA pgboss TO workbench_web, workbench_worker;
