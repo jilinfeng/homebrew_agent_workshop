@@ -65,8 +65,8 @@ export function asksForException(query) {
 
 // Prefer a named subsection over a document whose title mentions the same term.
 // Only the innermost heading counts. Markdown anchors are navigation metadata.
-export function sectionMatch(heading, query) {
-  if (!heading?.includes(" / ")) return false;
+export function sectionMatch(heading, query, previousHeading) {
+  if (!heading?.includes(" / ") || heading === previousHeading) return false;
   const leaf = heading.split(" / ").at(-1).replace(/%?\{#[^}]+\}%?/gu, "").replace(/[`*_]/gu, "").trim();
   if (!leaf || leaf.length < 2) return false;
   const name = leaf.normalize("NFKC").toLowerCase();
@@ -102,7 +102,10 @@ export async function rank(workspace, ids, query, { sections = false } = {}) {
       revision_id,
       ordinal,
       score: scores[i],
-      ...(sections && sectionMatch(rows[i].heading, normalized) && { section: true }),
+      // Rows are in document order here. Reserve the opening block, not a
+      // later example that happens to repeat more of the search terms.
+      ...(sections && sectionMatch(rows[i].heading, normalized,
+        rows[i - 1]?.document_id === document_id ? rows[i - 1].heading : undefined) && { section: true }),
       ...(requested.some(token => Object.hasOwn(rows[i].terms, token)) && { exception: true }),
     }))
     .sort((a, b) => b.score - a.score);

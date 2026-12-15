@@ -90,10 +90,15 @@ export function fuse(base, extra, chosen = [], route = "improved") {
       pick(base.find(row => row.exception), 3);
       pick(base.find(row => !row.exception), 3);
     }
-    // Keep the strongest expansion as well as a specific subsection and each selected document.
-    pick(extra[0], 1);
-    pick(extra.find(r => r.section), 3);
+    // A comparison can mention two sections of the same file.
+    pick(extra[0], 3);
     for (const id of chosen) pick(order.find(r => r.document_id === id), 1);
+    let sections = 0;
+    for (const row of extra) {
+      if (!row.section) continue;
+      pick(row, 3);
+      if (++sections === 2) break;
+    }
     // Multi-source questions often need the rule next to an example. Keep a
     // second comparably strong hit per selected file within the same budget.
     if (chosen.length > 1) {
@@ -101,7 +106,9 @@ export function fuse(base, extra, chosen = [], route = "improved") {
         const matches = order.filter(row => row.document_id === id);
         if (matches.length > 1 && matches[1].score >= 0.9 * matches[0].score) {
           pick(matches[0], 2);
-          pick(matches[1], 2);
+          // Prefer the preceding explanation when it is nearly tied with the runner-up.
+          const preceding = matches.find(r => r.ordinal === matches[0].ordinal - 1);
+          pick(preceding?.score >= 0.9 * matches[1].score ? preceding : matches[1], 2);
         }
       }
     }

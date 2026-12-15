@@ -95,7 +95,20 @@ test("a title match cannot replace a stronger passage in the same file", () => {
 test("multi-document retrieval preserves close alternatives under the seven block limit", () => {
   const hit = (id, ordinal, score) => ({ document_id: id, revision_id: id, ordinal, score });
   const raw = Array.from({ length: 7 }, (_, i) => hit(String(i), 0, 1));
-  const rows = fuse([...raw, hit("manual", 3, .5), hit("manual", 2, .49)], raw, ["0", "manual"]);
+  const rows = fuse([...raw, hit("manual", 3, .5), hit("manual", 4, .49), hit("manual", 2, .48)], raw, ["0", "manual"]);
   assert.equal(rows.length, 7);
   assert.deepEqual(rows.filter(r => r.document_id === "manual").map(r => r.ordinal), [3, 2]);
+});
+
+test("a comparison includes both section openings even if a later example ranks first", () => {
+  const leaf = "条款 / 退款";
+  assert.ok(sectionMatch(leaf, "改签 退款", "条款 / 改签"));
+  assert.ok(!sectionMatch(leaf, "改签 退款", leaf));
+  const hit = (id, ordinal, score, section = false) =>
+    ({ document_id: id, revision_id: id, ordinal, score, section });
+  const raw = Array.from({ length: 8 }, (_, i) => hit(String(i), 0, 1));
+  const extra = [hit("terms", 18, 1), hit("terms", 2, .5, true), hit("terms", 14, .4, true)];
+  const result = fuse(raw, extra, ["1"]);
+  assert.equal(result.length, 7);
+  assert.deepEqual(result.filter(row => row.document_id === "terms").map(row => row.ordinal), [18, 2, 14]);
 });
