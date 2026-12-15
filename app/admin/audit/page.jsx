@@ -1,3 +1,4 @@
+import { trialLabels } from "../trial-labels.js";
 import { operationLabels } from "../../../src/admin/operations-center.js";
 import { headers } from "next/headers";
 import Link from "next/link";
@@ -27,7 +28,7 @@ function AuditTable({ items }) {
         {["succeeded", "applied"].includes(entry.result) && <span className="admin-status admin-status-completed admin-audit-result">成功</span>}
         {entry.result === "requested" && <span className="admin-status admin-audit-result">已请求</span>}
         {entry.result === "failed" && <span className="admin-status admin-status-failed admin-audit-result">失败</span>}
-        {entry.action === "memoryTrial" && <span className="admin-cell-note">空闲 / 账号 / 范围（秒） {entry.changeSummary.idle} / {entry.changeSummary.account} / {entry.changeSummary.scope} · {entry.changeSummary.outcome ?? "等待处理"}</span>}
+        {entry.action === "memoryTrial" && <span className="admin-cell-note">空闲 / 账号 / 范围（秒） {entry.changeSummary.idle} / {entry.changeSummary.account} / {entry.changeSummary.scope} · {trialLabels[entry.changeSummary.outcome] ?? entry.changeSummary.outcome ?? "等待处理"}</span>}
         {entry.changeSummary.tool && <span className="admin-cell-note">{entry.changeSummary.tool} · {entry.changeSummary.disabled ? "停用" : "启用"}</span>}
         {entry.changeSummary.afterVersion && <span className="admin-cell-note admin-id">{entry.changeSummary.provider && `${entry.changeSummary.provider} · `}{entry.changeSummary.afterVersion}</span>}
         {entry.changeSummary.before?.status === "queued" && entry.changeSummary.after?.status === "cancelled" &&

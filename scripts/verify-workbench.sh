@@ -113,6 +113,9 @@ printf '%s\n' synthetic-image-credential | node src/database/setup.js import-mod
 
 export NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 P1_ARTIFACT_ACCEL=0
 if [[ "${1:-}" = --memory-flow ]]; then
+  for mode in local production; do
+    node src/admin/evidence.js evaluation "docs/plan/评测样例/075-$mode.json" >/dev/null
+  done
   export P5_MEMORY_FLOW=1 MEMORY_ORGANIZER_MODEL=qwen MEMORY_SEMANTIC=1 MEMORY_EXPAND_BATCH=0 MEMORY_ISOLATED_MODELS=0
   unset MEMORY_NLI_SOCKET MEMORY_VECTOR_SOCKET
 fi

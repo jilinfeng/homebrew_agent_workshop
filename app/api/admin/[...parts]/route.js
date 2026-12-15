@@ -1,4 +1,4 @@
-import { memoryTrials, requestMemoryTrial } from "../../../../src/admin/memory-trials.js";
+import { memoryTrialDiagnostics, memoryTrials, requestMemoryTrial } from "../../../../src/admin/memory-trials.js";
 import { evaluationReports, healthOverview, operateRun, operationRuns, operationsTimeline, opsFilters } from "../../../../src/admin/operations-center.js";
 import { resourceQuotas, saveResourceQuotas } from "../../../../src/admin/resources.js";
 import { adminSession } from "../../../../src/admin/auth.js";
@@ -36,6 +36,7 @@ export const GET = adminHandler(async (request, session, parts) => {
     if (parts.length === 1) return operationRuns(session, opsFilters(params));
     if (parts.length === 2 && parts[1] === "health") return healthOverview(session);
     if (parts.length === 2 && parts[1] === "memory-trials") return { items: await memoryTrials(session) };
+    if (parts.length === 3 && parts[1] === "memory-trials") return memoryTrialDiagnostics(session, parts[2]);
     if (parts.length === 2 && parts[1] === "evaluations") return { items: await evaluationReports(session) };
     if (parts.length === 4) return operationsTimeline(session, checkedId(parts[1]), parts[2], checkedId(parts[3]));
   }

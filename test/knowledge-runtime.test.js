@@ -33,3 +33,13 @@ test("temporary sessions default to no scope and invalid explicit selections fai
   assert.equal(await captureScope(null, null, { temporary: true }, "qwen"), null);
   await assert.rejects(captureScope(null, null, {}, "qwen", { mode: "only", ids: [] }), /knowledgeSourceUnavailable/);
 });
+
+test("a requested exception in another document survives a crowded main-rule ranking", () => {
+  const hit = i => ({ document_id: String(i), revision_id: String(i), ordinal: 0, score: 1 - i / 20 });
+  const main = Array.from({ length: 8 }, (_,i) => hit(i));
+  const exception = { ...hit(8), exception: true };
+  const rows = fuse([...main, exception], main, ["0","1","2"]);
+  assert.ok(rows.length <= 7);
+  assert.ok(rows.some(r => r.document_id === "0"));
+  assert.ok(rows.some(r => r.document_id === "8"));
+});
