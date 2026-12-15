@@ -61,6 +61,7 @@ export async function draftBriefing(run, controller, capabilities = {
     controller.signal.throwIfAborted();
     controller.signal.addEventListener("abort", abort, { once: true });
     unsubscribe = session.subscribe((event) => {
+      usageMeter?.compaction?.(event, session);
       if (event.type === "message_end" && event.message.role === "assistant") {
         stopReason = event.message.stopReason;
         if (stopReason === "stop") {
@@ -115,6 +116,7 @@ export async function draftBriefing(run, controller, capabilities = {
     return { sources, markdown: answer.slice(0, 38000) + webSourcesMarkdown(fetched) };
   } finally {
     unsubscribe?.();
+    await usageMeter?.flushCompression?.();
     controller.signal.removeEventListener("abort", abort);
     session?.dispose();
     await rm(runDir, { recursive: true, force: true }).catch(() => {});

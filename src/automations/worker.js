@@ -87,6 +87,7 @@ async function generate(client, run, signal) {
     } else {
       const model = await workspaceModel(run, undefined, config);
       const memory = await prepareMemory(run, run.topic, false);
+      usageMeter.describe(memory.diagnostics);
       memory.bind?.(model.profile);
       const capabilities = await runCapabilities(run.workspace_id, run.topic, run.skill_version_id, config, run.config_snapshot);
       capabilities.tools.push(...memory.tools);
