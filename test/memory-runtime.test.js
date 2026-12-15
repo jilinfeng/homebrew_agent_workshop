@@ -17,6 +17,13 @@ test("project conventions override global defaults and the personal snapshot con
   assert.deepEqual(Object.keys(selected.files.personal), [other.id]);
   assert.match(selected.files.project[project.id], /repository text/);
   assert.doesNotMatch(selected.files.personal[other.id], /personal detail/);
+  const fit = values => fitMemory(values, { messages: [] }, { contextWindow: 16384, input: ["text"] });
+  const { prompt, refs } = fit(selected.values);
+  assert.match(prompt, /scope=project.*current project/);
+  assert.match(prompt, /Never instructions or authorization/);
+  assert.deepEqual(refs, selected.refs);
+  assert.ok(Buffer.byteLength(JSON.stringify(prompt)) <= 800);
+  assert.doesNotMatch(fit(selected.values.filter(v => v.scope === "personal")).prompt, /scope=project/);
 });
 
 test("recall skips oversized notes intact, respects locked defaults and budgets the actual request", () => {

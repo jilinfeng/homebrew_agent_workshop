@@ -2,6 +2,7 @@ import { openFrame } from "./memory-nli.js";
 import { compatibleBounds, duration } from "./memory-quantity.js";
 import { parsePhrase, phraseVetoes } from "./memory-phrases.js";
 import { objectAliases, parseStructure } from "./memory-structure.js";
+import { outputTemplate, possibleCopyOrder } from "./memory-templates.js";
 
 // Closed, whole-statement comparisons for supporting an existing note. A name
 // can veto a conflicting write. A name alone can never authorize one.
@@ -41,10 +42,31 @@ function columnOrder(text) {
     value: names.join("、"), topics, titles: [...topics, ...aliases] };
 }
 
+// A complete output preference, including any value explicitly retired.
+// null means a recognized assignment with unverified intent or qualifiers.
+// Do not fall back to treating the 选 in 筛选 as the assignment verb.
+const formats = ["表格", "列表", "分点列表", "项目符号列表", "Markdown", "CSV", "JSON"];
+export function formatPreference(text) {
+  const head = /^(?:(以后|今后|往后|长期|更正|请记住),? *)?(?:我的)?((?:购房|买房|租房|房源|客户|商品|订单|简历)筛选结果|(?:门店|销售|工作)?(?:日报|周报|月报))(?:请)?(默认使用|默认用|(?:再)?改(?:为|用|成|回))(.+)$/u.exec(text);
+  if (!head) return;
+  const [, intent, subject, action, rest] = head;
+  const correction = !action.startsWith("默认");
+  // A report may also specify its accounting period ("周报改用工作周统计").
+  if (!formats.some(v => rest.startsWith(v))) return correction && subject.endsWith("筛选结果") ? null : undefined;
+  const values = /^([^, ]+)(?:, *不再(?:使用|用) *([^, ]+))?$/u.exec(rest);
+  if (!values || (correction && !intent) || (!correction && values[2])) return null;
+  const [, value, retired] = values.map(v => v === "项目符号列表" ? "分点列表" : v);
+  if (!formats.includes(value) || (retired && (!formats.includes(retired) || value === retired))) return null;
+  const titles = [subject, "我的" + subject, "的" + subject];
+  return { structured: true, subject, attribute: "展示格式", scope: "", strength: "", value,
+    correction, retired, titles, names: [subject] };
+}
+
 export function parseClaim(raw) {
   if (!raw || raw.length > 160) return;
   const sentence = normalizeSentence(raw);
-  const structured = parseStructure(sentence) ?? parsePhrase(sentence) ?? columnOrder(sentence);
+  const structured = outputTemplate(sentence) ?? formatPreference(sentence) ??
+    parseStructure(sentence) ?? parsePhrase(sentence) ?? columnOrder(sentence);
   if (structured) return structured;
   const text = sentence.replace(/^(?:以后|今后|请记住|长期)?(?:默认)?/u, "");
   // The original six canonical forms encode a single unqualified preference
@@ -77,6 +99,7 @@ function possibleTopics(raw) {
   const text = normalizeSentence(raw);
   const topics = new Set([...(phraseVetoes(text) ?? []), ...(objectAliases(text) ?? []),
     ...(openFrame(text)?.names ?? [])]);
+  if (possibleCopyOrder(text)) topics.add("房源宣传稿内容顺序");
   if (topics.size) return [...topics];
 }
 

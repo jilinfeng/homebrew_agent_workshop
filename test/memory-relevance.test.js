@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { memorySelection } from "../src/capabilities/memory-runtime.js";
-import { searchMemories } from "../src/capabilities/memory.js";
+import { searchMemories, searchPlan } from "../src/capabilities/memory.js";
 
 const note = (title, content, patch = {}) => ({
   id: title,
@@ -104,4 +104,37 @@ test("a lexicon term inside a longer heading does not stand in for the shorter s
     assert.deepEqual(ids(items, "如何设计周报模板"), []);
     assert.deepEqual(ids(items, "按照本项目的约定如何设计周报模板"), ["周报模板"]);
   }
+});
+
+const copy = note("的房源推广文案", "以后我的房源推广文案固定用第一人称,最后写一句邀约");
+test("statistical reports exclude copywriting preferences from recall, dense hits and tool lookups", () => {
+  for (const topic of [
+    "改看本月。带看十二组，新增客户六位，维护房源八套。写成简表。",
+    "把本周的房源新增数量汇总成周报。", "门店日报，写出推广文案发布数量。", "输出房源维护统计表。",
+    "整理上月房源维护数据，做份月报。", "门店月报里推广文案发布了三篇", "写一份月报，汇总房源文案数量",
+    "维护房源八套，写成简表", "统计房源推广文案的发布量", "以后门店月报默认用表格",
+    "门店周报，发布了三篇推广文案", "统计本周发布了多少篇推广文案。", "做一份房源周报，统计已发布的推广文案。",
+    "生成推广文案发布数量表", "什么是房源维护统计表？",
+  ]) {
+    const plan = searchPlan([copy, style], topic);
+    assert.deepEqual(plan.rank(), [style], topic);
+    assert.deepEqual(plan.rank(new Map([[copy.id, 0.99]])), [style], topic);
+    assert.equal(plan.permitsLookup(copy, { query: "房源" }), false, topic);
+    assert.equal(plan.permitsLookup(copy, { id: copy.id }), false, topic);
+    assert.equal(plan.permitsLookup(style, {}), true);
+  }
+  assert.deepEqual(searchMemories([copy], "房源维护统计表"), [copy]);
+});
+
+test("writing, mixed deliverables and unrelated preferences keep their existing relevance", () => {
+  for (const topic of ["采光好、带露台，写一段房源推广文案。", "给一套有花园的住宅写一段推广文案。",
+    "写一段新房源文案。", "根据这些照片做宣传文案", "做一份门店月报，另外帮我拟一则推广文案。",
+    "一份门店月报和一份房源推广文案", "把房源宣传稿写成简表", "先写房源推广文案，再给我门店月报",
+    "写一份推广文案，另做一张推广文案发布数量统计表", "门店月报和推广文案各一份"]) {
+    assert.deepEqual(ids([copy], topic), [copy.id], topic);
+  }
+  const report = note("房源日报", "我的房源日报默认列出推广文案发布数量");
+  assert.deepEqual(ids([copy, report], "房源日报统计本周推广文案发布量"), [report.id]);
+  const screening = note("我的购房筛选结果", "我的购房筛选结果默认用表格");
+  assert.deepEqual(ids([screening], "只做纸面筛选。甲屋两室精装，乙屋三室毛坯。先只要精装。"), [screening.id]);
 });

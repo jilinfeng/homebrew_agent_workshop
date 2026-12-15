@@ -167,7 +167,21 @@ async function stubs(spool, port, mode) {
       const system = JSON.stringify(messages.filter(m => ["system", "developer"].includes(m.role)));
       const edit = tools?.some(t => t.function.name === "memory_edit");
       if (edit || system.includes("调用 `web_search`")) final = "Unexpected editor or research instructions";
-      else if (prompt.includes("只报总来访")) final = system.includes("逐项检查") ? "总来访七组" : "Missing restriction";
+      else if (prompt.startsWith("新买家只说明")) {
+        const invalid = prompt.includes("一居室");
+        const search = tools?.some(t => t.function.name === "memory_search");
+        const read = tools?.some(t => t.function.name === "memory_read");
+        if (!results.length && search) {
+          steps = [{ name: "memory_search", args: { query: "陌生买家", limit: invalid ? 0 : 20 } }];
+        } else {
+          const expected = invalid ? system.includes("Memory lookup failed") : results[0]?.content === "[]";
+          final = !search && !read && expected && system.includes("current message")
+            ? (invalid ? "一居室" : "二手房") : "Unexpected recovery";
+        }
+      } else if (prompt.includes("只报总来访")) {
+        const lookup = tools?.some(t => ["memory_search", "memory_read"].includes(t.function.name));
+        final = !lookup && system.includes("只报总量时不得列有效量") ? "总来访七组" : "Missing restriction";
+      }
       else if (prompt.startsWith("整理门店来访简报")) final = system.includes("只报有效来访数") ? "有效来访三组" : "Missing preference";
       else if (prompt.startsWith("列一份购房候选清单")) final = system.includes("先列楼层,再列总价") ? "楼层、总价" : "Missing column order";
       else final = "OK";
