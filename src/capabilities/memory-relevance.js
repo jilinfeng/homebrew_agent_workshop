@@ -24,6 +24,12 @@ export function copyPreference(item) {
 
 const knowledge = [
   /^(?:翻译 +|计算[0-9一二三四五六七八九十]|怎样理解)|(?:如何|怎样|怎么)(?:擦拭?|去渍|画一)|适合做什么运动/u,
+  // Generic definitions, troubleshooting, maintenance cycles and tutorials.
+  // Ownership and explicit policy questions are handled before this list.
+  /^(?!.*(?:应该|必须|需要|的|格式|顺序|名称|单位|位置|配置|标准|版本|偏好|风格|材料|配件|类型)).{2,16}是什么[?？。]?$/u,
+  /(?:故障|异常|乱码|出错|失效|磨损|磨平|破损|坏)(?:了)?(?:该|要)?(?:怎么|如何)(?:办|处理|修复)|(?:需要|应该)?多久(?:换|更换|清洗|维护|保养)一次/u,
+  /(?:一般|通常)(?:放|存放|保存|安装)在哪|(?:怎么|如何|怎样)用.{1,15}(?:做|制作|创建|生成)|(?:哪个|哪种)更(?:有营养|好|健康|安全|实用)/u,
+  /(?:如何|怎样|怎么)(?:打包|(?:读取|解析)(?:命令行)?参数|安装|解压)|(?:上的|里的).{1,4}怎么(?:打|钻|修)/u,
   // Definitions, origin, composition and common classifications.
   /^(?:介绍一下|科普|解释一下|解释什么是|什么是|何为|普通人|一般人|成年人)|换算(?:成|为)|等于多少|为什么|一般(?:怎么|如何|需要)/u,
   /(?:谁|哪(?:个|位|一年|年)[^，。？]{0,8})(?:最早|首先)?(?:发明|发现|提出|创造|设计)|(?:发明|发展)史|(?:由谁|何时)(?:发明|提出|创造)|(?:起源|源自|诞生)于/u,
@@ -74,6 +80,7 @@ export function focusSubjects(rows, topic) {
   if (topic.length > 512) return rows;
   const text = topic.normalize("NFKC").toLowerCase();
   const spans = [];
+  const titles = new Set(rows.filter(r => !r.veto).map(r => r.item.title.normalize("NFKC").toLowerCase()));
   for (const row of rows) {
     if (generalPreference(row.item)) continue;
     for (const name of new Set(row.subjects)) {
@@ -96,7 +103,11 @@ export function focusSubjects(rows, topic) {
       const slot = /(?:什么|哪种|哪些|怎样的|什么样的)$/u.test(text.slice(0, span.start));
       keep = !slot || !selected.size;
     }
-    if (keep) selected.add(span.row);
+    // An abbreviated alias on an accessory can have the same span as the
+    // complete subject. Prefer an exact title when one exists for this span.
+    const term = text.slice(span.start, span.end);
+    const title = span.row.item.title.normalize("NFKC").toLowerCase();
+    if (keep && !(titles.has(term) && title !== term && title.startsWith(term))) selected.add(span.row);
     last = span;
   }
   return rows.filter((row) => selected.has(row) || generalPreference(row.item));

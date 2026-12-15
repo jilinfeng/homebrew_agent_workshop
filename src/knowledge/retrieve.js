@@ -93,6 +93,10 @@ export function fuse(base, extra, chosen = [], route = "improved") {
     // A comparison can mention two sections of the same file.
     pick(extra[0], 3);
     for (const id of chosen) pick(order.find(r => r.document_id === id), 1);
+    // Only reserve one adjacent hit. Both must be ranked in the same
+    // revision and section, and selected sources keep their first position.
+    const lead = order.find(row => row.compareNext && selected.has(keyOf(row)));
+    if (lead && selected.size < 6) pick(merged.get(keyOf({ ...lead, ordinal: lead.ordinal + 1 })), 3);
     let sections = 0;
     for (const row of extra) {
       if (!row.section) continue;
@@ -135,7 +139,7 @@ export async function supplement(workspace, ids, query, keywords, chosen, baseHi
   if (keywords.length > 8 || chosen.length > 3) throw unavailable();
   const [base, extra] = await Promise.all([
     baseHits ?? rank(workspace, ids, query),
-    keywords.join(" ").trim() ? rank(workspace, ids, keywords.join(" "), { sections: true }) : [],
+    keywords.join(" ").trim() ? rank(workspace, ids, keywords.join(" "), { sections: true, question: query }) : [],
   ]);
   return fuse(base, extra, chosen);
 }
