@@ -80,3 +80,22 @@ test("section focus finds an inner heading beyond the top hits without guessing 
   assert.ok(!sectionMatch("运输 / 退费 / 说明", "退费"));
   assert.ok(!sectionMatch("运输 / 退费 {#refund}", "refund"));
 });
+
+test("a title match cannot replace a stronger passage in the same file", () => {
+  assert.equal(sectionMatch("Getting Started", "getting started"), false);
+  assert.equal(sectionMatch("Getter %{#getters}%", "getter 参数"), false);
+  const hit = (id, ordinal, score) => ({ document_id: id, revision_id: id, ordinal, score });
+  const raw = Array.from({ length: 8 }, (_, i) => hit(String(i), 0, 1));
+  const best = hit("guide", 1, .9);
+  const section = { ...hit("guide", 2, .5), section: true };
+  const chosen = fuse(raw, [best, section]);
+  assert.deepEqual(chosen.filter(r => r.document_id === "guide").map(r => r.ordinal), [1, 2]);
+});
+
+test("multi-document retrieval preserves close alternatives under the seven block limit", () => {
+  const hit = (id, ordinal, score) => ({ document_id: id, revision_id: id, ordinal, score });
+  const raw = Array.from({ length: 7 }, (_, i) => hit(String(i), 0, 1));
+  const rows = fuse([...raw, hit("manual", 3, .5), hit("manual", 2, .49)], raw, ["0", "manual"]);
+  assert.equal(rows.length, 7);
+  assert.deepEqual(rows.filter(r => r.document_id === "manual").map(r => r.ordinal), [3, 2]);
+});

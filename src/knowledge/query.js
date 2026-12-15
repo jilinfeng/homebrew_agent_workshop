@@ -66,7 +66,8 @@ export function asksForException(query) {
 // Prefer a named subsection over a document whose title mentions the same term.
 // Only the innermost heading counts. Markdown anchors are navigation metadata.
 export function sectionMatch(heading, query) {
-  const leaf = heading?.split(" / ").at(-1)?.replace(/%?\{#[^}]+\}%?/gu, "").replace(/[`*_]/gu, "").trim();
+  if (!heading?.includes(" / ")) return false;
+  const leaf = heading.split(" / ").at(-1).replace(/%?\{#[^}]+\}%?/gu, "").replace(/[`*_]/gu, "").trim();
   if (!leaf || leaf.length < 2) return false;
   const name = leaf.normalize("NFKC").toLowerCase();
   return /\p{Script=Han}/u.test(name) ? query.includes(name) : query.split(/[,，;；\s]+/u).includes(name) || name === query;

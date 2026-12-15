@@ -72,10 +72,19 @@ const server = createServer(async (req, res) => {
     send({ content: "已关闭" });
     send({}, "stop");
   } else if (!id && !toolData.length) invoke("kb_search", { query: "冷链" });
+  else if (id && prompt.includes("编号校验")) {
+    if (!toolData.length) invoke("kb_search", { queryId: id, documents: ["D999"] });
+    else if (toolData.length === 1 && toolData[0].includes("knowledgeSourceUnavailable"))
+      invoke("kb_search", { queryId: id, documents: ["D1"] });
+    else {
+      send({ content: toolData.length === 2 && toolData[1].includes("寄存期限七天") ? "已核实[K1]" : "编号异常" });
+      send({}, "stop");
+    }
+  }
   else if (id && prompt.includes("补读校验")) {
     const blocks = toolData.map(data => JSON.parse(data).evidence ?? []);
-    if (!blocks.length) invoke("kb_search", { queryId: id, keywords: ["寄存期限"] });
-    else if (blocks.length === 1) invoke("kb_read", { query: "附件退回" });
+    if (!blocks.length) invoke("kb_search", { queryId: id, documents: ["D1"], keywords: ["寄存期限"] });
+    else if (blocks.length === 1) invoke("kb_read", { query: "附件退回", ordinal: 0 });
     else {
       const general = blocks[0].find(item => item.text.includes("寄存期限七天"));
       const extra = blocks[1].find(item => item.text.includes("封签完整"));
@@ -306,6 +315,8 @@ try {
   }
   try {
     await upload("general.md", "# 寄存规则\n寄存期限七天。", 1);
+    const checkedIds = await ask("寄存期限编号校验", scope);
+    assert.match(checkedIds.answer, /已核实/);
     const partial = await ask(query, scope);
     assert.match(partial.answer, /例外依据不足/);
     assert.equal(partial.knowledgeRefs.filter(r => r.cited).length, 1);

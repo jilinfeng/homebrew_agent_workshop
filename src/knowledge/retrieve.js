@@ -91,9 +91,20 @@ export function fuse(base, extra, chosen = [], route = "improved") {
       pick(base.find(row => !row.exception), 3);
     }
     // Keep the strongest expansion as well as a specific subsection and each selected document.
-    pick(extra.find(r => r.section), 3);
     pick(extra[0], 1);
+    pick(extra.find(r => r.section), 3);
     for (const id of chosen) pick(order.find(r => r.document_id === id), 1);
+    // Multi-source questions often need the rule next to an example. Keep a
+    // second comparably strong hit per selected file within the same budget.
+    if (chosen.length > 1) {
+      for (const id of chosen) {
+        const matches = order.filter(row => row.document_id === id);
+        if (matches.length > 1 && matches[1].score >= 0.9 * matches[0].score) {
+          pick(matches[0], 2);
+          pick(matches[1], 2);
+        }
+      }
+    }
     for (const row of extra) {
       if (selected.size >= 4) break;
       pick(row, 1);
