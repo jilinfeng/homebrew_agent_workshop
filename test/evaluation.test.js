@@ -1,3 +1,4 @@
+import { offlineReport } from "../src/admin/offline-evaluation.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
@@ -133,7 +134,7 @@ test("retest plan contains only eligible unique pairs, no answers or traces", ()
   assert(!("cases" in plan));
 });
 
-test("isolated mock handoff reimports 02, 24, 32, cannot overwrite or mix batches", (t) => {
+test("isolated mock handoff reimports 02, 24, 32, cannot overwrite or mix batches", async (t) => {
   const root = mkdtempSync(join(tmpdir(), "eval-test-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const plan = join(root, "plan.json");
@@ -149,6 +150,8 @@ test("isolated mock handoff reimports 02, 24, 32, cannot overwrite or mix batche
     const out = join(root, data.suite);
     run(out);
     const r = read(out);
+    const offline = await offlineReport(data === production ? "memory" : "knowledge", r.version);
+    assert.deepEqual({ ...offline, revision: r.revision, batch: r.batch }, r);
     assert.equal(r.mode, "mock");
     assert.equal(r.cases.filter((x) => x.status !== "pending").length, 2);
     if (data === production) {

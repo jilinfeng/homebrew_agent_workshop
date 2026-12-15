@@ -1,5 +1,5 @@
 import { database } from "../database/client.js";
-import { RequestError } from "../workbench/request.js";
+import { RequestError, uuid } from "../workbench/request.js";
 import { checkedReason } from "./configuration.js";
 import { adminFilters, pageSize } from "./operations.js";
 
@@ -54,9 +54,30 @@ export async function operateRun({ token }, workspace, kind, id, input) {
   return { status: "accepted" };
 }
 
-export async function evaluationReports({ token }) {
-  const { rows } = await database().query("SELECT report FROM workbench_admin.ops_evaluations($1) AS report", [token]);
-  return rows.map(({ report }) => report);
+export const evaluationTabs = { memory: "记忆双组", knowledge: "知识库", fixed: "固定回归评测" };
+
+export function evaluationFilters(params, strict = true) {
+  const get = (key, valid, fallback) => {
+    const value = params.get(key);
+    if (value && valid(value)) return value;
+    if (value && strict) throw new RequestError("invalidFilter", 400);
+    return fallback;
+  };
+  return {
+    suite: get("suite", value => Object.hasOwn(evaluationTabs, value), strict ? "" : "auto"),
+    version: get("version", value => /^(v[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}|a4-fixed-v1)$/.test(value), ""),
+    q: get("q", value => value.length <= 80 && !value.includes("\0"), "").trim(),
+    page: Number(get("page", value => /^[1-9][0-9]{0,8}$/.test(value), 1)),
+    pageSize: Number(get("pageSize", value => /^[1-9][0-9]?$/.test(value) && Number(value) <= 30, strict ? 30 : 10)),
+    base: get("base", value => uuid.test(value), null),
+  };
+}
+
+export async function evaluationReports({ token }, { suite, version, q, page, pageSize, base }) {
+  const { rows } = await database().query(
+    "SELECT workbench_admin.evaluation_page($1,$2,$3,$4,$5,$6,$7) AS result",
+    [token, suite, version, q, page, pageSize, base]);
+  return rows[0].result;
 }
 
 export async function runContext({ token }, workspace, kind, id) {
