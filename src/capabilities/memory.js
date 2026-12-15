@@ -2,9 +2,10 @@ import { readRecallFiles } from "./memory-recall-cache.js";
 import { memorySettings } from "./memory-settings.js";
 import { phraseNames } from "./memory-phrases.js";
 import { structureNames } from "./memory-structure.js";
-import { focusSubjects, generalPreference, impersonalQuestion } from "./memory-relevance.js";
+import { copyPreference, focusSubjects, generalPreference, impersonalQuestion, reportOnly } from "./memory-relevance.js";
 import { frameMatch, openFrame } from "./memory-nli.js";
 import { compareClaims, parseClaim } from "./memory-claims.js";
+import { projectTagTitle, templateApplies } from "./memory-templates.js";
 import { capacityVictim, lifecycle } from "./memory-lifecycle.js";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
@@ -451,13 +452,21 @@ export function searchMemories(items, topic, preferences = false, vectors) {
 const vectorBoost = similarity => Math.max(0, similarity - 0.55) * 24;
 
 export function searchPlan(items, topic, preferences = true, withVectors = false) {
+  // Tool queries stay scoped to the original task even for parsed statements.
+  const report = preferences && reportOnly(topic);
+  function applicable(item) {
+    if (report && copyPreference(item)) return false;
+    if (item.title === projectTagTitle && item.content.startsWith("仅在"))
+      return !!item.projectId && topic.includes("出租") && topic.includes("需求卡");
+    return !/「|配图|照片/u.test(item.content) || templateApplies(profile(item).claim, topic);
+  }
   // A definition or arithmetic conversion may explicitly mention a saved
   // subject. Only carry general response preferences into impersonal questions.
   // Direct searches and requests to use a personal/project rule bypass this.
   if (preferences && impersonalQuestion(topic)) {
-    return { needsVectors: false, rank: () => items.filter(generalPreference) };
+    return { needsVectors: false, rank: () => items.filter(generalPreference), permitsLookup: applicable };
   }
-  const ranked = lexicalScores(items, topic, preferences);
+  const ranked = lexicalScores(preferences ? items.filter(applicable) : items, topic, preferences);
   const parsed = (preferences || withVectors) && parseClaim(topic);
   const statement = preferences && !parsed && openFrame(topic);
   for (const row of ranked) {
@@ -525,6 +534,7 @@ export function searchPlan(items, topic, preferences = true, withVectors = false
     !veto && !focusedIds.has(item.id) && item.title.length >= 2 && topic.includes(item.title)
   ).map(row => row.item.id));
   function permitsLookup(item, args) {
+    if (!applicable(item)) return false;
     return !focusedIds || focusedIds.has(item.id) ||
       (nested.has(item.id) && (args.query === item.title || args.id === item.id));
   }

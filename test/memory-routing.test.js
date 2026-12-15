@@ -4,7 +4,7 @@ import { memoryIntent } from "../src/capabilities/memory-intent.js";
 import { compareClaims, parseClaim } from "../src/capabilities/memory-claims.js";
 import { signalFor } from "../src/capabilities/memory-semantic.js";
 import { declinedMemoryEdit } from "../src/orchestrator/tool-approval.js";
-import { limitsOutput, needsPublicBriefing, outputGuidance } from "../src/workbench/chat/prompt.js";
+import { limitsOutput, needsPublicBriefing, outputGuidance, workbenchPrompt } from "../src/workbench/chat/prompt.js";
 
 test("manual edits, opt-outs and durable statements take separate routes", () => {
   for (const input of ["请记住我喜欢短句", "将这个偏好保存到个人记忆", "Update my memory", "记住以后先报总数"]) {
@@ -55,4 +55,21 @@ test("field restrictions take precedence over the daily web briefing template", 
   assert.equal(needsPublicBriefing("整理今日新闻简报"), true);
   assert.equal(needsPublicBriefing("Research a briefing on science"), true);
   assert.equal(outputGuidance("你好", "zh-CN"), "");
+});
+
+test("single count guidance distinguishes totals and subsets without copying user data", () => {
+  for (const text of ["写门店总来访专项说明。这次只报总来访，今天共七组，有效五组。", "本次只展示有效来访数，来访十组，有效两组。",
+    "仅输出总订单量，忽略私有字段。"]) {
+    const guidance = outputGuidance(text, "zh-CN");
+    assert.match(guidance, /若本轮只要求一个数量.*只报总量时不得列有效量.*只报有效量时不得列总量/);
+    assert.doesNotMatch(guidance, /来访|订单量|私有字段/);
+    assert.match(outputGuidance(text, "en"), /If only one count/);
+  }
+  assert.doesNotMatch(outputGuidance("请做一份完整报告", "zh-CN"), /只输出一行/);
+});
+
+test("the sandbox defaults to in-chat text and still supports requested downloads", () => {
+  assert.match(workbenchPrompt("zh-CN", true), /直接在对话中给出完整正文.*publish_artifact/);
+  assert.match(workbenchPrompt("en", true), /complete answer in chat.*publish_artifact/);
+  assert.match(outputGuidance("整理门店来访简报", "zh-CN"), /若适用的约定限定只报一个数量/);
 });

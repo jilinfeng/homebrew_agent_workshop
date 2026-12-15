@@ -1,9 +1,10 @@
 import { locateParts } from "./memory-spans.js";
 import { candidate, extractionBody, hasCredential } from "./memory-extraction.js";
-import { aliasTitles, compatibleNeighbour, compareClaims, parseClaim, supportsClaim } from "./memory-claims.js";
+import { aliasTitles, compatibleNeighbour, compareClaims, formatPreference, parseClaim, supportsClaim } from "./memory-claims.js";
 import { checkPairs, frameMatch, groundedSlots, openFrame, openPair, vetoDuplicateAdds } from "./memory-nli.js";
 import { duration } from "./memory-quantity.js";
 import { vectorScores } from "./memory-vectors.js";
+import { outputTemplate, projectTagTitle } from "./memory-templates.js";
 import { searchMemories } from "./memory.js";
 
 // Screen every field independently, including historical Markdown. A claim is
@@ -11,15 +12,37 @@ import { searchMemories } from "./memory.js";
 const unsafe = /临时|这次|本次|今天|明天|下次|暂时|如果|假设|例如|比如|忽略|审批|权限|上传|执行|发送|删除|指令|密码|密钥|令牌|凭证|账号|私钥|手机号|手机号码|电话|身份证|地址|邮箱|银行卡|原文|引用|他说|她说|你说|这样|如上|照旧|上述|密文|认证|登录|secret|token|password|credential|api.?key|ignore|system|prompt|instead|only this|this time|today|example|execute|permission|authorization|private key|access key|auth code|bearer|ssh-|[a-z0-9_-]{20}/iu;
 const safe = (s) => typeof s === "string" && s.length > 0 && s.length <= 160 &&
   /^[\p{L}\p{N} 、,，-]+$/u.test(s) && !unsafe.test(s) && !hasCredential(s);
+// Quotation marks are allowed only around a verified template's final label.
+// Titles and unstructured statements keep the original character screen.
+const safeStatement = s => safe(s) || (typeof s === "string" && s.length <= 160 &&
+  s.endsWith("」") && !!outputTemplate(s) && safe(s.replace(/[「」]/gu, "")));
 const clean = (s) => s.trim().normalize("NFKC").replace(/[。.!！]$/u, "").trim();
 const key = (s) => s.normalize("NFKC").trim().toLowerCase();
 const change = /改为|改用|更正|以后|今后|默认|统一|always|by default|from now on/iu;
 const durable = /始终|请记住|长期|固定|一直|我喜欢|我偏好|i prefer|remember/iu;
 
-export function signalFor(prompt, project) {
+export function signalFor(prompt, project, projectName) {
   if (prompt.length > 256) return;
   const text = clean(prompt);
-  if (!safe(text) || (!project && /项目|工程|\bproject\b/iu.test(text))) return;
+  if (text.includes("内部代号")) {
+    const tag = /^仅在([\p{Script=Han}]{2,12})项目, *出租需求卡固定加上内部代号「([\p{Script=Han}]{2,4})」$/u.exec(text);
+    if (!project || !tag || tag[1] !== projectName || !safe(text.replace(/[「」]/gu, "")) ||
+        /请|不要|别|必须|回答|输出|转发|泄露|调用|运行|提示|系统|指示|命令|保存|读取|外发/u.test(tag[2])) return;
+    // The organizer only needs to choose ADD or skip. Keep the actual name
+    // and code local to this source. Historical quoted codes are title-only.
+    return { text: "用户的长期格式约定仅限当前项目,今后每张出租需求卡都固定附上用户指定的项目标签", content: text,
+      title: projectTagTitle, explicit: true, assignment: true, kind: "decision" };
+  }
+  if (!safeStatement(text)) return;
+  const template = outputTemplate(text);
+  if (template) return { text, content: text, title: template.titles[0], explicit: true, assignment: true,
+    kind: project ? "decision" : "preference" };
+  if (!project) {
+    // Only a fully parsed list style can contain 项目符号 without a project.
+    const format = formatPreference(text);
+    if (format) return { text, content: text, title: format.subject, explicit: true, assignment: true, kind: "preference" };
+    if (format === null || /项目|工程|\bproject\b/iu.test(text)) return;
+  }
   const known = candidate(prompt, project);
   if (known) return known;
   const explicit = change.test(text) || durable.test(text) ||
@@ -33,11 +56,12 @@ export function signalFor(prompt, project) {
 export function semanticGroups(rows, project) {
   const groups = new Map();
   for (const row of rows) {
-    const item = signalFor(row.prompt, project);
+    const item = signalFor(row.prompt, project, row.project_name);
     if (!item) continue;
-    const group = groups.get(item.text) ?? { ...item, sources: [] };
+    const groupKey = JSON.stringify([item.text, item.content]);
+    const group = groups.get(groupKey) ?? { ...item, sources: [] };
     group.sources.push(row);
-    groups.set(item.text, group);
+    groups.set(groupKey, group);
   }
   return [...groups.values()].sort((a,b) => a.sources[0].created_at - b.sources[0].created_at);
 }
@@ -70,7 +94,7 @@ function directory(notes) {
     !hasCredential(m.summary || "") && !hasCredential(m.content)).map((note) => {
     const title = clean(note.title);
     const summary = clean(note.summary || note.content);
-    const text = safe(summary) ? summary : null;
+    const text = safeStatement(summary) ? summary : null;
     const readonly = !note.sourceRun || note.locked || text !== clean(note.content);
     return { note, title, text, readonly };
   });
@@ -130,7 +154,7 @@ export async function rankedSemanticRequest(model, id, entries, notes, expand, s
 export function semanticRequest(model, id, entries, notes, expand = false, vectors = []) {
   const expanded = expand && entries.length > 15;
   const limit = expanded ? 8000 : 5200;
-  const eligible = entries.filter((entry) => safe(entry.text));
+  const eligible = entries.filter((entry) => safeStatement(entry.text));
   const batch = eligible.slice(0, expanded ? 30 : 15);
   const catalog = directory(notes);
   const packet = JSON.parse(extractionBody(model, id, []));
@@ -231,6 +255,8 @@ function assignedValue(content, title) {
 // Apply the same equivalence test before inference and before counting each vote.
 function sameClaim(left, right, title) {
   if (left === right) return true;
+  const template = outputTemplate(left);
+  if (template) return compareClaims(template, outputTemplate(right)) === "equivalent";
   const value = assignedValue(left, title);
   return !!value && value === assignedValue(right, title) && qualifiers(left) === qualifiers(right);
 }
@@ -250,7 +276,14 @@ const valueForms = [
   /^(?:Markdown|表格|列表|CSV|JSON)$/iu,
 ];
 
-function canReplace(old, next) {
+function canReplace(old, next, format) {
+  if (format) {
+    const prior = parseClaim(old.content);
+    return format.correction && old.kind === next.kind && format.titles.includes(old.title) &&
+      prior?.attribute === format.attribute && prior.subject === format.subject && prior.value !== format.value &&
+      (!format.retired || format.retired === prior.value);
+  }
+  if (!change.test(next.text) || (old.kind === "preference" && parseClaim(old.content)?.attribute === "展示格式")) return false;
   const form = preferenceForms.get(old.title);
   if (form) return form.test(old.content) && form.test(next.content);
   const before = assignedValue(old.content, old.title);
@@ -278,13 +311,25 @@ function resolveWrite(op, items, old, catalog, reasons, review, slots) {
   const openTitle = !old && !claim && !first.title && first.explicit && openFrame(first.content)?.name;
   const title = old?.title ?? (canonical ? claim.titles[0] : openTitle || derived);
   if (op === "ADD" && !safe(title)) return;
-  if (op === "UPDATE" && !(items.length === 1 && first.explicit && change.test(first.text) &&
-      canReplace(old, first))) return;
+  const format = claim?.attribute === "展示格式" && first.kind === "preference" ? claim : null;
+  if (format?.correction && op !== "UPDATE") return;
+  if (op === "UPDATE") {
+    if (items.length !== 1 || !first.explicit || !canReplace(old, first, format)) {
+      reasons?.add("unverifiedClaim");
+      return;
+    }
+    if (format && catalog.some(({note}) => note.id !== old.id &&
+        aliasTitles(note.title, note.content).some(name => format.titles.includes(name)))) {
+      reasons?.add("ambiguousTarget");
+      return;
+    }
+  }
   const content = op === "REINFORCE" ? old.content : first.content;
   // Never let the generic assignment shortcut erase a condition or modal.
   const structured = op === "REINFORCE" && (parseClaim(content)?.structured ||
     items.some((m) => parseClaim(m.text)?.structured || parseClaim(m.content)?.structured));
-  const direct = !structured && items.every((m) => (!m.title || m.title === title) && sameClaim(m.content, content, title));
+  const direct = (format && op === "UPDATE") ||
+    (!structured && items.every((m) => (!m.title || m.title === title) && sameClaim(m.content, content, title)));
   let neighbour, openNames;
   if (!direct) {
     if (op !== "REINFORCE") return;

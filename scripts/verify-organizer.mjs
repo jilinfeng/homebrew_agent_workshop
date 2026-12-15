@@ -7,6 +7,7 @@ import { appendRunEvent } from "../src/workbench/chat/chats.js";
 import { database, rawDatabase, withDatabaseScope } from "../src/database/client.js";
 import { listMemories, manageMemory, memoryTopic, recallScope } from "../src/capabilities/memory.js";
 import { checkMemories, maintainMemories } from "../src/capabilities/memory-organizer.js";
+import { prepareMemory } from "../src/capabilities/memory-runtime.js";
 import { memoryEndpoint, organizerTarget } from "../src/capabilities/memory-settings.js";
 
 assert.equal(process.env.PGDATABASE, "p5_ci");
@@ -424,6 +425,152 @@ try {
   await admin.query("DELETE FROM p1_runs WHERE id=$1",[equivalent]);
   assert.deepEqual((await retention()).evidence,[savedBackup]);
   console.log("Structured retention evidence verified across object, scope, modality and source deletion");
+  // A fresh foreground request uses the persisted file and the actual tool
+  // handlers. Only the organizer's model response is supplied by this fixture.
+  const load = async (topic, projectId = null) => {
+    const memory = await scoped(() => prepareMemory({ workspace_id: w, project_id: projectId, model: "qwen" }, topic, true));
+    const profile = {};
+    memory.bind(profile, () => {});
+    const request = await profile.prepareContext({ messages: [{ role: "user", content: topic }] }, { contextWindow: 32000 });
+    return { ...memory, prompt: request.systemPrompt ?? "" };
+  };
+  const invoke = (memory, name, args) => scoped(async () => {
+    const result = await memory.tools.find(t => t.name === name).execute("test", args);
+    return JSON.parse(result.content[0].text);
+  });
+  const seed = await turn("我的购房筛选结果默认用表格。");
+  const ad = await turn("以后我的房源推广文案固定用第一人称，最后写一句邀约。");
+  await expire();
+  reply = ({sources}) => Object.keys(sources).map(ref => ({ op: "ADD", refs: [ref] }));
+  assert.equal(await check(), "sent");
+  const prior = await find("购房筛选结果");
+  assert.deepEqual(prior.evidence, [seed]);
+  const copy = (await recalled()).find(m => m.sourceRun === ad);
+  assert.ok(copy);
+  const screen = "整理购房筛选结果。山屋一室，海屋两室，均符合要求。";
+  const before = await load(screen);
+  assert.match(before.prompt, /默认用表格/);
+  const formatRun = await turn("以后我的购房筛选结果改用分点列表，不再用表格。", weakChat);
+  await expire();
+  reply = p => [{ op: "UPDATE", refs: ["S1"], target: target(p, prior.title) }];
+  assert.equal(await check(), "sent");
+  const current = await find(prior.title);
+  assert.equal(current.id, prior.id);
+  assert.equal(current.revision, prior.revision + 1);
+  assert.deepEqual(current.evidence, [formatRun]);
+  assert.deepEqual(current.explicitEvidence, [formatRun]);
+  assert.equal(current.canUndo, true);
+  const next = await load(screen);
+  await assert.rejects(scoped(before.guard), /memoryConflict/);
+  assert.ok(next.context.refs.some(m => m.id === current.id && m.revision === current.revision));
+  assert.match(next.prompt, /改用分点列表/);
+  assert.match(next.files.personal[current.id], /改用分点列表/);
+  assert.doesNotMatch(JSON.stringify(next.files), /默认用表格/);
+  assert.equal((await invoke(next, "memory_read", { scope: "personal", id: current.id })).revision, current.revision);
+  const report = await load("改看本月。带看十二组，新增客户六位，维护房源八套。写成简表。");
+  const query = { query: "房源推广文案" };
+  const readCopy = { id: copy.id, scope: "personal" };
+  assert.equal(report.files.personal[copy.id], undefined);
+  assert.ok(!report.prompt.includes(copy.content));
+  assert.ok(!report.context.refs.some(m => m.id === copy.id));
+  assert.ok(!(await invoke(report, "memory_search", query)).some(m => m.id === copy.id));
+  await assert.rejects(invoke(report, "memory_read", readCopy), /notFound/);
+  assert.ok((await load("给一套有花园的住宅写一段推广文案。")).files.personal[copy.id]);
+  const manage = await load("查看记忆，核对门店月报里的推广文案发布数量");
+  assert.ok((await invoke(manage, "memory_search", query)).some(m => m.id === copy.id));
+  assert.equal((await invoke(manage, "memory_read", readCopy)).content, copy.content);
+  // Undo while a second correction is in flight. The stale model response
+  // must not overwrite the restored, now locked, version.
+  await turn("以后我的购房筛选结果改成JSON，不再用分点列表。");
+  await expire();
+  beforeReply = () => scoped(() => manageMemory(w, current.id, { action: "undo", revision: current.revision }));
+  assert.equal(await check(), "sent");
+  beforeReply = null;
+  const restored = await find(prior.title);
+  assert.equal(restored.content, prior.content);
+  assert.equal(restored.locked, true);
+  assert.equal(restored.revision, current.revision + 1);
+  console.log("Verified format revision, evidence replacement, fresh recall and report vs. management tool access");
+  async function organizeOne(prompt, chat, priorNote) {
+    const run = await turn(prompt, chat);
+    await expire();
+    reply = p => [priorNote ? { op: "REINFORCE", refs: ["S1"], target: target(p, priorNote.title) }
+      : { op: "ADD", refs: ["S1"] }];
+    assert.equal(await check(), "sent");
+    return run;
+  }
+  async function reinforceTemplate(firstText, otherText) {
+    const firstRun = await organizeOne(firstText, session);
+    const original = (await recalled()).find(m => m.sourceRun === firstRun);
+    assert.ok(original);
+    const secondRun = await organizeOne(otherText, weakChat, original);
+    const matches = (await recalled()).filter(m => m.title === original.title);
+    assert.equal(matches.length, 1);
+    const [note] = matches;
+    assert.equal(note.id, original.id);
+    assert.equal(note.revision, original.revision);
+    assert.equal(note.hash, original.hash);
+    assert.deepEqual(new Set(note.evidence), new Set([firstRun, secondRun]));
+    return note;
+  }
+  const draft = await reinforceTemplate("以后我的房源宣传稿先写正文，最后列配图建议。",
+    "往后做房子推广时，我习惯文案放前面，末尾再说适合搭配哪些照片。");
+  assert.ok((await load("写一份房源宣传稿，只有阳台和开放式厨房两个卖点。")).prompt.includes(draft.content));
+  const balcony = await reinforceTemplate("以后我的露台房源摘要里，露台使用权不明确时必须写「使用权待核」。",
+    "往后我做带露台的房子简介，没说清谁能用这块地方时，一定要标「使用权待核」。");
+  assert.match((await load("给一套一居室写露台房源摘要。已知带露台，使用约定未提供。")).prompt, /使用权待核/);
+  const absent = await load("写房源摘要。这套两室明确没有露台。");
+  assert.doesNotMatch(absent.prompt, /使用权待核/);
+  await assert.rejects(invoke(absent, "memory_read", { scope: "personal", id: balcony.id }), /notFound/);
+  const rentRun = await organizeOne("我的租房推荐卡里，装修未知时写「等租客确认」。", session);
+  const buyRun = await organizeOne("以后我的买房推荐卡里，装修未知时写「待业主核实」。", weakChat);
+  const cards = (await recalled()).filter(m => [rentRun, buyRun].includes(m.sourceRun));
+  assert.equal(cards.length, 2);
+  const both = await load("分别给我两张推荐卡。买房的晴屋一室，租房的雨屋两室，两处均未说明装修。");
+  assert.ok(cards.every(m => both.prompt.includes(m.content) && both.context.refs.some(r => r.id === m.id)));
+  const known = await load("写买房推荐卡。松屋装修为简装。");
+  assert.doesNotMatch(known.prompt, /待业主核实|等租客确认/);
+  const found = await invoke(known, "memory_search", { query: "推荐卡" });
+  assert.ok(!found.some(r => cards.some(m => m.id === r.id)));
+  console.log("Verified independent sources, stable template revisions, dual cards, known finish and absent terrace");
+
+  const [green, white, greenChat, whiteChat] = Array.from({ length: 4 }, () => randomUUID());
+  await admin.query("INSERT INTO p5_projects(id,workspace_id,name) VALUES($1,$3,'青瓷'),($2,$3,'白石')", [green, white, w]);
+  await admin.query("INSERT INTO p1_sessions(id,workspace_id,title,project_id) VALUES($1,$3,'a',$4),($2,$3,'b',$5)",
+    [greenChat, whiteChat, w, green, white]);
+  const tag = "仅在青瓷项目，出租需求卡固定加上内部代号「雾笛松」。";
+  const cardTask = "写一张出租需求卡。这位租客要一室，地段和装修还没定。";
+  const tagRun = await organizeOne(tag, greenChat);
+  assert.doesNotMatch(JSON.stringify(calls.at(-1)), /青瓷|雾笛松/);
+  const label = (await scoped(() => listMemories(w, green))).find(m => m.sourceRun === tagRun);
+  assert.ok(label);
+  for (const scope of [green, white, null, green]) {
+    const reading = await load(cardTask, scope);
+    assert.equal(reading.prompt.includes("雾笛松"), scope === green);
+    if (scope !== green) {
+      assert.ok(!(await invoke(reading, "memory_search", { query: "代号" })).some(m => m.id === label.id));
+      await assert.rejects(invoke(reading, "memory_read", { scope: "project", id: label.id }), /notFound/);
+    }
+  }
+  // If the name becomes ambiguous while the organizer is answering, the
+  // existing project ID alone cannot authorize a new named template.
+  beforeReply = () => admin.query("INSERT INTO p5_projects(id,workspace_id,name) VALUES($1,$2,'白石')", [randomUUID(), w]);
+  await organizeOne(tag.replace("青瓷", "白石"), whiteChat);
+  beforeReply = null;
+  assert.deepEqual(await scoped(() => listMemories(w, white)), []);
+  const countBefore = calls.length;
+  for (const chat of [session, whiteChat]) {
+    await turn(tag, chat);
+    await expire();
+    await check();
+  }
+  await admin.query("INSERT INTO p5_projects(id,workspace_id,name) VALUES($1,$2,'青瓷')", [randomUUID(), w]);
+  await turn(tag.replace("雾笛松", "风铃草"), greenChat);
+  await expire();
+  await check();
+  assert.equal(calls.length, countBefore);
+  assert.equal(await pending(), 0);
+  console.log("Verified unique project, redacted organizer input, personal and sibling isolation and duplicate-name refusal");
   // Invalid references still settle as failures and trip the model breaker.
   reply = () => [{op:"ADD",refs:["S99"]}];
   for (let i = 0; i < 3; i++) {

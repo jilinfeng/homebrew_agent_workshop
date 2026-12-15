@@ -4,6 +4,24 @@ const globalTitle =
   /^(?:默认)?(?:回复语言|回答语言|语言偏好|输出格式|回答风格|回复风格|答复风格|称呼|语言习惯|language|response style|format|output format)$/iu;
 export const generalPreference = (item) => item.kind === "preference" && globalTitle.test(item.title.trim());
 
+// Counted publications are data, not a request to write copy. Keep a second
+// deliverable ("周报和推广文案各一份") even when the report comes first.
+export function reportOnly(topic) {
+  const text = topic.normalize("NFKC");
+  if (!/日报|周报|月报|季报|年报|报表|统计|汇总|数量表/u.test(text) &&
+      !(/简表/u.test(text) && /数据|数量|[\d零一二三四五六七八九十百两]+[套组位篇条份]/u.test(text))) return false;
+  const remaining = text
+    .replace(/(?:文案|宣传稿|推广稿|短稿)的?(?:发布|投放|新增|撰写)?(?:数量|次数|篇数|条数|总数|数|量|了?[\d零一二三四五六七八九十百两]+[篇条份])/gu, "")
+    .replace(/(?:发布|投放|新增)(?:了?(?:多少|[\d零一二三四五六七八九十百两]+)[篇条份]|的)(?:房源)?(?:宣传|推广|营销)?(?:文案|短稿|稿)/gu, "");
+  return !/文案|宣传稿|推广稿|短稿/u.test(remaining);
+}
+
+export function copyPreference(item) {
+  return item.kind === "preference" && !generalPreference(item) &&
+    /(?:推广|宣传|营销|广告|房源)(?:文案|短稿|稿)/u.test(item.title) &&
+    !/日报|周报|月报|报表|统计|数量|发布量/u.test(item.title);
+}
+
 const knowledge = [
   /^(?:翻译 +|计算[0-9一二三四五六七八九十]|怎样理解)|(?:如何|怎样|怎么)(?:擦拭?|去渍|画一)|适合做什么运动/u,
   // Definitions, origin, composition and common classifications.
