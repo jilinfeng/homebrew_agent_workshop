@@ -341,6 +341,11 @@ async function runJob(lock, run, releaseSession) {
     // JSONL may contain derived summaries and tool results without block boundaries.
     // Start a fresh context after a knowledge turn, even when only the model changed.
     const replay = !knowledge.strict && !prior?.kb_state && canReplayMemory(prior?.memory_context, memory.context);
+    usageMeter.describe({
+      ...(knowledge.strict ? { memory: "strict" } : memory.diagnostics),
+      history: saved ? "resumed" : knowledge.strict || prior?.kb_state ? "knowledge" :
+        !replay ? "permission" : prior ? "continued" : "fresh",
+    });
     if (!saved && replay && previous) {
       await mkdir(sessionDir, { recursive: true, mode: 0o700 });
       sessionFile = join(sessionDir, basename(previous));
@@ -509,6 +514,7 @@ async function runJob(lock, run, releaseSession) {
     }
     if (signal.aborted) throw new Error("Run was interrupted before prompting");
     unsubscribe = session.subscribe((event) => {
+      usageMeter.compaction(event, session);
       // Withhold knowledge output until the final version and citation checks.
       if (event.type === "message_update" && !knowledge.used) {
         const { type, delta, contentIndex } = event.assistantMessageEvent;
@@ -597,6 +603,7 @@ async function runJob(lock, run, releaseSession) {
     clearInterval(tick);
     clearTimeout(timer);
     unsubscribe?.();
+    await usageMeter?.flushCompression?.();
     session?.dispose();
     signal.removeEventListener("abort", stopSession);
     lock.removeListener("error", onDisconnect);

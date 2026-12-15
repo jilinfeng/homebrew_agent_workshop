@@ -63,7 +63,7 @@ export async function recallScope(workspace, projectId) {
 // Limit a single workspace's burst of new connections in the 16-client
 // pool. Waiting consumes the same foreground budget as the transaction.
 const readers = new Map();
-export async function recallForRun(workspace, projectId, model, deadline) {
+export async function recallForRun(workspace, projectId, model, deadline, skipped) {
   if (databaseScope()?.workspaceId !== workspace) throw new RequestError("notFound", 404);
   const queue = readers.get(workspace) ?? { active: 0, waiting: new Set() };
   readers.set(workspace, queue);
@@ -81,7 +81,7 @@ export async function recallForRun(workspace, projectId, model, deadline) {
     if (!granted) return;
   }
   try {
-    if (performance.now() < deadline) return await readForRun(workspace, projectId, model, deadline);
+    if (performance.now() < deadline) return await readForRun(workspace, projectId, model, deadline, skipped);
   } finally {
     const next = queue.waiting.values().next().value;
     if (next) {
@@ -95,14 +95,17 @@ export async function recallForRun(workspace, projectId, model, deadline) {
 
 // Use one scoped transaction for settings and live pointers. No shared
 // queries or cached permissions, including when file I/O is coalesced.
-async function readForRun(workspace, projectId, model, deadline) {
+async function readForRun(workspace, projectId, model, deadline, skipped) {
   const check = () => {
     if (performance.now() >= deadline) throw new Error("Memory recall deadline");
   };
   return transaction(database(), async client => {
     check();
     const settings = await memorySettings(workspace, client);
-    if (!settings.enabled || settings.excluded.includes(projectId) || !settings.models.includes(model)) return;
+    if (!settings.enabled || settings.excluded.includes(projectId) || !settings.models.includes(model)) {
+      skipped?.(!settings.enabled ? "disabled" : settings.excluded.includes(projectId) ? "excluded" : "unapproved");
+      return;
+    }
     check();
     const timeout = Math.max(1, Math.floor(deadline - performance.now()));
     await client.query("SELECT set_config('lock_timeout',$1,true)", [timeout + "ms"]);

@@ -329,6 +329,8 @@ export async function knowledgeRuntime(run, client, signal) {
       const result = await fn(args);
       state.trace.push({
         name,
+        overBudget: result.overBudget ?? 0,
+        stale: result.stale ?? result.unavailable ?? 0,
         ms: Math.round(performance.now() - began),
         bytes: Buffer.byteLength(JSON.stringify(result)),
       });

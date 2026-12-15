@@ -58,3 +58,10 @@ export async function evaluationReports({ token }) {
   const { rows } = await database().query("SELECT report FROM workbench_admin.ops_evaluations($1) AS report", [token]);
   return rows.map(({ report }) => report);
 }
+
+export async function runContext({ token }, workspace, kind, id) {
+  const { rows } = await database().query(
+    "SELECT item FROM workbench_admin.run_context($1,$2,$3,$4) AS item",
+    [token, workspace, checkedKind(kind), id]);
+  return rows.map(row => row.item);
+}
