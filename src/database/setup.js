@@ -237,6 +237,9 @@ try {
       if (!applied.has("context-trace.sql")) {
         await applyMigration(client, "context-trace.sql", "./migrations/context-trace.sql");
       }
+      if (!applied.has("evaluation-center.sql")) {
+        await applyMigration(client, "evaluation-center.sql", "./migrations/evaluation-center.sql");
+      }
       // PgBoss keeps queue metadata separate from tenant data. Only Worker consumes jobs.
       await client.query(`
         GRANT USAGE ON SCHEMA pgboss TO workbench_web, workbench_worker;

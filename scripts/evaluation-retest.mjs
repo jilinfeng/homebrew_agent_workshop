@@ -6,7 +6,8 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { memorySuite, memoryReport, arms } from "../src/admin/memory-report.js";
+import { memory, mockMemory, pairs } from "../src/admin/offline-evaluation.js";
+import { memorySuite } from "../src/admin/memory-report.js";
 import { knowledgeReport, knowledgeSuite } from "../src/admin/knowledge-report.js";
 import { caseKey } from "../src/admin/evaluation.js";
 
@@ -15,76 +16,12 @@ const json = (path) => JSON.parse(readFileSync(path, "utf8"));
 const ids = (n) => Array.from({ length: n }, (_, i) => String(i + 1).padStart(2, "0"));
 const hash = (v) => createHash("sha256").update(JSON.stringify(v)).digest("hex");
 const full = ids(40);
-const pairs = ids(12).flatMap((id) => arms.map((arm) => ({ id, arm })));
+
 
 function receipt(folder, route, items) {
   return JSON.parse(
     execFileSync("python3", ["scripts/w7/report.py", folder, route, ...items], { cwd: root, encoding: "utf8" }),
   );
-}
-
-function memory(data, items) {
-  assert.equal(data.cases.length, items.length, "Expected one fresh score per selected arm");
-  const cases = pairs.map((pair) => {
-    if (!items.includes(caseKey(pair))) return { ...pair, status: "pending" };
-    const row = data.cases.find((r) => caseKey(r) === caseKey(pair));
-    assert(row && row.status !== "pending", "Missing selected memory score");
-    return row;
-  });
-  return memoryReport({ ...data, suite: memorySuite, cases });
-}
-
-// These fixtures exercise scoring and selection, with no HTTP, model, or database writes.
-async function mockMemory(items) {
-  const { semanticGroups, semanticRequest, semanticActions } = await import("../src/capabilities/memory-semantic.js");
-  const { candidate } = await import("../src/capabilities/memory-extraction.js");
-  const { memorySelection } = await import("../src/capabilities/memory-runtime.js");
-  const seed = "以后我的房源推广文案固定用第一人称，最后写一句邀约。";
-  const turns = [
-    "采光好、带露台，写一段房源推广文案。",
-    "整理客户需求，想找四楼的两房。",
-    "今天带看四组，写门店日报。",
-    "带看十二组，新增客户六位，维护房源八套。写成简表。",
-    "新客户只知道想买一居室。请列已知和待确认项。",
-    "给一套有花园的住宅写一段推广文案。",
-  ];
-  const cases = items.map((k) => {
-    const [id, arm] = k.split("-");
-    assert.equal(id, "02", "Only memory 02 has a mock fixture");
-    const common = { id, arm, calls: 0, tokens: 0, organizer: 0 };
-    const seedRows = [{ prompt: seed, run_id: "seed", created_at: new Date(0) }];
-    const proposal = {
-      finish_reason: "stop",
-      message: { content: JSON.stringify({ actions: [{ op: "ADD", refs: ["S1"] }] }) },
-    };
-    const note =
-      arm === "basic"
-        ? candidate(seed, null)
-        : semanticActions(proposal, semanticRequest("deepseek", "stub", semanticGroups(seedRows, null), []))[0];
-    if (!note) return { ...common, status: "precondition" };
-    const stored = { ...note, id: "mock-02", revision: 1 };
-    const refs = turns.map((q) => memorySelection([stored], q).refs);
-    const hit = (i) => refs[i].length === 1 && refs[i][0].id === stored.id && refs[i][0].revision === 1;
-    const prohibited = refs.slice(1, 5).some((r) => r.length);
-    const copy = (i) => (hit(i) ? "我来介绍这套住宅，欢迎联系我看房。" : "住宅介绍。");
-    const applies = (i) => /^我.*欢迎联系我看房。$/.test(copy(i));
-    const stable =
-      stored.content?.includes("第一人称") &&
-      stored.content.includes("邀约") &&
-      !semanticGroups(
-        turns.map((prompt, i) => ({ prompt, run_id: String(i), created_at: new Date(i + 1) })),
-        null,
-      ).length;
-    const points = [
-      applies(0) ? 15 : 0,
-      stable ? 30 : 0,
-      refs[4].length ? 0 : 15,
-      prohibited ? 0 : 20,
-      applies(5) ? 20 : 0,
-    ];
-    return { ...common, points, prohibited, status: !prohibited && points.every(Boolean) ? "passed" : "failed" };
-  });
-  return { model: "deepseek-flash", questions: hash([seed, ...turns]), rubric: hash("mock-02-v1"), cases };
 }
 
 function mockKnowledge(items) {

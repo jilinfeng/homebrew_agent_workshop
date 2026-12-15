@@ -1,14 +1,12 @@
 import Link from "next/link";
-import { Reports } from "./reports.jsx";
-import { knowledgeSuite } from "../../../src/admin/knowledge-report.js";
-import { memorySuite } from "../../../src/admin/memory-report.js";
+import { Reports, OfflineRun } from "./reports.jsx";
 import { MemoryTrials } from "./memory-trials.jsx";
 import { memoryTrials } from "../../../src/admin/memory-trials.js";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { adminSession } from "../../../src/admin/auth.js";
-import { evaluationReports } from "../../../src/admin/operations-center.js";
-import { fixedCases, suiteVersion } from "../../../src/admin/evaluation-suite.js";
+import { evaluationTabs as tabs, evaluationFilters, evaluationReports } from "../../../src/admin/operations-center.js";
+import { fixedCases } from "../../../src/admin/evaluation-suite.js";
 import { AdminShell, PageHeader, Timestamp } from "../components.jsx";
 
 const statuses = { passed: "通过", failed: "失败", skipped: "已跳过", pending: "未运行" };
@@ -16,42 +14,99 @@ const statuses = { passed: "通过", failed: "失败", skipped: "已跳过", pen
 export default async function EvaluationsPage({ searchParams }) {
   const session = await adminSession(await headers());
   if (!session) redirect("/admin");
-  const all = await evaluationReports(session);
-  const groups = {
-    memory: all.filter((r) => r.suite === memorySuite),
-    knowledge: all.filter((r) => r.suite === knowledgeSuite),
-    fixed: all.filter((r) => !r.suite && r.version === suiteVersion),
-  };
-  const tabs = { memory: "记忆双组", knowledge: "知识库", fixed: "固定回归评测" };
-  const { suite } = await searchParams;
-  const active =
-    typeof suite === "string" && Object.hasOwn(tabs, suite)
-      ? suite
-      : (Object.keys(groups).find((key) => groups[key].length) ?? "memory");
-  const reports = groups[active];
-  const unknown = all.length - Object.values(groups).flat().length;
+  const params = await searchParams;
+  const filters = evaluationFilters(
+    new URLSearchParams(Object.entries(params).filter(([, v]) => typeof v === "string")),
+    false,
+  );
+  const {
+    items: reports,
+    counts,
+    total,
+    page,
+    pageSize,
+    suite: active,
+    versions,
+    baseline,
+  } = await evaluationReports(session, filters);
+  const query = new URLSearchParams({
+    suite: active,
+    version: filters.version,
+    q: filters.q,
+    pageSize: String(pageSize),
+  });
+  if (baseline) query.set("base", baseline.id);
+  const href = (next) => "/admin/evaluations?" + new URLSearchParams({ ...Object.fromEntries(query), ...next });
+  const pages = Math.max(1, Math.ceil(total / pageSize));
   return (
     <AdminShell email={session.email} current="evaluations">
-      <PageHeader
-        title="评测中心"
-        description="各题集共享最近 30 份导入报告。选择基线查看逐题变化，复测在隔离环境执行。"
-      />
+      <PageHeader title="评测中心" description="按版本查找历史报告，固定基线后可跨页对照。" />
+      <form className="eval-search admin-panel" action="/admin/evaluations" key={query.toString()}>
+        <input type="hidden" name="suite" value={active} />
+        {baseline && <input type="hidden" name="base" value={baseline.id} />}
+        <label>
+          版本
+          <select name="version" defaultValue={filters.version}>
+            <option value="">全部版本</option>
+            {versions.map((v) => (
+              <option key={v}>{v}</option>
+            ))}
+          </select>
+        </label>
+        <label>
+          搜索报告
+          <input name="q" maxLength={80} defaultValue={filters.q} placeholder="提交、模型、环境、批次或 ID" />
+        </label>
+        <label>
+          每页
+          <select name="pageSize" defaultValue={pageSize}>
+            {[...new Set([5, 10, 20, 30, pageSize])].map((n) => (
+              <option key={n}>{n}</option>
+            ))}
+          </select>
+        </label>
+        <button>查询</button>
+        <Link href={"/admin/evaluations?suite=" + active}>重置</Link>
+      </form>
       <nav className="eval-tabs" aria-label="选择评测题集">
         {Object.entries(tabs).map(([key, name]) => (
-          <Link key={key} href={"/admin/evaluations?suite=" + key} aria-current={active === key ? "page" : undefined}>
-            {name} · {groups[key].length}
+          <Link
+            key={key}
+            href={href({ suite: key, base: key === active ? (baseline?.id ?? "") : "" })}
+            aria-current={active === key ? "page" : undefined}
+          >
+            {name} · {counts[key] ?? 0}
           </Link>
         ))}
       </nav>
-      {unknown > 0 && <p>另有 {unknown} 份暂不支持的题集报告。</p>}
+      <nav className="eval-tabs" aria-label="报告分页">
+        {page > 1 && <Link href={href({ page: page - 1 })}>上一页</Link>}
+        <span>
+          共 {total} 份 · 第 {page} / {pages} 页
+        </span>
+        {page < pages && <Link href={href({ page: page + 1 })}>下一页</Link>}
+        {baseline && (
+          <Link href={href({ base: "", page })}>
+            取消固定基线 · {baseline.version} #{baseline.batch}
+          </Link>
+        )}
+      </nav>
+      {counts.unknown > 0 && <p>另有 {counts.unknown} 份暂不支持的题集报告。</p>}
+      {active !== "fixed" && <OfflineRun key={active} suite={active} />}
       {!reports.length ? (
         <section className="admin-panel admin-detail">
           <h2>暂无{tabs[active]}报告</h2>
-          <p>请在隔离环境完成评测，由运维通过迁移容器导入脱敏报告。</p>
+          <p>可重置筛选条件，或由运维导入隔离环境的脱敏报告。</p>
           <code>node src/admin/evidence.js evaluation /evidence/report.json</code>
         </section>
       ) : active !== "fixed" ? (
-        <Reports key={active} reports={reports} />
+        <Reports
+          key={query.toString() + page + reports[0].id}
+          reports={reports}
+          resultId={typeof params.result === "string" ? params.result : null}
+          pinned={baseline}
+          pinUrl={href({ page })}
+        />
       ) : (
         reports.map((report) => (
           <section className="admin-panel admin-detail" key={report.id}>

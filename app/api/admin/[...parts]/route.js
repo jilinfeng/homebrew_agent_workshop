@@ -1,5 +1,6 @@
+import { startEvaluation } from "../../../../src/admin/start-evaluation.js";
 import { memoryTrialDiagnostics, memoryTrials, requestMemoryTrial } from "../../../../src/admin/memory-trials.js";
-import { evaluationReports, healthOverview, operateRun, operationRuns, operationsTimeline, opsFilters } from "../../../../src/admin/operations-center.js";
+import { evaluationFilters, evaluationReports, healthOverview, operateRun, operationRuns, operationsTimeline, opsFilters } from "../../../../src/admin/operations-center.js";
 import { resourceQuotas, saveResourceQuotas } from "../../../../src/admin/resources.js";
 import { adminSession } from "../../../../src/admin/auth.js";
 import { configurationState, configure, runConfiguration } from "../../../../src/admin/configuration.js";
@@ -37,7 +38,7 @@ export const GET = adminHandler(async (request, session, parts) => {
     if (parts.length === 2 && parts[1] === "health") return healthOverview(session);
     if (parts.length === 2 && parts[1] === "memory-trials") return { items: await memoryTrials(session) };
     if (parts.length === 3 && parts[1] === "memory-trials") return memoryTrialDiagnostics(session, parts[2]);
-    if (parts.length === 2 && parts[1] === "evaluations") return { items: await evaluationReports(session) };
+    if (parts.length === 2 && parts[1] === "evaluations") return evaluationReports(session, evaluationFilters(params));
     if (parts.length === 4) return operationsTimeline(session, checkedId(parts[1]), parts[2], checkedId(parts[3]));
   }
   if (parts[0] === "usage") {
@@ -72,6 +73,9 @@ export const GET = adminHandler(async (request, session, parts) => {
 export const POST = adminHandler(async (request, session, parts) => {
   if (!workbenchOrigins().includes(request.headers.get("origin"))) throw new RequestError("badOrigin", 403);
   const [resource, workspace, collection, run, action] = parts;
+  if (resource === "operations" && parts.length === 2 && workspace === "evaluations") {
+    return startEvaluation(session, await requestJson(request, 1024));
+  }
   if (resource === "operations" && parts.length === 2 && workspace === "memory-trials") {
     return requestMemoryTrial(session, await requestJson(request, 1024));
   }

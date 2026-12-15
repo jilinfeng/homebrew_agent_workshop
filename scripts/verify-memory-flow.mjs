@@ -242,7 +242,7 @@ async function verifyTrialPanel() {
     await wait(() => evaluate('document.querySelector(".trial-diagnostics:not([data-stale])")?.innerText.includes("0 / 30")'),
       "read-only refresh");
     assert.ok(await evaluate('document.querySelector(".trial-diagnostics").getBoundingClientRect().right <= innerWidth'));
-    await evaluate(`document.querySelector(".eval-tabs a[href$=knowledge]").click()`);
+    await evaluate(`document.querySelector('.eval-tabs a[href*="suite=knowledge"]').click()`);
     await result("未读齐");
     await wait(()=>evaluate('document.querySelector(".memory-comparison").innerText.includes("8,473")'),"W7 summary");
     await select(base,1);
@@ -303,6 +303,7 @@ async function dispatch(run, first = false) {
     await trial({}, "busy");
     await db.query("UPDATE p1_sessions SET last_finished=now()-interval '3 minutes' WHERE workspace_id<>$1", [workspaceId]);
     await verifyPlatform();
+    await verifyArchive(reportsUrl, reports.items);
   } else {
     await trial({ account: 21600 }, "cooldown");
     await trial({ scope: 43200 }, "cooldown");
@@ -367,4 +368,44 @@ try {
   }
   await rawDatabase().end();
   await db.end();
+}
+
+async function verifyArchive(url, original) {
+  const get = async (query) => {
+    const res = await fetch(url + "?" + query, { headers: { cookie: admin } });
+    assert.equal(res.status, 200);
+    return res.json();
+  };
+  const post = (data, auth = admin, origin = env.P5_TEST_URL) => fetch(url, {
+    method: "POST", headers: { cookie: auth, origin, "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
+  const task = { suite: "knowledge", key: randomUUID().replaceAll("-", "") };
+  assert.equal((await post(task, cookie)).status, 401);
+  assert.equal((await post(task, admin, "https://example.invalid")).status, 403);
+  assert.equal((await post({ ...task, mode: "production" })).status, 400);
+  assert.equal((await post({ ...task, suite: "fixed" })).status, 400);
+  assert.equal((await fetch(url+"?pageSize=31",{headers:{cookie:admin}})).status,400);
+  const ids = await Promise.all([1,2].map(async () => {
+    const response = await post(task);
+    assert.equal(response.status, 200);
+    return (await response.json()).id;
+  }));
+  assert.ok(ids[0] && ids[0] === ids[1]);
+  assert.equal((await post({...task,suite:"memory"})).status,409);
+  for (let i=0;i<30;i++) {
+    const res=await post({suite:"memory",key:randomUUID().replaceAll("-","")});
+    assert.equal(res.status,200);
+  }
+  const last=await get("suite=memory&page=99&pageSize=30");
+  assert.equal(last.page,2);
+  assert.equal(last.total,34);
+  assert.deepEqual(last.items.map(r=>r.id),original.filter(r=>r.cases.length===24).map(r=>r.id));
+  const pinned=await get("suite=memory&pageSize=5&q=MOCK&base="+last.items[0].id);
+  assert.equal(pinned.baseline.id,last.items[0].id);
+  assert.equal(pinned.items.length,5);
+  assert.equal(pinned.total,31);
+  assert.equal((await get("suite=knowledge&base="+last.items[0].id)).baseline,null);
+  assert.equal((await get("suite=knowledge&version=v0.7.9&q=glm")).total,2);
+  assert.equal((await get("q=%25")).total,0);
 }

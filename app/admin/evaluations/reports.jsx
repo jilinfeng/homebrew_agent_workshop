@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useRef } from "react";
 import { arms, memorySuite, summarize } from "../../../src/admin/memory-report.js";
 import { knowledgeStats } from "../../../src/admin/knowledge-report.js";
 import { caseKey, comparison, retestPlan } from "../../../src/admin/evaluation.js";
@@ -15,7 +15,7 @@ const ratio = (n, total) => (total ? n + "/" + total : "—");
 function title(r) {
   return [
     r.version,
-    r.revision.slice(0, 8),
+    (r.mode === "mock" ? "标识 " : "") + r.revision.slice(0, 8),
     modes[r.mode],
     r.model,
     r.route && "路线 " + r.route,
@@ -142,12 +142,17 @@ function Retest({ report, selected }) {
   );
 }
 
-export function Reports({ reports }) {
-  const [targetId, setTarget] = useState(reports[0].id);
-  const [baseId, setBase] = useState("");
+export function Reports({ reports, resultId, pinned, pinUrl }) {
+  const [targetId, setTarget] = useState(
+    (reports.find((r) => r.id === resultId) ?? reports.find((r) => r.id !== pinned?.id) ?? reports[0]).id,
+  );
+  const [baseId, setBase] = useState(pinned?.id ?? "");
+  const choices = pinned && !reports.some((r) => r.id === pinned.id) ? [pinned, ...reports] : reports;
   const target = reports.find((r) => r.id === targetId);
-  const base = reports.find((r) => r.id === baseId && r !== target);
+  const base = choices.find((r) => r.id === baseId && r !== target);
   const memory = reports[0].suite === memorySuite;
+  const pin = new URLSearchParams(pinUrl.split("?")[1]);
+  if (target) pin.set("base",target.id);
   return (
     <section className="admin-panel admin-detail eval-report">
       <h2>{memory ? "记忆评测对照 · 12 题" : "知识库评测对照 · Vue 40 题"}</h2>
@@ -172,7 +177,7 @@ export function Reports({ reports }) {
                     {name === "当前" ? "请重新选择" : "仅看当前批次"}
                   </option>
                 )}
-                {reports
+                {(name === "当前" ? reports : choices)
                   .filter((r) => name === "当前" || r !== target)
                   .map((r) => (
                     <option key={r.id} value={r.id}>
@@ -187,13 +192,16 @@ export function Reports({ reports }) {
               <p>
                 {name === "基线" && !baseId
                   ? "选择另一份报告，查看改善、退步和不可比项。"
-                  : "原批次已移出最近 30 份报告，请重新选择。"}
+                  : "请选择与基线不同的当前批次。"}
               </p>
             )}
           </div>
         ))}
       </div>
-      {target?.mode === "mock" && <p className="eval-warning">模拟回执仅验证流程，不计入真实模型成绩。</p>}
+      {target && <a href={"/admin/evaluations?" + pin}>固定当前批次为跨页基线</a>}
+      {(target?.mode === "mock" || base?.mode === "mock") && (
+        <p className="eval-warning">模拟回执仅验证流程，不计入真实模型成绩。</p>
+      )}
       <p>
         {memory
           ? "前置失败计入已执行分母，未执行不计分。"
@@ -355,5 +363,43 @@ function Results({ target, base, memory }) {
         )}
       </div>
     </>
+  );
+}
+
+export function OfflineRun({ suite }) {
+  const key = useRef("");
+  const running = useRef(false);
+  const [state, setState] = useState("");
+  async function run() {
+    if (running.current) return;
+    running.current = true;
+    setState("running");
+    try {
+      key.current ||= Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) =>
+        b.toString(16).padStart(2, "0"),
+      ).join("");
+      const response = await fetch("/api/admin/operations/evaluations", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ suite, key: key.current }),
+        signal: AbortSignal.timeout(15000),
+      });
+      if (!response.ok) throw Error();
+      const { id } = await response.json();
+      window.location.assign("/admin/evaluations?" + new URLSearchParams({ suite, q: "mock", result: id }));
+    } catch {
+      running.current = false;
+      setState("error");
+    }
+  }
+  return (
+    <section className="admin-panel admin-detail">
+      <h2>离线回归 · {suite === "memory" ? "02 基础与语义双组" : "24、32 引用覆盖"}</h2>
+      <p>使用固定模拟回执，零模型费用，不读写用户工作区。完成后自动保存并显示模拟批次。</p>
+      <button className="admin-secondary" disabled={state === "running"} onClick={run}>
+        {state === "running" ? "执行中…" : "一键发起离线评测"}
+      </button>
+      {state === "error" && <p role="alert">未确认保存结果，请重试。同一请求不会重复归档。</p>}
+    </section>
   );
 }
