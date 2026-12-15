@@ -189,10 +189,11 @@ with open_verified(ARCHIVES/"W7-GLM.zip") as z:
       }
       const {
         rows: [trace],
-      } = await pool.query("SELECT kb_state->'wiki' AS hints FROM p1_runs WHERE id=$1", [runId]);
+      } = await pool.query("SELECT kb_state->'wiki' AS hints,kb_state->'trace' AS tools FROM p1_runs WHERE id=$1", [runId]);
       const hints = (trace.hints ?? []).map((h) => h.version);
       const record = {
         hints,
+        tools: trace.tools,
         i,
         runId,
         answer: r.answer,

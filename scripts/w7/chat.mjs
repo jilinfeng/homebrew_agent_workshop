@@ -72,8 +72,33 @@ const server = createServer(async (req, res) => {
     send({ content: "已关闭" });
     send({}, "stop");
   } else if (!id && !toolData.length) invoke("kb_search", { query: "冷链" });
+  else if (id && prompt.includes("编号校验")) {
+    if (!toolData.length) invoke("kb_search", { queryId: id, documents: ["D999"] });
+    else if (toolData.length === 1 && toolData[0].includes("knowledgeSourceUnavailable"))
+      invoke("kb_search", { queryId: id, documents: ["D1"] });
+    else {
+      send({ content: toolData.length === 2 && toolData[1].includes("寄存期限七天") ? "已核实[K1]" : "编号异常" });
+      send({}, "stop");
+    }
+  }
+  else if (id && prompt.includes("补读校验")) {
+    const blocks = toolData.map(data => JSON.parse(data).evidence ?? []);
+    if (!blocks.length) invoke("kb_search", { queryId: id, documents: ["D1"], keywords: ["寄存期限"] });
+    else if (blocks.length === 1) invoke("kb_read", { query: "附件退回", ordinal: 0 });
+    else {
+      const general = blocks[0].find(item => item.text.includes("寄存期限七天"));
+      const extra = blocks[1].find(item => item.text.includes("封签完整"));
+      send({ content: general && extra && !blocks[0].some(item => item.path.endsWith("lookup.md"))
+        ? "七天，封签完整【" + general.id + "、" + extra.id + "】" : "缺少依据" });
+      send({}, "stop");
+    }
+  }
   else if (id && toolData.length < 2 && !toolData.join().includes("K1"))
     invoke("kb_search", { queryId: id, keywords: ["温控特例", "免收"] });
+  else if (prompt.includes("无依据断言")) {
+    send({ content: "冷链免收服务费 [K1]。官方没有规定次数上限，可以使用任意多次 [K1]。" });
+    send({}, "stop");
+  }
   else if (prompt.includes("寄存规则")) {
     // A model fixture can only cite codes actually supplied by the runtime.
     const evidence = toolData.flatMap(data => JSON.parse(data).evidence ?? []);
@@ -163,6 +188,9 @@ try {
   assert.doesNotMatch(calls.at(-1).text, /冷运别名/);
   assert.match(fake.answer, /资料不足/);
   assert.ok(fake.knowledgeRefs.every((item) => !item.cited));
+  const unsupported = await ask("冷链无依据断言", only);
+  assert.match(unsupported.answer, /所查片段.*资料不足/);
+  assert.ok(unsupported.knowledgeRefs.length && unsupported.knowledgeRefs.every(r => !r.cited));
   const automatic = await ask("请查冷链", { mode: "auto" });
   assert.equal(automatic.knowledgeRefs?.[0]?.cited, true);
   await ask("临时会话", undefined, undefined, { temporary: true });
@@ -294,6 +322,8 @@ try {
   }
   try {
     await upload("general.md", "# 寄存规则\n寄存期限七天。", 1);
+    const checkedIds = await ask("寄存期限编号校验", scope);
+    assert.match(checkedIds.answer, /已核实/);
     const partial = await ask(query, scope);
     assert.match(partial.answer, /例外依据不足/);
     assert.equal(partial.knowledgeRefs.filter(r => r.cited).length, 1);
@@ -306,7 +336,16 @@ try {
       const page = await api(root + "citation", { runId: both.id, id: source.id });
       assert.match(page.blocks[0].body, source.path.endsWith("exceptions.md") ? /冷藏品限一天/ : /寄存期限七天/);
     }
+    await upload("lookup.md", "# 售后\n## 首项\n原件。\n## 次项\n清单。\n## 附件退回\n封签完整。", 3);
+    const focused = await ask("普通寄存期限，补读校验", scope);
+    assert.match(focused.answer, /七天，封签完整\[K\d+\]\[K\d+\]/);
+    const linked = focused.knowledgeRefs.filter(r => r.cited);
+    assert.equal(linked.length, 2);
+    const extra = linked.find(r => r.path.endsWith("lookup.md"));
+    const page = await api(root + "citation", { runId: focused.id, id: extra.id });
+    assert.ok(page.blocks.some(b => b.body.includes("封签完整")));
     await api(root + "settings", await settingsFor(api, library, { ...options, enabled: false }));
+    await api(root + "citation", { runId: focused.id, id: extra.id }, 404);
     for (const source of cited) await api(root + "citation", { runId: both.id, id: source.id }, 404);
     console.log("Cross-document rule, exception, missing evidence and revoked citations passed");
   } finally {

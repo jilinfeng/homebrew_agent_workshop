@@ -53,7 +53,7 @@ export async function discover(workspace, ids, query) {
     }
     choices.push(doc);
   }
-  return { choices, stale };
+  return { choices, stale, base };
 }
 
 // Same seven-block budget for all routes. Reserve one raw hit and up to
@@ -90,6 +90,33 @@ export function fuse(base, extra, chosen = [], route = "improved") {
       pick(base.find(row => row.exception), 3);
       pick(base.find(row => !row.exception), 3);
     }
+    // A comparison can mention two sections of the same file.
+    pick(extra[0], 3);
+    for (const id of chosen) pick(order.find(r => r.document_id === id), 1);
+    let sections = 0;
+    for (const row of extra) {
+      if (!row.section) continue;
+      pick(row, 3);
+      if (++sections === 2) break;
+    }
+    // An example just after a section opening may rely on its preconditions.
+    for (const id of top.slice(0, 2)) {
+      if (selected.size >= 5) break; // Leave two slots for other high-scoring hits.
+      const lead = order.find(row => row.document_id === id);
+      if (lead.followsOpening && selected.has(keyOf(lead)))
+        pick(merged.get(keyOf({ ...lead, ordinal: lead.ordinal - 1 })), 2);
+    }
+    // Multi-source questions often need the rule next to an example. Keep a
+    // second comparably strong hit per selected file within the same budget.
+    if (chosen.length > 1) {
+      for (const id of chosen) {
+        const matches = order.filter(row => row.document_id === id);
+        if (matches.length > 1 && matches[1].score >= 0.9 * matches[0].score) {
+          pick(matches[0], 2);
+          pick(matches[1], 2);
+        }
+      }
+    }
     for (const row of extra) {
       if (selected.size >= 4) break;
       pick(row, 1);
@@ -104,11 +131,25 @@ export function fuse(base, extra, chosen = [], route = "improved") {
   return [...selected.values()].sort((a, b) => b.score - a.score);
 }
 
-export async function supplement(workspace, ids, query, keywords, chosen, route) {
+export async function supplement(workspace, ids, query, keywords, chosen, baseHits) {
   if (keywords.length > 8 || chosen.length > 3) throw unavailable();
   const [base, extra] = await Promise.all([
-    rank(workspace, ids, query),
-    keywords.join(" ").trim() ? rank(workspace, ids, keywords.join(" ")) : [],
+    baseHits ?? rank(workspace, ids, query),
+    keywords.join(" ").trim() ? rank(workspace, ids, keywords.join(" "), { sections: true }) : [],
   ]);
-  return fuse(base, extra, chosen, route);
+  return fuse(base, extra, chosen);
+}
+
+// One focused read can cover several documents. Never repeat an already issued block.
+export function unreadHits(hits, issued, document) {
+  const seen = new Set(issued.map(keyOf));
+  const fresh = hits.filter(r => (!document || r.document_id === document) && !seen.has(keyOf(r)));
+  const section = fresh.find(r => r.section);
+  const result = section ? [section] : [];
+  for (const row of fresh) {
+    if (!row || result.some(r => r.document_id === row.document_id)) continue;
+    result.push(row);
+    if (result.length === 3) break;
+  }
+  return result;
 }
