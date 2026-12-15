@@ -95,6 +95,10 @@ const server = createServer(async (req, res) => {
   }
   else if (id && toolData.length < 2 && !toolData.join().includes("K1"))
     invoke("kb_search", { queryId: id, keywords: ["温控特例", "免收"] });
+  else if (prompt.includes("无依据断言")) {
+    send({ content: "冷链免收服务费 [K1]。官方没有规定次数上限，可以使用任意多次 [K1]。" });
+    send({}, "stop");
+  }
   else if (prompt.includes("寄存规则")) {
     // A model fixture can only cite codes actually supplied by the runtime.
     const evidence = toolData.flatMap(data => JSON.parse(data).evidence ?? []);
@@ -184,6 +188,9 @@ try {
   assert.doesNotMatch(calls.at(-1).text, /冷运别名/);
   assert.match(fake.answer, /资料不足/);
   assert.ok(fake.knowledgeRefs.every((item) => !item.cited));
+  const unsupported = await ask("冷链无依据断言", only);
+  assert.match(unsupported.answer, /所查片段.*资料不足/);
+  assert.ok(unsupported.knowledgeRefs.length && unsupported.knowledgeRefs.every(r => !r.cited));
   const automatic = await ask("请查冷链", { mode: "auto" });
   assert.equal(automatic.knowledgeRefs?.[0]?.cited, true);
   await ask("临时会话", undefined, undefined, { temporary: true });

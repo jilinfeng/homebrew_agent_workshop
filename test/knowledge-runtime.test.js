@@ -125,3 +125,28 @@ test("a highly ranked example keeps the opening rule even without a document boo
   assert.ok(!crowded.some(row => row.document_id === "guide" && row.ordinal === 7));
   assert.ok(result.length <= 7);
 });
+
+test("strict answers cannot turn missing evidence into a universal negative", () => {
+  const state = { supplemented: true, evidence: { K1: {}, K2: {} } };
+  const excerpts = new Map([["K1", "每次调用返回一个句柄。"], ["K2", "试用包没有数量上限。"]]);
+  for (const text of [
+    "官方文档中**没有规定**调用次数 [K1]。所查片段未能证实。",
+    "未查到上限 [K1]。可以调用任意多次。",
+    "没有这样的规定。[K1]",
+    "文档中不存在关于次数的规定 [K1]。",
+    "知识库中没有这一信息。[K1]",
+    "试用包没有数量上限 [K1]。",
+    "There is no limit on calls [K1].",
+    "The documentation does not specify a limit [K1].",
+  ]) {
+    const result = validateAnswer(text, state, true, "zh-CN", excerpts);
+    assert.match(result.answer, /所查片段.*资料不足/u, text);
+    assert.ok(result.refs.every(r => !r.cited));
+  }
+  for (const text of ["试用包没有数量上限 [K2]。", "没有找到上限。每次调用返回一个句柄 [K1]。",
+    "用户没有登录时返回首页 [K1]。", "The retrieved excerpts do not establish a limit [K1]."]) {
+    assert.equal(validateAnswer(text, state, true, "zh-CN", excerpts).answer, text);
+  }
+  const mixed = "没有这样的规定 [K1]。";
+  assert.equal(validateAnswer(mixed, state, false, "zh-CN", excerpts).answer, mixed);
+});
