@@ -1,6 +1,6 @@
 {
   "name": "local-ai-agent",
-  "version": "0.7.8",
+  "version": "0.7.9",
   "private": true,
   "type": "module",
   "packageManager": "npm@10.9.4",
