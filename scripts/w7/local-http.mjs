@@ -15,7 +15,7 @@ export async function replaceSource(api, root, path, bytes) {
   return api(root + "upload?path=" + encodeURIComponent(path) + "&replace=" + token, bytes);
 }
 
-export async function testApi() {
+export async function testApi(onLogin) {
   const base = process.env.BETTER_AUTH_URL;
   assert.equal(base, "http://127.0.0.1:39541");
   const login = await fetch(base + "/api/auth/sign-in/email", {
@@ -28,6 +28,7 @@ export async function testApi() {
     .getSetCookie()
     .map((v) => v.split(";")[0])
     .join("; ");
+  onLogin?.(cookie);
   return async (path, data, expected) => {
     const binary = Buffer.isBuffer(data);
     const r = await fetch(base + "/api/" + path, {

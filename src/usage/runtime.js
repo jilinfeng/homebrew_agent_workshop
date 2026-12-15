@@ -1,3 +1,4 @@
+import { payloadTrace, knowledgeTrace, failureReason } from "./context-trace.js";
 import { measureMemory } from "./memory.js";
 import { observeConnector } from "../admin/connector-observations.js";
 import { recordResourceDenial, storageAndSandboxErrors } from "../resources/limits.js";
@@ -33,6 +34,35 @@ export function tokenEstimate(value, model) {
 
 export function createUsageMeter(client, kind, run) {
   let blocked;
+  let description = {}, compression, beforeCount, lastTicket;
+  async function flushCompression() {
+    if (!lastTicket || !compression) return;
+    const data = compression;
+    compression = undefined;
+    await record(lastTicket, data);
+  }
+  function compaction(event, session) {
+    if (event.type === "compaction_start") {
+      beforeCount = session.messages.length;
+      compression = { compression: event.reason, compressionState: "started" };
+    }
+    if (event.type === "compaction_end") {
+      compression = { compression: event.reason,
+        compressionState: event.result ? "completed" : event.aborted ? "aborted" : "failed",
+        beforeTokens: event.result?.tokensBefore,
+        summaryBytes: Buffer.byteLength(event.result?.summary ?? ""),
+        discardedMessages: Math.max(0, (beforeCount ?? 0) - session.messages.length) };
+    }
+  }
+  async function record(ticket, trace, began) {
+    try {
+      const data = began == null ? trace : { ...trace, elapsed: Math.round(performance.now() - began) };
+      await client.query("SELECT workbench_scope.record_context($1,$2)", [ticket.id, data]);
+    } catch {
+      // A diagnostic failure must not cause a second settlement or provider retry.
+      console.warn("Context diagnostics unavailable");
+    }
+  }
 
   function check() {
     if (blocked) throw blocked;
@@ -76,7 +106,8 @@ export function createUsageMeter(client, kind, run) {
     if (run.kb_state && (["web_search","fetch_content","tool_search","memory_edit"].includes(name) ||
         name.startsWith("context7") || name.startsWith("mcp_"))) throw new RequestError("toolDisabled",403);
     const ticket = await reserve("tool", operation, name);
-    let outcome = "failed";
+    const began = performance.now();
+    let failure, outcome = "failed";
     try {
       signal?.throwIfAborted();
       if (beforeStart) await transaction(client, async (connection) => {
@@ -88,10 +119,12 @@ export function createUsageMeter(client, kind, run) {
       if (!result?.isError) outcome = "completed";
       return result;
     } catch (error) {
+      failure = failureReason(error, signal);
       if (storageAndSandboxErrors.includes(error.message)) await recordResourceDenial(client, kind, run.id, error.message);
       throw error;
     } finally {
       await settle(ticket, outcome);
+      await record(ticket, { stage: "tool", failure: outcome === "failed" ? failure ?? "failed" : undefined }, began);
     }
   }
 
@@ -106,25 +139,44 @@ export function createUsageMeter(client, kind, run) {
     return lazyStream(model, async () => {
       const signal = options?.signal;
       signal?.throwIfAborted();
-      let memory;
-      if (prepareContext) context = await prepareContext(context, model, (prompt, guidance, prepared = context) => {
+      await flushCompression();
+      let memory, injected, hint;
+      const trace = { ...description, ...knowledgeTrace(run.kb_state), ...compression, stage: "prepared",
+        window: model.contextWindow };
+      if (!prepareContext && description.memory === "enabled") trace.memory = "recovery";
+      if (prepareContext) context = await prepareContext(context, model, (prompt, guidance, prepared = context, stats) => {
+        injected = prompt;
+        hint = guidance;
+        Object.assign(trace, stats);
         memory = measureMemory(prepared, prompt, guidance);
       });
       const inputEstimate = tokenEstimate(context, model);
       const ticket = await reserve("model", randomUUID(), null, inputEstimate, options?.maxTokens ?? model.maxTokens);
       return (async function* () {
+        const began = performance.now();
+        lastTicket = ticket;
+        compression = undefined;
+        trace.outputLimit = ticket.maxTokens;
         let terminal = false;
         let started = false;
         try {
           const source = stream(model, context, {
             ...options,
             maxTokens: ticket.maxTokens,
+            async onPayload(payload, providerModel) {
+              const final = await options?.onPayload?.(payload, providerModel) ?? payload;
+              try {
+                Object.assign(trace, payloadTrace(final, injected, hint));
+              } catch { console.warn("Context counters unavailable"); }
+              return final;
+            },
             async transformHeaders(headers) {
               const transformed = await options?.transformHeaders?.(headers) ?? headers;
               await authorize?.();
               signal?.throwIfAborted();
               if (!started) await start(client, ticket);
               started = true;
+              trace.stage = "sent";
               return transformed;
             },
           });
@@ -136,16 +188,30 @@ export function createUsageMeter(client, kind, run) {
               const estimated = observed === null && event.type === "done" ? inputEstimate + tokenEstimate(message.content, model) : null;
               await settle(ticket, event.type === "done" ? "completed" : started ? "unknown" : "failed", observed, estimated, memory);
               terminal = true;
+              if (observed !== null) {
+                trace.input = message.usage.input;
+                trace.cached = (message.usage.cacheRead ?? 0) + (message.usage.cacheWrite ?? 0);
+                trace.output = message.usage.output;
+              }
+              if (event.type === "error") trace.failure = failureReason(message, signal);
+              await record(ticket, trace, began);
               if (started && !signal?.aborted) await observeConnector(client, run.model, event.type === "done");
             }
             yield event;
           }
+        } catch (error) {
+          trace.failure = failureReason(error, signal);
+          throw error;
         } finally {
-          if (!terminal) await settle(ticket, started ? "unknown" : "failed", null, null, memory);
+          if (!terminal) {
+            await settle(ticket, started ? "unknown" : "failed", null, null, memory);
+            trace.failure ??= signal?.aborted ? "aborted" : "failed";
+            await record(ticket, trace, began);
+          }
         }
       })();
     }, undefined, options?.signal);
   }
 
-  return { tool, wrapTool, modelStream, check, get failure() { return blocked; } };
+  return { tool, wrapTool, modelStream, check, compaction, flushCompression, describe(value) { description = value; }, get failure() { return blocked; } };
 }

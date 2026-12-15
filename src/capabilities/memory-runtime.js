@@ -1,3 +1,4 @@
+import { memoryTrace } from "../usage/context-trace.js";
 import { impersonalQuestion } from "./memory-relevance.js";
 import { activeTools } from "../usage/memory.js";
 import Type from "typebox";
@@ -112,22 +113,22 @@ function boundSearch(args) {
     ? { ...args, limit: searchLimit } : args;
 }
 
-const disabled = { tools: [], context: { refs: [], stamp: null } };
+const disabled = reason => ({ tools: [], context: { refs: [], stamp: null }, diagnostics: { memory: reason } });
 
 const recallBudget = 80;
 
 export async function prepareMemory(run, topic, writable, checkpoint) {
-  if (run.temporary || run.project_id === undefined) return disabled;
+  if (run.temporary || run.project_id === undefined) return disabled(run.temporary ? "temporary" : "disabled");
   let timer;
   try {
     return await Promise.race([
       loadMemory(run, topic, writable, checkpoint, performance.now() + recallBudget),
-      new Promise((resolve) => { timer = setTimeout(() => resolve(disabled), recallBudget); }),
+      new Promise((resolve) => { timer = setTimeout(() => resolve(disabled("timeout")), recallBudget); }),
     ]);
   } catch {
     // A corrupt file or unavailable store must never widen scope or block a new chat.
     console.warn("Memory lookup unavailable");
-    return disabled;
+    return disabled("failed");
   } finally {
     clearTimeout(timer);
   }
@@ -135,8 +136,10 @@ export async function prepareMemory(run, topic, writable, checkpoint) {
 
 async function loadMemory(run, topic, writable, checkpoint, deadline) {
   const workspace = run.workspace_id;
-  const snapshot = await recallForRun(workspace, run.project_id, run.model, deadline);
-  if (!snapshot || performance.now() >= deadline) return disabled;
+  let reason = "timeout";
+  const snapshot = await recallForRun(workspace, run.project_id, run.model, deadline, value => { reason = value; });
+  if (performance.now() >= deadline) return disabled("timeout");
+  if (!snapshot) return disabled(reason);
   const { items, settings } = snapshot;
   const managing = /(?:搜索|查询|列出|管理|编辑|修改|查看|删除|写入|保存).{0,8}记忆|请记住|\b(?:search|list|edit|manage|show|delete)\b[\w ]{1,12}\bmemor(?:y|ies)\b/iu.test(topic);
   const intent = memoryIntent(topic);
@@ -149,8 +152,9 @@ async function loadMemory(run, topic, writable, checkpoint, deadline) {
   const [vectors] = scopeKey && process.env.MEMORY_VECTOR_SOCKET && plan.needsVectors
     ? await vectorScores([topic], visible, scopeKey, Math.min(24, deadline - performance.now() - 10))
     : [];
-  const selection = selectRanked(plan.rank(vectors));
-  if (performance.now() >= deadline) return disabled;
+  const ranked = plan.rank(vectors);
+  const selection = selectRanked(ranked);
+  if (performance.now() >= deadline) return disabled("timeout");
   if (run.project_id) selection.files.project ??= {};
   const endpoint = memoryEndpoint(run.model);
   const stamp = digest(JSON.stringify([endpoint, settings.version, run.project_id]));
@@ -266,6 +270,7 @@ async function loadMemory(run, topic, writable, checkpoint, deadline) {
       const failed = !managing && messages.slice(messages.findLastIndex(m => m.role === "user") + 1)
         .some(m => m.role === "toolResult" && m.isError && ["memory_search", "memory_read"].includes(m.toolName));
       const empty = !managing && (!items.length || missed);
+      const original = request;
       request = remainingTools(request, general || overrides || empty || failed);
       const canGuide = writable && (failed || empty || overrides || activeTools(request).some((t) => t.name === "memory_search")) &&
         model.contextWindow - tokenEstimate(request, model) > 1024;
@@ -278,7 +283,11 @@ async function loadMemory(run, topic, writable, checkpoint, deadline) {
       const guidance = canGuide ? hint + automatic : "";
       const base = guidance ? { ...request, systemPrompt: (request.systemPrompt ?? "") + guidance } : request;
       const { prompt, refs } = fitMemory(selection.values, base, model);
-      measure?.(prompt, guidance, request);
+      measure?.(prompt, guidance, request, {
+        included: refs.length,
+        notes: memoryTrace(items, visible, ranked, selection.refs, refs, overrides),
+        removedTools: original === request ? 0 : Math.max(0, activeTools(original).length - activeTools(request).length),
+      });
       if (first && record && !run.memory_context && refs.length) {
         context.refs = refs;
         await record(context);
@@ -288,6 +297,8 @@ async function loadMemory(run, topic, writable, checkpoint, deadline) {
     };
   }
   return { tools, context, files: selection.files, guard, review, bind,
+    diagnostics: { memory: overrides ? "override" : "enabled", eligible: items.length,
+      visible: visible.length, ranked: ranked.length, selected: selection.values.length },
     checkpoint: () => ({ searches, reads }) };
 }
 

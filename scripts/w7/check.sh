@@ -39,6 +39,7 @@ node src/database/setup.js migrate
 for account in a b owner-a;do
   printf '%s\n' "$W7_TEST_PASSWORD" | node src/database/setup.js create-account "$account@example.test"
 done
+printf '%s\n' "$W7_TEST_PASSWORD" | node src/database/setup.js create-admin trace@example.test
 node scripts/w7/integration.mjs
 DATABASE_URL="$W7_WEB_URL" node node_modules/next/dist/bin/next start -H 127.0.0.1 -p 39541 >"$stage/web.log" 2>&1 &
 web=$!

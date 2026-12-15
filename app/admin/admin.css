@@ -222,3 +222,12 @@
 .memory-comparison select { display: block; width: 100%; margin: 6px 0 10px; background: white; border: 1px solid var(--admin-line); border-radius: 6px; min-height: 38px; }
 .memory-results { overflow-x: auto; }
 .memory-results table { min-width: 660px; }
+
+.context-trace { margin: 22px 0; border-block: 1px solid var(--admin-line); padding: 18px 0; }
+.context-trace details { margin-top: 10px; border-radius: 8px; background: var(--admin-bg); padding: 12px 15px; overflow-wrap: anywhere; }
+.context-trace summary { cursor: pointer; font-weight: 600; }
+.context-trace strong { color: var(--admin-danger); }
+.context-trace p { margin-top: 7px; color: var(--admin-muted); line-height: 1.6; }
+.context-bar { height: 10px; border-radius: 6px; display: flex; overflow: hidden; margin: 14px 0 10px; }
+.context-values { display: flex; flex-wrap: wrap; gap: 7px 16px; font-size: 13px; }
+.context-values i { display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 5px; }

@@ -6,7 +6,8 @@ import { once } from "node:events";
 import { setTimeout as delay } from "node:timers/promises";
 import { replaceSource, settingsFor, testApi, until } from "./local-http.mjs";
 
-const api = await testApi();
+let ordinary;
+const api = await testApi(cookie => { ordinary = cookie; });
 const url = new URL(process.env.DATABASE_URL);
 assert.equal(url.hostname, "127.0.0.1");
 assert.equal(url.port, process.env.W7_DB_PORT);
@@ -168,6 +169,7 @@ try {
   assert.equal(JSON.parse(calls[1].text).filter((m) => m.role === "tool").length, 1);
   assert.match(calls[2].text, /损坏另计/);
   assert.deepEqual(calls[0].names.sort(), ["kb_list", "kb_read", "kb_search"]);
+  await verifyTrace(r.id);
   const ref = { runId: r.id, id: "K1" };
   assert.match((await api(path + "citation", ref)).blocks[0].body, /温控特例/);
   await api(path + "citation", { ...ref, id: "K2x" }, 404);
@@ -359,4 +361,85 @@ try {
   server.close();
   await owner.end();
   await api(path + "remove", {});
+}
+
+async function verifyTrace(runId) {
+  const origin = process.env.BETTER_AUTH_URL;
+  const login = await fetch(origin + "/api/admin/auth/sign-in/email", {
+    method: "POST", headers: { origin, "content-type": "application/json" },
+    body: JSON.stringify({ email: "trace@example.test", password: process.env.W7_TEST_PASSWORD }),
+  });
+  assert.equal(login.status, 200);
+  const cookie = login.headers.getSetCookie().map(s => s.split(";")[0]).join("; ");
+  const link = origin + "/admin/runs?workspace=" + workspace + "&kind=chat&run=" + runId;
+  const page = await fetch(link, { headers: { cookie } });
+  assert.equal(page.status, 200);
+  const html = await page.text();
+  assert.ok(html.includes("上下文诊断") && html.includes("系统提示") && html.includes("工具结果"));
+  assert.doesNotMatch(html, /温控特例|损坏另计|冷链如何处理|service\.md/);
+  const response = await fetch(link, { redirect: "manual" });
+  assert.equal(response.status, 307);
+  assert.equal((await fetch(link, { redirect: "manual", headers: { cookie: ordinary } })).status, 307);
+  const permissions = await owner.query(`SELECT
+    has_function_privilege('workbench_web','workbench_scope.record_context(uuid,jsonb)','EXECUTE') AS write,
+    has_function_privilege('workbench_worker','workbench_admin.run_context(text,uuid,text,uuid)','EXECUTE') AS read`);
+  assert.deepEqual(permissions.rows[0], { write: false, read: false });
+  for (const data of [{ prompt: "secret" }, { notes: [["deadbeef","secret"]] }, { failure: "secret" }]) {
+    await assert.rejects(owner.query("SELECT workbench_scope.record_context($1,$2)", [randomUUID(),data]), {code:"22023"});
+  }
+  const sql = "SELECT item FROM workbench_admin.run_context($1,$2,'chat',$3) item";
+  const token = (await owner.query("SELECT token FROM admin_session ORDER BY \"expiresAt\" DESC LIMIT 1")).rows[0].token;
+  await assert.rejects(owner.query(sql, ["invalid", workspace, runId]));
+  assert.equal((await owner.query(sql, [token, randomUUID(), runId])).rowCount, 0);
+  const start = performance.now();
+  const { rows } = await owner.query(sql, [token, workspace, runId]);
+  const ms = performance.now() - start;
+  const blocks = rows[0].item.sources.blocks;
+  assert.equal(blocks.length, 2);
+  assert.equal(blocks[0].id, "K1");
+  assert.equal(blocks[0].cited, true);
+  assert.match(html, /已引用/);
+  assert.doesNotMatch(JSON.stringify(rows), /温控特例|损坏另计|冷链如何处理|service\.md/);
+  const models = rows.map(row => row.item).filter(row => row.metric === "model");
+  assert.equal(models.length, 3);
+  for (const [i, item] of models.entries()) {
+    assert.equal(item.trace.messages, JSON.parse(calls[i].text).length);
+    assert.equal(item.trace.tools, calls[i].names.length);
+    assert.equal(item.trace.memory, "strict");
+    assert.ok(item.trace.elapsed >= 0 && item.trace.systemTokens > 0);
+  }
+  assert.equal(models[2].trace.evidence, 2);
+  assert.equal(models[2].trace.expansions, 1);
+  assert.ok(models[2].trace.resultTokens > 0);
+  assert.ok(rows.some(({item}) => item.tool === "kb_read" && item.trace.elapsed >= 0));
+  const connection = await owner.connect();
+  try {
+    // Replay a write under a savepoint. Never replace a real observation.
+    await connection.query("BEGIN");
+    await connection.query("SELECT set_config('workbench.workspace',$1,true)", [workspace]);
+    const { rows: [ticket] } = await connection.query(`
+      UPDATE workbench_usage.ledger SET context_trace=NULL WHERE run_id=$1 AND metric='model' RETURNING id`, [runId]);
+    const sample = { ...models[0].trace, notes: [["01234567","included"]] };
+    const write = "SELECT workbench_scope.record_context($1,$2)";
+    const times = [];
+    for (let i = 0; i < 50; i++) {
+      await connection.query("SAVEPOINT snapshot");
+      const t = performance.now();
+      await connection.query(write, [ticket.id, sample]);
+      times.push(performance.now()-t);
+      if (i === 0) {
+        await connection.query(write, [ticket.id, { compression:"threshold",compressionState:"completed",discardedMessages:3 }]);
+        const { rows: [stored] } = await connection.query("SELECT context_trace FROM workbench_usage.ledger WHERE id=$1",[ticket.id]);
+        assert.equal(stored.context_trace.discardedMessages,3);
+        assert.deepEqual(stored.context_trace.notes,sample.notes);
+      }
+      await connection.query("ROLLBACK TO snapshot");
+      await connection.query("RELEASE snapshot");
+    }
+    times.sort((a,b) => a-b);
+    console.log("Context diagnostics checked", { calls: models.length, rows: rows.length, readMs:ms, writeP95:times[47] });
+  } finally {
+    await connection.query("ROLLBACK");
+    connection.release();
+  }
 }
