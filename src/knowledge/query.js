@@ -58,6 +58,11 @@ export async function readBlocks(workspace, ref, radius = 0) {
   };
 }
 
+const exceptionTerms = new Set(["例外", "特例", "除外", "豁免", "exception", "exceptions"]);
+export function asksForException(query) {
+  return terms(query).some(token => exceptionTerms.has(token));
+}
+
 export async function rank(workspace, ids, query) {
   if (typeof query !== "string" || !query.trim() || query.length > 3000)
     throw new RequestError("invalidKnowledge", 400);
@@ -78,6 +83,7 @@ export async function rank(workspace, ids, query) {
   );
   if (rows.length > 30000) throw new RequestError("narrowQuery", 413);
   const scores = bm25(rows, query, rows[0]?.total, rows[0]?.avg);
+  const requested = tokens.filter(token => exceptionTerms.has(token));
   return rows
     .map(({ collection_id, document_id, revision_id, ordinal }, i) => ({
       collection_id,
@@ -85,6 +91,7 @@ export async function rank(workspace, ids, query) {
       revision_id,
       ordinal,
       score: scores[i],
+      ...(requested.some(token => Object.hasOwn(rows[i].terms, token)) && { exception: true }),
     }))
     .sort((a, b) => b.score - a.score);
 }

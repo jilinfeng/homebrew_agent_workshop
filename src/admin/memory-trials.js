@@ -7,6 +7,15 @@ export async function memoryTrials({ token }) {
   return rows.map(row => row.trial);
 }
 
+export async function memoryTrialDiagnostics({ token }, workspace) {
+  const { rows: [{ snapshot }] } = await database().query(
+    "SELECT workbench_admin.memory_trial_diagnostics($1,$2,$3,$4) snapshot",
+    [token, checkedId(workspace), process.env.MEMORY_ISOLATED_MODELS === "1",
+      process.env.MEMORY_SEMANTIC === "1" && process.env.MEMORY_EXPAND_BATCH === "1"]);
+  if (!snapshot) throw new RequestError("trialUnavailable", 404);
+  return snapshot;
+}
+
 export async function requestMemoryTrial({ token }, input) {
   const { workspace, project, idle, account, scope } = input ?? {};
   for (const [value, max] of [[idle, 1800], [account, 21600], [scope, 43200]]) {

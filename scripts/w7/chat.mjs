@@ -74,6 +74,15 @@ const server = createServer(async (req, res) => {
   } else if (!id && !toolData.length) invoke("kb_search", { query: "冷链" });
   else if (id && toolData.length < 2 && !toolData.join().includes("K1"))
     invoke("kb_search", { queryId: id, keywords: ["温控特例", "免收"] });
+  else if (prompt.includes("寄存规则")) {
+    // A model fixture can only cite codes actually supplied by the runtime.
+    const evidence = toolData.flatMap(data => JSON.parse(data).evidence ?? []);
+    const general = evidence.find(item => item.text.includes("寄存期限七天"));
+    const special = evidence.find(item => item.text.includes("冷藏品限一天"));
+    send({ content: general ? "普通寄存七天 [" + general.id + "]。" +
+      (special ? "冷藏品限一天 [" + special.id + "]。" : "冷藏品例外依据不足。") : "依据不足" });
+    send({}, "stop");
+  }
   else if (prompt.includes("展开") && toolData.length < 2) invoke("kb_read", { codes: ["K1"] });
   else if (prompt.includes("联验产物") && toolData.length === 2)
     invoke("publish_artifact", { name: "evidence.md", content: "温控特例免收服务费。" });
@@ -272,6 +281,37 @@ try {
   await ask("关闭后继续", { mode: "off" }, session);
   assert.ok(!calls.at(-1).text.includes("温控特例"));
   assert.ok(!calls.at(-1).names.includes("kb_search"));
+  const library = (await api("knowledge/create", { name: "寄存规则验证" })).id;
+  const root = "knowledge/" + library + "/";
+  const scope = { mode: "only", ids: [library] };
+  const query = "寄存规则规定的期限是多少？冷藏品有什么例外？";
+  const options = { ...settings, name: "寄存规则验证" };
+  await api(root + "settings", await settingsFor(api, library, options));
+  async function upload(file, text, total) {
+    await api(root + "upload?path=" + file, Buffer.from(text));
+    await until(async () => (await api("knowledge/list")).some(c =>
+      c.id === library && c.ready === total && !c.pending && !c.running));
+  }
+  try {
+    await upload("general.md", "# 寄存规则\n寄存期限七天。", 1);
+    const partial = await ask(query, scope);
+    assert.match(partial.answer, /例外依据不足/);
+    assert.equal(partial.knowledgeRefs.filter(r => r.cited).length, 1);
+    await upload("exceptions.md", "# 特殊品类\n例外条款。冷藏品限一天。", 2);
+    const both = await ask(query, scope);
+    const cited = both.knowledgeRefs.filter(r => r.cited);
+    assert.equal(cited.length, 2);
+    assert.match(both.answer, /普通寄存七天.*冷藏品限一天/);
+    for (const source of cited) {
+      const page = await api(root + "citation", { runId: both.id, id: source.id });
+      assert.match(page.blocks[0].body, source.path.endsWith("exceptions.md") ? /冷藏品限一天/ : /寄存期限七天/);
+    }
+    await api(root + "settings", await settingsFor(api, library, { ...options, enabled: false }));
+    for (const source of cited) await api(root + "citation", { runId: both.id, id: source.id }, 404);
+    console.log("Cross-document rule, exception, missing evidence and revoked citations passed");
+  } finally {
+    await api(root + "remove", {});
+  }
   console.log(
     "W7.5 automation, revocation, billing, inventory, download, Pi tool, expansion, forged ID, automatic, temporary, timeout, cancel, approval, stale citation, replay passed",
     calls.length

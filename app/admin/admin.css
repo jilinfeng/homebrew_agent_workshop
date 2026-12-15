@@ -210,3 +210,15 @@
 .trial-controls label { display: grid; gap: 6px; max-width: 100%; font-size: 14px; }
 .trial-controls select { max-width: 100%; min-width: 0; min-height: 38px; border: 1px solid var(--admin-line); background: white; border-radius: 6px; }
 .trial-controls input { width: 9rem; }
+.trial-diagnostics { margin-top: 14px; padding: 14px 16px; border-radius: 8px; background: var(--admin-bg); font-size: 14px; }
+.trial-diagnostics .admin-detail-header { flex-wrap: wrap; }
+.trial-diagnostics small { color: var(--admin-muted); }
+.trial-diagnostics dl { margin: 12px 0; padding-top: 10px; }
+.trial-diagnostics dd { font-size: 18px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.trial-batch { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-bottom: 10px; }
+.trial-blocked { color: var(--admin-danger); }
+.memory-comparison { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,330px),1fr)); gap: 16px; margin: 16px 0; }
+.memory-comparison > div { min-width: 0; background: var(--admin-bg); border-radius: 8px; padding: 14px; font-size: 14px; line-height: 1.8; }
+.memory-comparison select { display: block; width: 100%; margin: 6px 0 10px; background: white; border: 1px solid var(--admin-line); border-radius: 6px; min-height: 38px; }
+.memory-results { overflow-x: auto; }
+.memory-results table { min-width: 660px; }

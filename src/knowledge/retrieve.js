@@ -84,6 +84,12 @@ export function fuse(base, extra, chosen = [], route = "improved") {
   }
   if (route === "improved") {
     pick(base[0], 1);
+    // When the question explicitly asks for an exception, keep both sides
+    // of the rule before synonym boosts crowd out a less common clause.
+    if (base.some(row => row.exception)) {
+      pick(base.find(row => row.exception), 3);
+      pick(base.find(row => !row.exception), 3);
+    }
     for (const row of extra) {
       if (selected.size >= 4) break;
       pick(row, 1);
