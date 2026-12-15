@@ -95,7 +95,7 @@ test("a title match cannot replace a stronger passage in the same file", () => {
 test("multi-document retrieval preserves close alternatives under the seven block limit", () => {
   const hit = (id, ordinal, score) => ({ document_id: id, revision_id: id, ordinal, score });
   const raw = Array.from({ length: 7 }, (_, i) => hit(String(i), 0, 1));
-  const rows = fuse([...raw, hit("manual", 3, .5), hit("manual", 4, .49), hit("manual", 2, .48)], raw, ["0", "manual"]);
+  const rows = fuse([...raw, hit("manual", 3, .5), hit("manual", 2, .49), hit("manual", 4, .48)], raw, ["0", "manual"]);
   assert.equal(rows.length, 7);
   assert.deepEqual(rows.filter(r => r.document_id === "manual").map(r => r.ordinal), [3, 2]);
 });
@@ -111,4 +111,17 @@ test("a comparison includes both section openings even if a later example ranks 
   const result = fuse(raw, extra, ["1"]);
   assert.equal(result.length, 7);
   assert.deepEqual(result.filter(row => row.document_id === "terms").map(row => row.ordinal), [18, 2, 14]);
+});
+
+test("a highly ranked example keeps the opening rule even without a document boost", () => {
+  const hit = (id, ordinal, score) => ({ document_id: id, revision_id: id, ordinal, score });
+  const example = { ...hit("guide", 8, 1), followsOpening: true };
+  const other = Array.from({ length: 7 }, (_, i) => hit(String(i), 0, .95));
+  const result = fuse([example, ...other], [example, ...other, hit("guide", 7, .3)]);
+  assert.deepEqual(result.filter(row => row.document_id === "guide").map(row => row.ordinal), [8, 7]);
+  const alternatives = [hit("1", 0, .6), hit("1", 1, .59), hit("2", 0, .6), hit("2", 1, .59), hit("3", 0, .6)];
+  const crowded = fuse([example, ...alternatives], [example, ...alternatives, hit("guide", 7, .3),
+    { ...hit("extra", 1, .2), section: true }], ["1", "2", "3"]);
+  assert.ok(!crowded.some(row => row.document_id === "guide" && row.ordinal === 7));
+  assert.ok(result.length <= 7);
 });

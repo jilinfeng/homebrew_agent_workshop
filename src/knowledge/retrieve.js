@@ -99,6 +99,13 @@ export function fuse(base, extra, chosen = [], route = "improved") {
       pick(row, 3);
       if (++sections === 2) break;
     }
+    // An example just after a section opening may rely on its preconditions.
+    for (const id of top.slice(0, 2)) {
+      if (selected.size >= 5) break; // Leave two slots for other high-scoring hits.
+      const lead = order.find(row => row.document_id === id);
+      if (lead.followsOpening && selected.has(keyOf(lead)))
+        pick(merged.get(keyOf({ ...lead, ordinal: lead.ordinal - 1 })), 2);
+    }
     // Multi-source questions often need the rule next to an example. Keep a
     // second comparably strong hit per selected file within the same budget.
     if (chosen.length > 1) {
@@ -106,9 +113,7 @@ export function fuse(base, extra, chosen = [], route = "improved") {
         const matches = order.filter(row => row.document_id === id);
         if (matches.length > 1 && matches[1].score >= 0.9 * matches[0].score) {
           pick(matches[0], 2);
-          // Prefer the preceding explanation when it is nearly tied with the runner-up.
-          const preceding = matches.find(r => r.ordinal === matches[0].ordinal - 1);
-          pick(preceding?.score >= 0.9 * matches[1].score ? preceding : matches[1], 2);
+          pick(matches[1], 2);
         }
       }
     }

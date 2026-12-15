@@ -95,6 +95,13 @@ export async function rank(workspace, ids, query, { sections = false } = {}) {
   const scores = bm25(rows, query, rows[0]?.total, rows[0]?.avg);
   const normalized = sections && query.normalize("NFKC").toLowerCase();
   const requested = tokens.filter(token => exceptionTerms.has(token));
+  // SQL returns matching blocks in document order, before scoring. A gap
+  // between ordinals must never be treated as an adjacent passage.
+  function continues(i) {
+    const prev = rows[i - 1], row = rows[i];
+    return prev && prev.document_id === row.document_id && prev.ordinal + 1 === row.ordinal &&
+      prev.heading === row.heading;
+  }
   return rows
     .map(({ collection_id, document_id, revision_id, ordinal }, i) => ({
       collection_id,
@@ -102,10 +109,10 @@ export async function rank(workspace, ids, query, { sections = false } = {}) {
       revision_id,
       ordinal,
       score: scores[i],
-      // Rows are in document order here. Reserve the opening block, not a
-      // later example that happens to repeat more of the search terms.
       ...(sections && sectionMatch(rows[i].heading, normalized,
-        rows[i - 1]?.document_id === document_id ? rows[i - 1].heading : undefined) && { section: true }),
+        continues(i) ? rows[i - 1].heading : undefined) && { section: true }),
+      ...(sections && rows[i].heading?.includes(" / ") && continues(i) && !continues(i - 1) &&
+        { followsOpening: true }),
       ...(requested.some(token => Object.hasOwn(rows[i].terms, token)) && { exception: true }),
     }))
     .sort((a, b) => b.score - a.score);
