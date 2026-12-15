@@ -211,6 +211,13 @@ async function verifyTrialPanel() {
       select.dispatchEvent(new Event("change", { bubbles: true }));
       return document.querySelector(".trial-diagnostics")?.innerText.includes("平台整理次数已用完");
     })()`), "platform diagnosis");
+    assert.match(await evaluate('document.querySelector(".memory-results").innerText'), /转为通过/);
+    await evaluate(`(() => {
+      const target = document.querySelectorAll(".memory-comparison select")[1];
+      target.selectedIndex = 1;
+      target.dispatchEvent(new Event("change", { bubbles: true }));
+    })()`);
+    await wait(() => evaluate('document.querySelector(".memory-results").innerText.includes("退步")'), "reverse comparison");
     const panel = await evaluate('document.querySelector(".trial-diagnostics").innerText');
     assert.match(panel, /0 \/ 30/);
     assert.match(panel, /预计最早可重试/);
@@ -233,7 +240,12 @@ async function dispatch(run, first = false) {
     await db.query(`UPDATE "user" SET email='memory-eval-owner-a@example.test'
       WHERE id=(SELECT user_id FROM p1_workspaces WHERE id=$1)`, [workspaceId]);
     const page = await fetch(env.P5_TEST_URL + "/admin/evaluations", { headers: { cookie: admin } });
-    assert.ok((await page.text()).includes("记忆整理评测"));
+    const html = await page.text();
+    assert.ok(html.includes("记忆整理评测") && html.includes("记忆评测对照"));
+    const reportsUrl = env.P5_TEST_URL + "/api/admin/operations/evaluations";
+    assert.equal((await fetch(reportsUrl, { headers: { cookie } })).status, 401);
+    const reports = await (await fetch(reportsUrl, { headers: { cookie: admin } })).json();
+    assert.deepEqual(reports.items.map(r => [r.mode,r.cases.length]), [["production",24],["local",24]]);
     const { items } = await (await fetch(trialUrl, { headers: { cookie: admin } })).json();
     assert.equal(items.length, 1);
     assert.equal(items[0].workspace, workspaceId);
