@@ -205,27 +205,58 @@ async function verifyTrialPanel() {
     }
     await call("Page.navigate", { url: env.P5_TEST_URL + "/admin/evaluations" });
     await wait(() => evaluate(`(() => {
-      const select = document.querySelector(".trial-controls select");
+      const select = document.querySelector("form.trial-controls select");
       if (!select) return false;
       select.selectedIndex = 1;
       select.dispatchEvent(new Event("change", { bubbles: true }));
       return document.querySelector(".trial-diagnostics")?.innerText.includes("平台整理次数已用完");
     })()`), "platform diagnosis");
-    assert.match(await evaluate('document.querySelector(".memory-results").innerText'), /转为通过/);
-    await evaluate(`(() => {
-      const target = document.querySelectorAll(".memory-comparison select")[1];
-      target.selectedIndex = 1;
-      target.dispatchEvent(new Event("change", { bubbles: true }));
-    })()`);
-    await wait(() => evaluate('document.querySelector(".memory-results").innerText.includes("退步")'), "reverse comparison");
+    const select = async (selector,index) => {
+      await evaluate(`(() => {
+        const el = document.querySelector('${selector}');
+        el.selectedIndex = ${index};
+        el.dispatchEvent(new Event("change",{bubbles:true}));
+      })()`);
+    };
+    const result = text => wait(()=>evaluate(`document.querySelector(".memory-results")?.innerText.includes(${JSON.stringify(text)})`),text);
+    const target = ".memory-comparison > div:first-child select";
+    const base = ".memory-comparison > div:last-child select";
+    assert.equal(await evaluate(`document.querySelector('${base}').value`),"");
+    await result("前置失败");
+    await select(target,1);
+    await wait(()=>evaluate('document.querySelector(".memory-comparison").innerText.includes("12/12")'),"full memory");
+    await select(base,2);
+    await result("改善");
+    await result("退步");
+    await evaluate('document.querySelector(".memory-results thead input").click()');
+    await wait(()=>evaluate('!!document.querySelector(".eval-actions textarea")'),"retest plan");
+    const plan = JSON.parse(await evaluate('document.querySelector(".eval-actions textarea").value'));
+    assert.deepEqual(plan.items,["01-basic","04-semantic"]);
+    await select(target,2);
+    await wait(()=>evaluate(`!document.querySelector(".eval-actions textarea") && document.querySelector('${base}').value === ""`),"reset on batch change");
     const panel = await evaluate('document.querySelector(".trial-diagnostics").innerText');
     assert.match(panel, /0 \/ 30/);
     assert.match(panel, /预计最早可重试/);
     await evaluate(`document.querySelector(".trial-diagnostics").dataset.stale = "yes";
-      document.querySelector(".trial-controls").closest("section").querySelector(".admin-secondary").click()`);
+      document.querySelector("form.trial-controls").closest("section").querySelector(".admin-secondary").click()`);
     await wait(() => evaluate('document.querySelector(".trial-diagnostics:not([data-stale])")?.innerText.includes("0 / 30")'),
       "read-only refresh");
     assert.ok(await evaluate('document.querySelector(".trial-diagnostics").getBoundingClientRect().right <= innerWidth'));
+    await evaluate(`document.querySelector(".eval-tabs a[href$=knowledge]").click()`);
+    await result("未读齐");
+    await wait(()=>evaluate('document.querySelector(".memory-comparison").innerText.includes("8,473")'),"W7 summary");
+    await select(base,1);
+    await result("引用改善");
+    await result("读取退步");
+    await select(".eval-report .trial-controls select",3);
+    await wait(()=>evaluate('document.querySelectorAll(".memory-results tbody tr").length === 1'),"only regression");
+    await evaluate('document.querySelector(".memory-results thead input").click()');
+    await wait(()=>evaluate('!!document.querySelector(".eval-actions textarea")'),"W7 retest plan");
+    assert.deepEqual(JSON.parse(await evaluate('document.querySelector(".eval-actions textarea").value')).items,["32"]);
+    for (const width of [390,1280]) {
+      await call("Emulation.setDeviceMetricsOverride",{width,height:850,deviceScaleFactor:1,mobile:width===390});
+      assert.ok(await evaluate('document.documentElement.scrollWidth <= innerWidth && document.querySelector(".eval-report").scrollWidth <= document.querySelector(".eval-report").clientWidth'));
+    }
   });
 }
 
@@ -245,7 +276,12 @@ async function dispatch(run, first = false) {
     const reportsUrl = env.P5_TEST_URL + "/api/admin/operations/evaluations";
     assert.equal((await fetch(reportsUrl, { headers: { cookie } })).status, 401);
     const reports = await (await fetch(reportsUrl, { headers: { cookie: admin } })).json();
-    assert.deepEqual(reports.items.map(r => [r.mode,r.cases.length]), [["production",24],["local",24]]);
+    assert.deepEqual(reports.items.map(r => [r.mode,r.cases.length]), [["local",40],["local",40],["production",24],["local",24],["local",24],["mock",40],["mock",24]]);
+    const [kb,memoryMock] = reports.items.slice(-2);
+    assert.deepEqual(kb.cases.filter(c=>c.status!=="pending").map(c=>[c.id,c.read,c.cited]),
+      [["24",true,true],["32",false,false]]);
+    assert.deepEqual(memoryMock.cases.filter(c=>c.status!=="pending").map(c=>[c.id,c.arm,c.status]),
+      [["02","basic","precondition"],["02","semantic","passed"]]);
     const { items } = await (await fetch(trialUrl, { headers: { cookie: admin } })).json();
     assert.equal(items.length, 1);
     assert.equal(items[0].workspace, workspaceId);

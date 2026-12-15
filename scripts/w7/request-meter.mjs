@@ -45,7 +45,14 @@ globalThis.fetch = async (input, options) => {
   if (url.hostname === "127.0.0.1") return original(input, { ...options, redirect: "error" });
   if (!endpoints.includes(url.href)) throw Error("Evaluation endpoint mismatch");
   reserve(url.hostname);
-  const response = await original(input, { ...options, redirect: "error" });
+  let response;
+  try {
+    response = await original(input, { ...options, redirect: "error" });
+  } catch (error) {
+    // The provider may already have accepted the request. Do not spend a new slot.
+    writeFileSync(stop, "unknown", { mode: 0o600 });
+    throw error;
+  }
   if (!response.ok) {
     const error = await response
       .clone()

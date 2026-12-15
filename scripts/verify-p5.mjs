@@ -338,9 +338,13 @@ const { id: scheduleId } = await json(`${automations}/tasks`, {
   data: { id: randomUUID(), title: "Service-owned schedule", kind: "once", model: "qwen",
     fireAt: new Date(Date.now() + 7000).toISOString(), scriptId: "text-summary", scriptInput: "same-name.txt" },
 });
+// Use a single future occurrence. A real Worker poll crossing a minute during
+// setup must not create an unrelated occurrence in this concurrency assertion.
+const cronMinute = Math.floor(Date.now() / 60000) * 60000 + 5 * 60000;
 const { id: cronId } = await json(`${automations}/tasks`, {
   ...ownerB, expect: 201,
-  data: { id: randomUUID(), title: "Service-owned Cron", kind: "cron", cron: "* * * * *", model: "qwen",
+  data: { id: randomUUID(), title: "Service-owned Cron", kind: "cron", timezone: "UTC",
+    cron: new Date(cronMinute).getUTCMinutes() + " * * * *", model: "qwen",
     scriptId: "text-summary", scriptInput: "same-name.txt" },
 });
 
@@ -358,7 +362,7 @@ try {
     import { dispatchCronTasks } from "./src/automations/tasks.js";
     const queue = await automationBoss().start();
     try {
-      const minute = Math.floor(Date.now() / 60000) * 60000 + 60000;
+      const minute = ${cronMinute};
       const previous = new Date(minute - 1000);
       const now = new Date(minute);
       await Promise.all([dispatchCronTasks(queue, previous, now), dispatchCronTasks(queue, previous, now)]);
@@ -413,6 +417,7 @@ try {
     (runs) => runs.some(({ status }) => status === "completed"));
   assert.equal(cron.length, 1, "Concurrent Cron dispatch must enqueue a single occurrence");
   assert.equal(cron[0].source, "cron");
+  assert.equal(Date.parse(cron[0].scheduled_for), cronMinute);
   await http(`${automations}/tasks/${cronId}/pause`, { ...ownerB, data: {} });
   console.log("Worker chat continuation, SSE replay and cancellation, artifacts, idempotent manual runs, one-time and Cron schedules passed");
   const authenticateOperator = async () => {

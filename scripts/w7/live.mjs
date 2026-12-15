@@ -86,6 +86,7 @@ with open_verified(ARCHIVES/"W7-GLM.zip") as z:
       [id]
     );
     assert.equal(sources.length, library.ready);
+    assert(sources.every(s => typeof s.hash === "string" && /^[0-9a-f]{64}$/.test(s.hash)), "Missing document hash");
     const wiki = await api(root + "wiki");
     const assist = operation === "C";
     assert.equal(Boolean(wiki.state?.enabled && wiki.state?.assist && wiki.canAssist), assist, "Wiki arm mismatch");
@@ -116,6 +117,8 @@ with open_verified(ARCHIVES/"W7-GLM.zip") as z:
       dataset,
       id,
       corpus: hash(sources),
+      // Independent of revision IDs generated when importing a fresh library.
+      corpusContent: hash(sources.map(s => [s.path, s.hash]).sort(([a],[b]) => a < b ? -1 : a > b ? 1 : 0)),
       questions: hash(questions),
       model: profile.id,
       endpoint: hash(profile.baseUrl),
