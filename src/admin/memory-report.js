@@ -11,33 +11,44 @@ export function memoryReport(input) {
   const { suite, version, revision, mode, batch, model, cases } = input;
   check(suite === memorySuite && typeof version === "string" && /^v\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(version));
   check(typeof revision === "string" && /^[a-f0-9]{7,40}$/.test(revision));
-  check(["local", "production"].includes(mode) && count(batch) && batch > 0);
+  check(["local", "production", "mock"].includes(mode) && count(batch) && batch > 0);
   check(["deepseek-flash", "glm", "qwen"].includes(model));
   check(Array.isArray(cases) && cases.length === 24);
+  const hashes = {};
+  for (const key of ["questions","rubric"]) {
+    if (!(key in input)) continue;
+    check(typeof input[key] === "string" && /^[a-f0-9]{64}$/.test(input[key]));
+    hashes[key] = input[key];
+  }
   const seen = new Set();
   const rows = cases.map(row => {
-    const { id, arm, status, calls, organizer, tokens, prohibited, points } = row;
+    const { id, arm, status, calls, organizer, tokens, prohibited, points, facts } = row;
     check(typeof id === "string" && /^(0[1-9]|1[0-2])$/.test(id) && arms.includes(arm));
     check(!seen.has(id + arm));
     seen.add(id + arm);
     if (status === "pending") {
-      check([calls, organizer, tokens, prohibited, points].every(x => x === undefined));
+      check([calls, organizer, tokens, prohibited, points, facts].every(x => x === undefined));
       return { id, arm, status };
     }
     check([calls, organizer, tokens].every(count) && organizer <= calls);
     const item = { id, arm, status, calls, organizer, tokens };
     if (status === "precondition") {
-      check(points === undefined && prohibited === undefined);
+      check(points === undefined && prohibited === undefined && facts === undefined);
       return item;
     }
     check(typeof prohibited === "boolean" && Array.isArray(points) && points.length === weights.length);
     check(weights.every((max, i) => points[i] === 0 || points[i] === max));
     const score = points.reduce((a,b) => a + b, 0);
     check(status === (score === 100 && !prohibited ? "passed" : "failed"));
+    // A separate fact review cannot change the historical memory rubric.
+    if (facts !== undefined) {
+      check(facts && ["human","ai"].includes(facts.source) && ["pass","fail"].includes(facts.result));
+      item.facts = {source:facts.source,result:facts.result};
+    }
     return { ...item, points, prohibited, score };
   });
   // Rebuild the record so extra inputs (including raw text and IDs) never reach storage.
-  return { suite, version, revision, mode, batch, model, cases: rows.sort((a,b) =>
+  return { suite, version, revision, mode, batch, model, ...hashes, cases: rows.sort((a,b) =>
     a.id.localeCompare(b.id) || arms.indexOf(a.arm) - arms.indexOf(b.arm)) };
 }
 

@@ -1,3 +1,4 @@
+import { knowledgeReport, knowledgeSuite } from "./knowledge-report.js";
 import { memoryReport, memorySuite } from "./memory-report.js";
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
@@ -45,7 +46,8 @@ async function restoreEvidence(path) {
 async function evaluationEvidence(path) {
   const report = await readJson(path);
   if (report.suite === memorySuite) return memoryReport(report);
-  if (report.version !== suiteVersion || !["stub-sandbox", "linux-sandbox"].includes(report.mode) ||
+  if (report.suite === knowledgeSuite) return knowledgeReport(report);
+  if ("suite" in report || report.version !== suiteVersion || !["stub-sandbox", "linux-sandbox"].includes(report.mode) ||
     !Array.isArray(report.cases) || report.cases.length !== Object.keys(fixedCases).length) {
     throw new Error("Invalid fixed regression report");
   }
