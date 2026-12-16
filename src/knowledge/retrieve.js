@@ -96,7 +96,18 @@ export function fuse(base, extra, chosen = [], route = "improved") {
     for (const row of base) if (row.clause) pick(row, 3);
     // Only reserve one adjacent hit. Both must be ranked in the same
     // revision and section, and selected sources keep their first position.
-    const lead = order.find(row => row.compareNext && selected.has(keyOf(row))) ??
+    // Compare both halves using the user's wording. A synonym search can
+    // otherwise switch a single-item question to a collection example.
+    let pair, strongest = 0;
+    if (base.some(row => row.compareNext)) {
+      const raw = new Map(base.map(r => [keyOf(r),r.score]));
+      for (const row of base) {
+        if (!row.compareNext || !selected.has(keyOf(row))) continue;
+        const score = Math.min(row.score, raw.get(keyOf({...row,ordinal: row.ordinal+1})) ?? 0);
+        if (score > strongest) { pair = row; strongest = score; }
+      }
+    }
+    const lead = pair ?? order.find(row => row.compareNext && selected.has(keyOf(row))) ??
       order.find(row => row.comparePrevious && selected.has(keyOf(row)));
     if (lead && selected.size < 7)
       pick(merged.get(keyOf({ ...lead, ordinal: lead.ordinal + (lead.compareNext ? 1 : -1) })), 3);

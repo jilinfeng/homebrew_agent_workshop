@@ -84,13 +84,27 @@ export function comparisonScope(question, heading) {
 }
 
 // Reuse the same postings for each explicit subquestion. No extra SQL or source reads.
-export function clauseLeaders(rows, question, total, average) {
+export function clauseLeaders(rows, question, total, average, relevance) {
   const parts = question.split(/[?？;；]+/u).map(s => s.trim()).filter(s => terms(s).length >= 2);
   const leaders = new Set();
   if (parts.length >= 2 && parts.length <= 3) {
     for (const part of parts) {
       const scores = bm25(rows, part, total, average);
-      const best = scores.indexOf(1);
+      // A heading can repeat a single identifier many times. Prefer a passage
+      // that actually contains the complete technical phrase.
+      const names = [...new Set(part.toLowerCase().match(/[a-z_$][a-z0-9_$]*(?:[-.][a-z0-9_$]+)*/g) ?? [])];
+      let best = scores.indexOf(1);
+      if (names.length >= 2) {
+        const primary = rows[best]?.document_id;
+        let max = 0;
+        for (const [i,row] of rows.entries()) {
+          const strength = relevance?.[i] ?? scores[i];
+          if (row.document_id === primary && strength > max && names.every(name => Object.hasOwn(row.terms, name))) {
+            best = i;
+            max = strength;
+          }
+        }
+      }
       if (best >= 0) leaders.add(best);
     }
   }
@@ -117,8 +131,13 @@ export async function rank(workspace, ids, query, { sections = false, question =
     [workspace, ids, tokens, needHeadings]
   );
   if (rows.length > 30000) throw new RequestError("narrowQuery", 413);
+  return rankRows(rows, query, { sections, question, needHeadings });
+}
+
+export function rankRows(rows, query, { sections, question, needHeadings }) {
+  const tokens = [...new Set(terms(query))].slice(0, 192);
   const scores = bm25(rows, query, rows[0]?.total, rows[0]?.avg);
-  const leaders = sections ? new Set() : clauseLeaders(rows, question, rows[0]?.total, rows[0]?.avg);
+  const leaders = sections ? new Set() : clauseLeaders(rows, question, rows[0]?.total, rows[0]?.avg, scores);
   const normalized = sections && query.normalize("NFKC").toLowerCase();
   const setup = /前提|安装步骤|先决条件|安装.{0,8}后|prerequisite/iu.test(question);
   const comparison = needHeadings && !setup;

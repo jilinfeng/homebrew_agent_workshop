@@ -77,3 +77,50 @@ test("stability excludes missing receipts, changed corpora, mocks and review-onl
     [{ id: "32", runs: 3, read: 2, cited: 1, errors: 1 }],
   );
 });
+
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+const quality = (...args) =>
+  JSON.parse(
+    execFileSync(process.execPath, ["scripts/evaluations/quality.mjs", ...args], { stdio: ["ignore", "pipe", "pipe"] }),
+  );
+test("frozen holdout hides criteria and rejects changed labels or mixed sets", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "evaluation-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const path = join(dir, "form.json");
+  const prompts = quality("prompts", "holdout"),
+    form = quality("rubric", "holdout");
+  assert.equal(prompts.cases.length, 8);
+  assert.equal(prompts.digest, form.digest);
+  assert(prompts.cases.every((c) => !Object.hasOwn(c, "criterion")));
+  form.source = "ai";
+  form.items[0].result = "fail";
+  writeFileSync(path, JSON.stringify(form));
+  const report = quality("score", "holdout", path);
+  assert.deepEqual(report.failed, ["H01"]);
+  assert.equal(report.pending.length, 7);
+  assert.throws(() => quality("score", "regression", path));
+  form.items.reverse();
+  writeFileSync(path, JSON.stringify(form));
+  assert.throws(() => quality("score", "holdout", path));
+});
+test("an abstention review preserves coverage, excludes raw text and is bound to the original report", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "evaluation-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const path = join(dir, "form.json");
+  const input = "docs/plan/评测样例/079-w7-b2.json";
+  const form = quality("review", input);
+  form.source = "human";
+  form.items["33"].result = "fail";
+  form.note = "private";
+  writeFileSync(path, JSON.stringify(form));
+  const report = quality("apply", input, path);
+  assert.deepEqual(report.cases[32].review, { source: "human", result: "fail" });
+  assert.equal(report.cases[33].review, undefined);
+  assert(!JSON.stringify(report).includes("private"));
+  form.digest = "tampered";
+  writeFileSync(path, JSON.stringify(form));
+  assert.throws(() => quality("apply", input, path));
+});
