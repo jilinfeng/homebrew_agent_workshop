@@ -1,3 +1,4 @@
+import manifest from "../../../package.json";
 import { EvaluationJobs } from "./jobs.jsx";
 import { evaluationJobs } from "../../../src/admin/evaluation-jobs.js";
 import Link from "next/link";
@@ -96,6 +97,7 @@ export default async function EvaluationsPage({ searchParams }) {
       {counts.unknown > 0 && <p>另有 {counts.unknown} 份暂不支持的题集报告。</p>}
       {active !== "fixed" && (
         <EvaluationJobs
+          version={"v" + manifest.version}
           key={active + (baseline?.id ?? "")}
           suite={active}
           initial={await evaluationJobs(session)}

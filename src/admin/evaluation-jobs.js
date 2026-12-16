@@ -14,7 +14,7 @@ function fields(input, allowed) {
   );
 }
 
-// This endpoint cannot authorize a provider request, even for a previously approved suite.
+// Shared plan validation. Only createEvaluationJob can promote an explicitly confirmed request to live.
 export function simulationPlan(input) {
   fields(input, ["mode", "suite", "key", "questions", "budget", "baseline"]);
   check(input.mode === "simulation" && typeof input.key === "string" && /^[a-f0-9]{32}$/.test(input.key));

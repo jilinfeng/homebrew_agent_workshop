@@ -2,6 +2,9 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { claimEvaluation, simulateNext, step } from "../../src/admin/evaluation-runner.js";
 
+import catalog from "../../src/admin/evaluation-catalog.json" with { type: "json" };
+import { knowledgeReport } from "../../src/admin/knowledge-report.js";
+
 export async function verifyJobs({ origin, admin, cookie, worker, owner, baseline }) {
   const url = origin + "/api/admin/operations/evaluation-jobs";
   const call = async (path = "", data, status = 200, auth = admin, source = origin) => {
@@ -92,5 +95,45 @@ export async function verifyJobs({ origin, admin, cookie, worker, owner, baselin
   assert.equal((await get(lost.id)).status, "unknown");
   assert.equal((await get(lost.id)).usage.heldOutput, 0);
   assert.ok((await call()).some((j) => j.id === lost.id));
+  // Exercise the live lease and archive transaction without running a model.
+  const live = await create({
+    ...plan(),
+    mode: "live",
+    confirmed: true,
+    suite: "knowledge",
+    questions: ["24"],
+    baseline: null,
+  });
+  assert.equal(await claim(), null);
+  const {
+    rows: [{ task }],
+  } = await worker.query("SELECT workbench_scope.claim_evaluation('live') task");
+  assert.equal(task.id, live.id);
+  assert.equal(await step(worker, task, "reserve", "24", "lookup", 100, 20), "reserved");
+  assert.equal(await step(worker, task, "settle", "24", "lookup", 80, 10), "settled");
+  assert.equal(await step(worker, task, "finish", "24"), "review");
+  const report = knowledgeReport({
+    ...catalog.knowledge,
+    mode: "local",
+    version: task.plan.version,
+    revision: "1234567",
+    batch: 1,
+    cases: Array.from({ length: 40 }, (_, i) => ({
+      id: String(i + 1).padStart(2, "0"),
+      ...(i === 23 ? { status: "completed", tokens: 90, ms: 100, read: true, cited: true } : { status: "pending" }),
+    })),
+  });
+  const publish = async (payload) =>
+    (await worker.query("SELECT workbench_scope.publish_evaluation($1,$2,$3) id", [task.id, task.lease, payload]))
+      .rows[0].id;
+  assert.equal(await publish({ ...report, model: "wrong" }), null);
+  const invalid = structuredClone(report);
+  invalid.cases[23].tokens++;
+  await assert.rejects(publish(invalid), /receipt mismatch/);
+  const archived = await publish(report);
+  assert.ok(archived);
+  assert.equal(await publish(report), archived);
+  assert.equal((await get(task.id)).reportId, archived);
+  assert.equal((await get(task.id)).status, "completed");
   console.log("Evaluation simulations verified permissions, cancellation, leases, budgets and uncertain receipts");
 }

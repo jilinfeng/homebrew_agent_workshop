@@ -29,11 +29,34 @@ const folder = (id) => {
   assert(/^[a-f0-9-]{36}$/.test(id));
   return process.cwd() + "/.w7-runs/job-" + id;
 };
+function reconcile(dir, memory) {
+  const calls = readFileSync(dir + "/calls.jsonl", "utf8")
+    .trim()
+    .split("\n")
+    .map((x) => JSON.parse(x));
+  const meter = { calls: calls.length, input: 0, output: 0, ri: 0, ro: 0 };
+  for (const c of calls) {
+    meter.input += c.input;
+    meter.output += c.output;
+  }
+
+  const ledger = memory
+    ? load(dir + "/audit.json").usage.filter((r) => r.metric === "model")
+    : load(dir + "/ledger.json");
+  assert(ledger.length === meter.calls && ledger.every((r) => r.state === "settled" && r.outcome === "completed"));
+  assert.equal(
+    ledger.reduce((n, r) => n + Number(r.charged_tokens), 0),
+    meter.input + meter.output,
+  );
+  return meter;
+}
+
 async function publish(dir) {
   const task = load(dir + "/task.json");
   const plan = task.plan;
   assert.equal(folder(task.id), dir);
   const memory = plan.suite === catalog.memory.suite;
+  reconcile(dir, memory);
   const meta = { version: plan.version, revision: task.revision, mode: "local", batch: 1 };
   let report;
   if (memory) {
@@ -131,7 +154,9 @@ async function execute(task) {
     const env = Object.fromEntries(
       ["PATH", "HOME", "TMPDIR", "DOCKER_HOST", "DOCKER_CONTEXT", "LANG"].map((k) => [k, process.env[k]]),
     );
-    child = spawn("bash", ["scripts/evaluations/isolated.sh", ...items], {
+    const script = dir + "/isolated.sh";
+    copyFileSync("scripts/evaluations/isolated.sh", script);
+    child = spawn("bash", [script, ...items], {
       env: {
         ...env,
         OUT: dir,
@@ -148,24 +173,8 @@ async function execute(task) {
     assert.equal(code, 0, "Isolated run failed");
     await relay.close();
     relay = null;
-    const calls = readFileSync(dir + "/calls.jsonl", "utf8")
-      .trim()
-      .split("\n")
-      .map((x) => JSON.parse(x));
-    const meter = { calls: calls.length, input: 0, output: 0, ri: 0, ro: 0 };
-    for (const c of calls) {
-      meter.input += c.input;
-      meter.output += c.output;
-    }
+    const meter = reconcile(dir, memory);
     console.log(id, meter);
-    const ledger = memory
-      ? load(dir + "/audit.json").usage.filter((r) => r.metric === "model")
-      : load(dir + "/ledger.json");
-    assert(ledger.length === meter.calls && ledger.every((r) => r.state === "settled" && r.outcome === "completed"));
-    assert.equal(
-      ledger.reduce((n, r) => n + Number(r.charged_tokens), 0),
-      meter.input + meter.output,
-    );
     stage = "archive";
     if (memory) {
       for (const f of ["audit", "complete"]) {
@@ -193,7 +202,8 @@ async function execute(task) {
     } else await publish(dir);
   } catch (error) {
     console.error(stage, error.message.slice(0, 160));
-    await step(db, task, "fail", stage);
+    // Preserve the review lease for offline retries after a reconciled run.
+    if (stage !== "archive") await step(db, task, "fail", stage);
     throw Error("Evaluation halted");
   } finally {
     clearInterval(timer);

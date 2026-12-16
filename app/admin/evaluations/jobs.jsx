@@ -95,11 +95,12 @@ function Job({ job, suite, onStop }) {
     </li>
   );
 }
-export function EvaluationJobs({ suite, initial, baseline }) {
+export function EvaluationJobs({ suite, initial, baseline, version }) {
   const [jobs, setJobs] = useState(initial),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  const [draft, setDraft] = useState({});
   const [spec, setSpec] = useState(null),
     lock = useRef(false),
     refreshId = useRef(0);
@@ -133,6 +134,7 @@ export function EvaluationJobs({ suite, initial, baseline }) {
   function prepare(e) {
     e.preventDefault();
     const data = new FormData(e.currentTarget);
+    setDraft(Object.fromEntries(data));
     const values = data.get("numbers").trim();
     const questions = values ? values.split(/[，,、\s]+/).map((n) => n.padStart(2, "0")) : undefined;
     if (
@@ -164,7 +166,10 @@ export function EvaluationJobs({ suite, initial, baseline }) {
       const job = await call(id ? "/" + id + "/stop" : "", id ? {} : spec);
       refreshId.current++;
       setJobs((rows) => [job, ...rows.filter((j) => j.id !== job.id)].slice(0, 30));
-      if (!id) setSpec(null);
+      if (!id) {
+        setDraft({});
+        setSpec(null);
+      }
       setError("");
     } catch (e) {
       setError(e.message);
@@ -182,7 +187,8 @@ export function EvaluationJobs({ suite, initial, baseline }) {
         </button>
       </div>
       <p>
-        {config.model} · {memory ? "12 道合成题，每题运行基础与语义两组" : "Vue 固定公开文档 40 题，原文路线 B"}
+        {version} · {config.model} ·{" "}
+        {memory ? "12 道合成题，每题运行基础与语义两组" : "Vue 固定公开文档 40 题，原文路线 B"}
         。使用隔离环境，真实请求会产生费用。
       </p>
       <p>
@@ -193,7 +199,8 @@ export function EvaluationJobs({ suite, initial, baseline }) {
         <div className="job-confirm">
           <strong>确认本批次费用上限</strong>
           <p>
-            {spec.questions?.join("、") ?? "全部题目"} ·{" "}
+            {version} · {config.model} · {spec.questions?.join("、") ?? "全部题目"} ·
+            {memory ? (spec.questions?.length ?? 12) * 2 + " 组" : (spec.questions?.length ?? 40) + " 题"} ·{" "}
             {Object.entries(labels)
               .map(([k, label]) => label + " " + number(spec.budget[k]))
               .join("　")}
@@ -213,12 +220,17 @@ export function EvaluationJobs({ suite, initial, baseline }) {
         <form className="job-line" onSubmit={prepare}>
           <label>
             题号
-            <input name="numbers" maxLength={150} placeholder={memory ? "例如 02、04" : "例如 24、32"} />
+            <input
+              defaultValue={draft.numbers}
+              name="numbers"
+              maxLength={150}
+              placeholder={memory ? "例如 02、04" : "例如 24、32"}
+            />
           </label>
           {Object.entries(labels).map(([k, label]) => (
             <label key={k}>
               {label}上限
-              <input required type="number" min={1} max={2147483647} name={k} />
+              <input defaultValue={draft[k]} required type="number" min={1} max={2147483647} name={k} />
             </label>
           ))}
           <button className="admin-primary" disabled={busy}>
