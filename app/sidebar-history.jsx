@@ -97,7 +97,7 @@ export default function SidebarHistory({ api, chats, locale, activeId, activePro
   // Refresh only the project with a newly updated chat, keeping other groups' loaded pages.
   const latest = new Map();
   for (const chat of chats) {
-    if (chat.projectId && !latest.has(chat.projectId)) latest.set(chat.projectId, chat.updatedAt);
+    if (chat.projectId && !latest.has(chat.projectId)) latest.set(chat.projectId, JSON.stringify([chat.updatedAt, chat.title]));
   }
 
   return <div className="sidebar-history">

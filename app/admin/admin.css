@@ -275,3 +275,10 @@
 .job-confirm { background:#fff8e7; border:1px solid #ecd399; padding:14px; border-radius:8px; margin-top:12px; }
 .eval-report .memory-results details { overflow-wrap:anywhere; max-width:23rem; min-width:9rem; }
 .eval-report .memory-results details summary { cursor:pointer; color:var(--admin-accent); }
+.context-overview { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr)); gap:12px; margin:16px 0; }
+.context-overview > div, .context-event, .context-diff { background:var(--admin-bg); border:1px solid var(--admin-line); border-radius:8px; padding:12px 15px; }
+.context-overview nav { display:flex; gap:16px; flex-wrap:wrap; grid-column:1/-1; }
+.context-operation { scroll-margin-top:80px; }
+.context-operation:target > details { outline:2px solid #357b88; }
+.context-event { margin:10px 0; border-left:4px solid #357b88; }
+.context-diff { margin-top:10px; }

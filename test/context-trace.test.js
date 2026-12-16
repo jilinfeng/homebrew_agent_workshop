@@ -56,7 +56,10 @@ test("diagnostics follow final payload, preserve settlement, and flush trailing 
   assert.equal(data.length,2);
   assert.equal(data[0].userTokens,1);
   assert.equal(data[0].cached,3);
-  assert.deepEqual(data[1],{compression:"threshold",compressionState:"completed",beforeTokens:400,summaryBytes:6,discardedMessages:2,afterTokens:120,reducedUsers:1,reducedTools:1,reducedAnswers:0});
+  assert.equal(data[0].phase,"dialog");
+  const {compressionMs, ...terminal} = data[1];
+  assert.ok(compressionMs >= 0);
+  assert.deepEqual(terminal,{compressionAt:"after",compression:"threshold",compressionState:"completed",beforeTokens:400,summaryBytes:6,discardedMessages:2,afterTokens:120,reducedUsers:1,reducedTools:1,reducedAnswers:0});
   const original = client.query;
   client.query = (sql, params) => {
     if (sql.includes("record_context")) throw new Error("offline");
@@ -65,4 +68,83 @@ test("diagnostics follow final payload, preserve settlement, and flush trailing 
   assert.equal(await meter.tool("kb_read","op",async () => 42),42);
   assert.equal(settled,2);
   meter.check();
+});
+
+import { compactTitle } from "../src/workbench/chat/compact-title.js";
+import { summarizeContext } from "../src/admin/context-summary.js";
+
+test("sidebar titles only extract a bounded, plain goal line", () => {
+  assert.equal(compactTitle("## Goal\n- 用户希望核对两周报表。补充说明\n## Progress\nprivate"), "核对两周报表");
+  assert.equal(compactTitle("## 目标\r\n\r\n**整理项目周报**"), "整理项目周报");
+  assert.equal(Array.from(compactTitle("## Goal\n" + "📦发货".repeat(15))).length,34);
+  for (const bad of [null,"正文","## Goal\n## Progress\nsecret","## Goal\n- https://domain.test",
+    "## Goal\n密码 1234", "## Goal\n联系 a@example.test", "## Goal\nread\u202efile", "## Goal\n(none)"]) {
+    assert.equal(compactTitle(bad),undefined);
+  }
+});
+
+test("ordinary diffs, peaks and summary grouping stay separate from ledger totals", () => {
+  const row = (phase,input,more={}) => ({metric:"model",quality:"reported",model:"qwen",state:"settled",
+    charged:15,trace:{phase,stage:"sent",history:"continued",messages:8,input,cached:2,resultTokens:30,...more}});
+  const result = summarizeContext([row("dialog",10),{metric:"tool",charged:20},row("dialog",20,{messages:10}),
+    row("summary",100),{...row("summary",90,{compressionAt:"after",compressionState:"completed"}),
+      next:{id:"next",history:"continued",messages:7,quality:"reported",model:"qwen",input:11,cached:4}}]);
+  const { stats, entries } = result;
+  assert.equal(stats.peak.value,22);
+  assert.equal(stats.tools.anchor,entries[0].anchor);
+  assert.equal(stats.charged,60);
+  assert.equal(stats.summaryTokens,30);
+  assert.equal(stats.completed,1);
+  assert.equal(entries[2].diff.input,10);
+  assert.equal(entries[4].groupSize,2);
+  assert.deepEqual(entries[4].nextDiff,{from:2,messages:-3,input:-7,parts:[]});
+  const end = entries[4];
+  for (const field of [{history:"knowledge"},{history:"permission"},{history:"resumed"},{model:"glm"}]) {
+    const {entries:pair} = summarizeContext([row("dialog",10),{...end,next:{...end.next,...field}}]);
+    assert.equal(pair[1].nextDiff,null);
+  }
+  const missing = summarizeContext([row("dialog",10), row("dialog",null),
+    {metric:"model",state:"started"},row("dialog",20),row("dialog",30,{history:"resumed"})]);
+  assert.equal(missing.stats.pending,1);
+  assert.equal(missing.entries[1].diff.input,null);
+  assert.equal(missing.entries[3].diff,undefined);
+  assert.equal(missing.entries[4].diff,null);
+  assert.equal(summarizeContext([{metric:"tool"}]).stats.requests,0);
+});
+
+test("first, aborted, failed and interrupted compactions never double-write a boundary", async () => {
+  for (const end of ["completed","aborted","failed","started"]) {
+    const writes = [];
+    const meter=createUsageMeter({async query(sql,p) {
+      if (sql.includes("reserve_usage")) return {rows:[{reservation:{id:"t",maxTokens:20}}]};
+      if (sql.includes("start_usage")) return {rows:[{started:true}]};
+      if (sql.includes("record_context")) writes.push(JSON.parse(JSON.stringify(p[1])));
+    }},"chat",{id:"fake"});
+    const session={messages:[]};
+    const start=()=>meter.compaction({type:"compaction_start",reason:"threshold"},session);
+    if (end==="completed") {
+      start();
+      meter.compaction({type:"compaction_end",reason:"threshold",result:{summary:"sensitive"}},session);
+    }
+    const source=async function* (_,ctx,options) {
+      await options.transformHeaders({});
+      yield {type:"done",message:{content:[],usage:{totalTokens:1,input:1,output:0}}};
+    };
+    for await (const event of meter.modelStream(source,{input:["text"],maxTokens:20},{messages:[]},{})) assert.equal(event.type,"done");
+    if (end!=="completed") {
+      start();
+      if (end!=="started") meter.compaction({type:"compaction_end",reason:"threshold",aborted:end==="aborted"},session);
+    }
+    if (end === "aborted") {
+      start();
+      meter.compaction({type:"compaction_end",reason:"threshold",aborted:false},session);
+    }
+    await meter.flushCompression();
+    await meter.flushCompression();
+    if (end === "aborted") assert.equal(writes.at(-1).compressionIncomplete,true);
+    assert.equal(writes.at(-1).compressionState,end);
+    assert.equal(writes.at(-1).compressionAt,end==="completed"?"before":"after");
+    assert.equal(writes.filter(x=>x.compressionState).length,1);
+    assert.doesNotMatch(JSON.stringify(writes),/sensitive/);
+  }
 });

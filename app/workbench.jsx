@@ -580,7 +580,14 @@ function PersonalWorkbench({ workspaceId, chatSandbox, locale, toggleLanguage, e
 
   useEffect(() => {
     const controller = new AbortController();
-    api("/api/workbench/chats", { signal: controller.signal }).then((items) => { if (!controller.signal.aborted) setChats(items); }).catch((error) => {
+    api("/api/workbench/chats", { signal: controller.signal }).then((items) => {
+      if (controller.signal.aborted) return;
+      setChats(items);
+      setCurrent(chat => {
+        const latest = chat && items.find(item => item.id === chat.id);
+        return latest && latest.title !== chat.title ? { ...chat, title: latest.title } : chat;
+      });
+    }).catch((error) => {
       if (controller.signal.aborted) return;
       if (error.message === "signedOut") endSession(workspaceId);
       else setNotice(error.message);

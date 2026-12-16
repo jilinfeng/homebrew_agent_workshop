@@ -261,7 +261,7 @@ export async function projectBrowser(workspaceId, id, session, path, mode) {
 
 async function chatSummaries(client, workspaceId, projectId, limit, before = null) {
   const { rows } = await client.query(`
-    SELECT id, title, updated_at AS "updatedAt" FROM p1_sessions
+    SELECT id, coalesce(compact_title, title) AS title, updated_at AS "updatedAt" FROM p1_sessions
     WHERE workspace_id=$1 AND project_id=$2
       AND ($3::uuid IS NULL OR (updated_at, id) < (
         SELECT updated_at, id FROM p1_sessions WHERE workspace_id=$1 AND project_id=$2 AND id=$3

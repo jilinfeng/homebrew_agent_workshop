@@ -234,3 +234,47 @@ test("the Worker sends separate DeepSeek Search and Fetch requests", { timeout: 
   }
   assert.equal(calls.length, 2);
 });
+
+import { createUsageMeter } from "../src/usage/runtime.js";
+
+test("real Pi compactions on reopened sessions record one terminal event per summary", async t => {
+  const runDir = await mkdtemp(join(tmpdir(), "context-phase-"));
+  t.after(() => rm(runDir, { recursive: true, force: true }));
+  const requests = [], snapshots = [], events = [];
+  const baseUrl = await startMockModel(t, p => requests.push(p.messages.length));
+  const profile = { ...modelProfile("deepseek", { DEEPSEEK_API_KEY:"fixture" }), baseUrl };
+  let file, settled = 0;
+  const client = { async query(sql,args) {
+    if (sql.includes("reserve_usage")) return { rows:[{reservation:{id:snapshots.push({})-1,maxTokens:4096}}] };
+    if (sql.includes("start_usage")) return { rows:[{started:true}] };
+    if (sql.includes("settle_usage")) settled++;
+    if (sql.includes("record_context")) {
+      const [id, patch] = args;
+      assert(!snapshots[id].compressionState);
+      Object.assign(snapshots[id],patch);
+    }
+  }};
+  for (let i=0;i<11;i++) {
+    const usageMeter=createUsageMeter(client,"chat",{id:String(i)});
+    const worker=await createWorker({profile,runDir,usageMeter});
+    const { session, manager }=await worker.openSession(file);
+    try {
+      session.subscribe(event=>{
+        if (event.type==="compaction_end") events.push(event.result?.tokensBefore);
+        usageMeter.compaction(event,session);
+      });
+      await session.prompt(i===10?"next":"alpha beta gamma delta ".repeat(100));
+      await session.waitForIdle();
+      file=manager.getSessionFile();
+      await usageMeter.flushCompression();
+    } finally { session.dispose(); }
+  }
+  assert.equal(events.length,2);
+  assert.equal(settled,requests.length);
+  assert.deepEqual(snapshots.map(s=>s.messages),requests);
+  assert.equal(snapshots.filter(s=>s.phase==="dialog").length,11);
+  const summaries=snapshots.filter(s=>s.phase==="summary");
+  assert.deepEqual(summaries.map(s=>s.beforeTokens),events);
+  assert(summaries.every(s=>s.compressionState==="completed" && s.compressionAt==="after"));
+  assert(!snapshots.some(s=>s.compressionState==="started"));
+});

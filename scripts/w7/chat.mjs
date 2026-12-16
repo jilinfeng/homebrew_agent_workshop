@@ -6,7 +6,7 @@ import { once } from "node:events";
 import { setTimeout as delay } from "node:timers/promises";
 import { replaceSource, settingsFor, testApi, until } from "./local-http.mjs";
 
-let ordinary;
+let ordinary, traceCookie, contextFixture = false;
 const api = await testApi(cookie => { ordinary = cookie; });
 const url = new URL(process.env.DATABASE_URL);
 assert.equal(url.hostname, "127.0.0.1");
@@ -66,6 +66,12 @@ const server = createServer(async (req, res) => {
     });
     send({}, "tool_calls");
   };
+  if (contextFixture) {
+    const checkpoint = text.includes("## Goal");
+    send({ content: checkpoint ? "## Goal\n编写门店周报\n## Progress\n内部摘要标记" : "sample ".repeat(1850) });
+    send({}, "stop");
+    return res.end("data: [DONE]\n\n");
+  }
   if (prompt.includes("慢请求")) await delay(2200);
   if (prompt.includes("下载测试") && !toolData.length)
     invoke("publish_artifact", { name: "W7-check.md", content: "# W7 local download" });
@@ -353,6 +359,7 @@ try {
   } finally {
     await api(root + "remove", {});
   }
+  await verifyCompaction();
   console.log(
     "W7.5 automation, revocation, billing, inventory, download, Pi tool, expansion, forged ID, automatic, temporary, timeout, cancel, approval, stale citation, replay passed",
     calls.length
@@ -371,11 +378,13 @@ async function verifyTrace(runId) {
   });
   assert.equal(login.status, 200);
   const cookie = login.headers.getSetCookie().map(s => s.split(";")[0]).join("; ");
+  traceCookie = cookie;
   const link = origin + "/admin/runs?workspace=" + workspace + "&kind=chat&run=" + runId;
   const page = await fetch(link, { headers: { cookie } });
   assert.equal(page.status, 200);
   const html = await page.text();
   assert.ok(html.includes("上下文诊断") && html.includes("系统提示") && html.includes("工具结果"));
+  assert.match(html, /对比请求/);
   assert.doesNotMatch(html, /温控特例|损坏另计|冷链如何处理|service\.md/);
   const response = await fetch(link, { redirect: "manual" });
   assert.equal(response.status, 307);
@@ -384,7 +393,7 @@ async function verifyTrace(runId) {
     has_function_privilege('workbench_web','workbench_scope.record_context(uuid,jsonb)','EXECUTE') AS write,
     has_function_privilege('workbench_worker','workbench_admin.run_context(text,uuid,text,uuid)','EXECUTE') AS read`);
   assert.deepEqual(permissions.rows[0], { write: false, read: false });
-  for (const data of [{ prompt: "secret" }, { notes: [["deadbeef","secret"]] }, { failure: "secret" }]) {
+  for (const data of [{ phase: "secret" }, { compressionAt: "secret" }, { compactTitle:"secret" }, { prompt: "secret" }, { notes: [["deadbeef","secret"]] }, { failure: "secret" }]) {
     await assert.rejects(owner.query("SELECT workbench_scope.record_context($1,$2)", [randomUUID(),data]), {code:"22023"});
   }
   const sql = "SELECT item FROM workbench_admin.run_context($1,$2,'chat',$3) item";
@@ -432,8 +441,11 @@ async function verifyTrace(runId) {
       times.push(performance.now()-t);
       if (i === 0) {
         await connection.query(write, [ticket.id, { compression:"threshold",compressionState:"completed",discardedMessages:3 }]);
+        await connection.query(write, [ticket.id, { compression:"manual",compressionState:"failed",discardedMessages:9 }]);
+        await connection.query(write, [ticket.id, { compressionIncomplete:true }]);
         const { rows: [stored] } = await connection.query("SELECT context_trace FROM workbench_usage.ledger WHERE id=$1",[ticket.id]);
         assert.equal(stored.context_trace.discardedMessages,3);
+        assert.equal(stored.context_trace.compressionIncomplete,true);
         assert.deepEqual(stored.context_trace.notes,sample.notes);
       }
       await connection.query("ROLLBACK TO snapshot");
@@ -445,4 +457,81 @@ async function verifyTrace(runId) {
     await connection.query("ROLLBACK");
     connection.release();
   }
+}
+
+// The local Qwen fixture produces enough text to trigger Pi's real cut point.
+// The split-turn path may generate more than one model call per checkpoint.
+async function verifyCompaction() {
+  contextFixture = true;
+  const chat = randomUUID(), start = calls.length, runs = [];
+  const query = "SELECT item FROM workbench_admin.run_context($1,$2,'chat',$3) item";
+  const token = (await owner.query('SELECT token FROM admin_session ORDER BY "expiresAt" DESC LIMIT 1')).rows[0].token;
+  const read = async runId => (await owner.query(query, [token,workspace,runId])).rows.map(r=>r.item);
+  let compressed;
+  for (let i=0;i<11;i++) {
+    const job = await submit("context-085 编写周报 "+i, {mode:"off"}, chat);
+    assert.equal((await job.done()).status,"completed");
+    runs.push(job.runId);
+    if (compressed) break;
+    const rows = await read(job.runId);
+    if (rows.filter(r=>r.trace?.phase==="summary").length >= 2) compressed = job.runId;
+  }
+  assert(compressed && compressed !== runs.at(-1));
+  const rows = await read(compressed);
+  assert.equal(rows.filter(r=>r.trace?.compressionState).length,1);
+  const last = rows.at(-1);
+  assert.equal(last.trace.compressionState,"completed");
+  assert.equal(last.trace.compressionAt,"after");
+  assert(last.trace.compressionMs >= 0);
+  assert.equal(last.next.id,runs.at(-1));
+  assert.equal(last.next.history,"continued");
+  assert.equal(last.next.messages,(await read(runs.at(-1))).find(r=>r.trace?.phase==="dialog").trace.messages);
+  assert.equal((await owner.query(query,[token,randomUUID(),compressed])).rowCount,0);
+  const client = await owner.connect();
+  try {
+    await client.query("BEGIN");
+    const next = async () => (await client.query(query,[token,workspace,compressed])).rows.at(-1).item.next;
+    await client.query(`UPDATE workbench_usage.ledger
+      SET context_trace=context_trace || '{"history":"permission"}'::jsonb
+      WHERE run_id=$1 AND metric='model'`,[last.next.id]);
+    assert.deepEqual(await next(),{id:last.next.id,history:"permission"});
+    await client.query("UPDATE p1_runs SET status='failed' WHERE id=$1",[last.next.id]);
+    assert.equal(await next(),null);
+  } finally {
+    await client.query("ROLLBACK");
+    client.release();
+  }
+  const {rows:[counts]} = await owner.query(`
+    SELECT count(*)::int AS settled FROM workbench_usage.ledger
+    WHERE run_id=ANY($1::uuid[]) AND metric='model' AND state='settled'`,[runs]);
+  assert.equal(counts.settled,calls.length-start);
+  const page = await fetch(process.env.BETTER_AUTH_URL+"/admin/runs?workspace="+workspace+"&kind=chat&run="+compressed,
+    {headers:{cookie:traceCookie}});
+  assert.equal(page.status,200);
+  const html=await page.text();
+  assert.match(html,/查看同会话下一轮/);
+  assert(html.includes(last.next.id));
+  if (process.env.P5_TEST_CHROME) {
+    const { withChrome } = await import("../chrome-session.mjs");
+    const origin = process.env.BETTER_AUTH_URL;
+    await withChrome(origin, async ({ call, evaluate, wait }) => {
+      for (const part of traceCookie.split("; ")) {
+        const pos = part.indexOf("=");
+        await call("Network.setCookie",{url:origin,name:part.slice(0,pos),value:part.slice(pos+1),path:"/",httpOnly:true});
+      }
+      await call("Page.navigate",{url:page.url});
+      await wait(()=>evaluate('!!document.querySelector(".context-event a")'),"compression link");
+      assert.equal(await evaluate('document.querySelectorAll(".context-event").length'),1);
+      await evaluate('document.querySelector(".context-event a").click()');
+      await wait(()=>evaluate(`new URL(location.href).searchParams.get("run")==="${last.next.id}" && !!document.querySelector(".context-overview")`),"next run");
+    });
+  }
+  assert.match(html,/压缩摘要/);
+  assert.doesNotMatch(html,/内部摘要标记|编写门店周报|context-085/);
+  assert.equal((await api("workbench/chats/"+chat)).title,"编写门店周报");
+  for (const q of ["context-085","编写门店周报"]) {
+    const results = await api("workbench/chats?q="+encodeURIComponent(q));
+    assert.equal(results.find(c=>c.id===chat)?.title,"编写门店周报");
+  }
+  console.log("Context phases, next turn, protected traces, sidebar title and ledger verified",counts);
 }

@@ -34,12 +34,18 @@ export function tokenEstimate(value, model) {
 
 export function createUsageMeter(client, kind, run) {
   let blocked;
-  let description = {}, compression, beforeCount, lastTicket;
-  async function flushCompression() {
-    if (!lastTicket || !compression) return;
-    const data = compression;
-    compression = undefined;
+  let description = {}, active, pending, lastTicket;
+  // The SDK can make several metered requests to generate one summary.
+  // Only the terminal event belongs on the last ticket, never the start.
+  async function writeCompression() {
+    if (!lastTicket || !pending) return;
+    const data = pending;
+    pending = undefined;
     await record(lastTicket, data);
+  }
+  async function flushCompression() {
+    if (active) finishCompression({ reason: active.reason }, [], "started");
+    await writeCompression();
   }
   function roleCounts(messages) {
     const counts = { user: 0, assistant: 0, toolResult: 0, total: messages.length };
@@ -50,21 +56,34 @@ export function createUsageMeter(client, kind, run) {
   }
   function compaction(event, session) {
     if (event.type === "compaction_start") {
-      beforeCount = roleCounts(session.messages);
-      compression = { compression: event.reason, compressionState: "started" };
+      active = { reason: event.reason, counts: roleCounts(session.messages), began: performance.now() };
+    } else if (event.type === "compaction_end") {
+      finishCompression(event, session.messages, event.result ? "completed" : event.aborted ? "aborted" : "failed");
     }
-    if (event.type === "compaction_end") {
-      const after = roleCounts(session.messages);
-      const reduction = role => beforeCount && Math.max(0, beforeCount[role] - after[role]);
-      compression = { compression: event.reason,
-        compressionState: event.result ? "completed" : event.aborted ? "aborted" : "failed",
-        beforeTokens: event.result?.tokensBefore,
-        summaryBytes: Buffer.byteLength(event.result?.summary ?? ""),
-        afterTokens: event.result?.estimatedTokensAfter,
-        reducedUsers: reduction("user"), reducedTools: reduction("toolResult"),
-        reducedAnswers: reduction("assistant"), discardedMessages: reduction("total") };
-      beforeCount = undefined;
+  }
+
+  function finishCompression(event, messages, state) {
+    const before = active?.counts;
+    const after = roleCounts(messages);
+    const reduction = role => before && event.result ? Math.max(0, before[role] - after[role]) : undefined;
+    const result = event.result;
+    const terminal = {
+      compression: event.reason ?? active?.reason, compressionState: state,
+      compressionAt: lastTicket ? "after" : "before",
+      compressionMs: active && Math.round(performance.now() - active.began),
+      beforeTokens: result?.tokensBefore, afterTokens: result?.estimatedTokensAfter,
+      summaryBytes: result && Buffer.byteLength(result.summary ?? ""),
+      reducedUsers: reduction("user"), reducedTools: reduction("toolResult"),
+      reducedAnswers: reduction("assistant"), discardedMessages: reduction("total"),
+    };
+    active = undefined;
+    // Keep the first boundary if two events have no intervening request.
+    if (pending || lastTicket?.compressionRecorded) {
+      pending = { ...pending, compressionIncomplete: true };
+      return;
     }
+    pending = terminal;
+    if (lastTicket) lastTicket.compressionRecorded = true;
   }
   async function record(ticket, trace, began) {
     try {
@@ -151,9 +170,9 @@ export function createUsageMeter(client, kind, run) {
     return lazyStream(model, async () => {
       const signal = options?.signal;
       signal?.throwIfAborted();
-      await flushCompression();
+      await writeCompression();
       let memory, injected, hint;
-      const trace = { ...description, ...knowledgeTrace(run.kb_state), ...compression, stage: "prepared",
+      const trace = { ...description, ...knowledgeTrace(run.kb_state), ...pending, phase: active ? "summary" : "dialog", stage: "prepared",
         window: model.contextWindow };
       if (!prepareContext && description.memory === "enabled") trace.memory = "recovery";
       if (prepareContext) context = await prepareContext(context, model, (prompt, guidance, prepared = context, stats) => {
@@ -166,8 +185,8 @@ export function createUsageMeter(client, kind, run) {
       const ticket = await reserve("model", randomUUID(), null, inputEstimate, options?.maxTokens ?? model.maxTokens);
       return (async function* () {
         const began = performance.now();
-        lastTicket = ticket;
-        compression = undefined;
+        lastTicket = { id: ticket.id, compressionRecorded: Boolean(pending) };
+        pending = undefined;
         trace.outputLimit = ticket.maxTokens;
         let terminal = false;
         let started = false;

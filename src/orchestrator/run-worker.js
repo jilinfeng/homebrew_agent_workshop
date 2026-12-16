@@ -1,3 +1,4 @@
+import { compactTitle } from "../workbench/chat/compact-title.js";
 import { wikiLoop } from "../knowledge/wiki-worker.js";
 import { randomUUID } from "node:crypto";
 import { guardPublication, knowledgeRuntime } from "../knowledge/runtime.js";
@@ -127,7 +128,11 @@ async function publishReply(client, run, delivery, finish) {
         [run.id, JSON.stringify(delivery.knowledge.refs)]);
     }
     if (delivery.sessionFile) {
-      await connection.query("UPDATE p1_sessions SET session_file = $2 WHERE id = $1", [run.session_id, delivery.sessionFile]);
+      await connection.query(`
+        UPDATE p1_sessions SET session_file = $2,
+          compact_title = CASE WHEN NOT temporary THEN coalesce($3, compact_title) END
+        WHERE id = $1 AND workspace_id = $4`,
+        [run.session_id, delivery.sessionFile, delivery.error ? null : delivery.compactTitle, run.workspace_id]);
     }
     await finish(connection, delivery.error ? {
       status: "failed", error: delivery.error, artifacts, usage: delivery.usage, ...delivery.approvalOutcome,
@@ -261,7 +266,7 @@ async function runJob(lock, run, releaseSession) {
 
   const previous = run.session_file ? join(root, run.session_file) : null;
   const sessionDir = join(runDir, "sessions");
-  let session;
+  let session, titleFromGoal;
   let manager;
   let unsubscribe;
   let stopReason;
@@ -532,7 +537,12 @@ async function runJob(lock, run, releaseSession) {
         thinkingBlock = undefined;
         usage.add(event.message.usage);
       }
-      if (event.type === "compaction_end" && event.result) usage.add(event.result.usage);
+      if (event.type === "compaction_end" && event.result) {
+        usage.add(event.result.usage);
+        if (!run.temporary && !run.automated && !run.kb_state) {
+          titleFromGoal = compactTitle(event.result.summary) ?? titleFromGoal;
+        }
+      }
       readWebSources(fetched, event);
     });
     if (declinedMemoryEdit(run)) {
@@ -650,6 +660,7 @@ async function runJob(lock, run, releaseSession) {
   const appendix = fetched.size ? webSourcesMarkdown(fetched, run.locale === "en" ? "Sources read" : "已阅读的来源") : "";
   const delivery = {
     sessionFile: relative(root, file),
+    compactTitle: titleFromGoal,
     knowledge:verifiedReply,
     usage: stats,
     ...await replyFiles(client, run, artifacts, appendix),
