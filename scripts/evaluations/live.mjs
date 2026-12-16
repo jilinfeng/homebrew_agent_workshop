@@ -18,6 +18,8 @@ import { step } from "../../src/admin/evaluation-runner.js";
 import { memoryReport } from "../../src/admin/memory-report.js";
 import { knowledgeReport } from "../../src/admin/knowledge-report.js";
 import catalog from "../../src/admin/evaluation-catalog.json" with { type: "json" };
+import { agentIds, agentSuite } from "../../src/admin/agent-suite.js";
+import { prepareAgent, scoreAgent } from "../w8/centre.mjs";
 import { startRelay } from "./relay.mjs";
 
 process.umask(0o077);
@@ -56,16 +58,29 @@ async function publish(dir) {
   const plan = task.plan;
   assert.equal(folder(task.id), dir);
   const memory = plan.suite === catalog.memory.suite;
-  reconcile(dir, memory);
-  const meta = { version: plan.version, revision: task.revision, mode: "local", batch: 1 };
+  const agent = plan.suite === agentSuite;
+  if (!agent) reconcile(dir, memory);
+  const meta = {
+    version: plan.version,
+    revision: task.revision,
+    mode: "local",
+    batch: 1,
+  };
   let report;
-  if (memory) {
+  if (agent) report = scoreAgent(dir, task);
+  else if (memory) {
     const scored = python("scripts/evaluations/preflight.py", "memory", "--replay", dir);
     report = memoryReport({ ...scored, ...meta });
   } else {
     const data = python("scripts/w7/report.py", dir + "/vue", "B", ...plan.items);
     assert.equal(data.revision, task.revision);
-    report = knowledgeReport({ ...data, ...meta, suite: plan.suite, route: "B", rubric: plan.rubric });
+    report = knowledgeReport({
+      ...data,
+      ...meta,
+      suite: plan.suite,
+      route: "B",
+      rubric: plan.rubric,
+    });
   }
   const {
     rows: [{ id }],
@@ -104,7 +119,8 @@ async function execute(task) {
   const { plan, id } = task;
   const dir = folder(id);
   const memory = plan.suite === catalog.memory.suite;
-  const suite = memory ? "memory" : "knowledge";
+  const agent = plan.suite === agentSuite;
+  const suite = Object.keys(catalog).find((k) => catalog[k].suite === plan.suite);
   const options = catalog[suite];
   let stage = "preflight";
   let relay;
@@ -127,9 +143,15 @@ async function execute(task) {
     for (const [k, v] of Object.entries(options)) assert.equal(plan[k], v);
     const pre = python("scripts/evaluations/preflight.py", suite);
     assert.equal(plan.version, "v" + pre.version);
-    const allowed = Array.from({ length: memory ? 12 : 40 }, (_, i) => String(i + 1).padStart(2, "0"));
+    const allowed = agent
+      ? agentIds
+      : Array.from({ length: memory ? 12 : 40 }, (_, i) => String(i + 1).padStart(2, "0"));
     const itemsExpected = allowed.flatMap((n) => (memory ? [n + "-basic", n + "-semantic"] : [n]));
-    assert(plan.items.every((item) => itemsExpected.includes(item)) && new Set(plan.items).size === plan.items.length);
+    assert(
+      plan.items.length > 0 &&
+        plan.items.every((item) => itemsExpected.includes(item)) &&
+        new Set(plan.items).size === plan.items.length,
+    );
     if (memory)
       assert(
         plan.items.every((item) =>
@@ -146,16 +168,17 @@ async function execute(task) {
         const file = "qf-memory-" + String(i).padStart(2, "0") + ".json";
         copyFileSync("eval/cases/" + file, dir + "/" + file);
       }
+    if (agent) prepareAgent(dir, plan);
     stage = "execution";
     relay = await startRelay(db, task, dir, memory);
-    const items = [...new Set(plan.items.map((i) => i.slice(0, 2)))];
-    assert(items.every((i) => /^\d\d$/.test(i)));
+    const items = agent ? plan.items : [...new Set(plan.items.map((i) => i.slice(0, 2)))];
+    if (!agent) assert(items.every((i) => /^\d\d$/.test(i)));
     const log = openSync(dir + "/run.log", "wx");
     const env = Object.fromEntries(
       ["PATH", "HOME", "TMPDIR", "DOCKER_HOST", "DOCKER_CONTEXT", "LANG"].map((k) => [k, process.env[k]]),
     );
     const script = dir + "/isolated.sh";
-    copyFileSync("scripts/evaluations/isolated.sh", script);
+    copyFileSync(agent ? "scripts/w8/centre.sh" : "scripts/evaluations/isolated.sh", script);
     child = spawn("bash", [script, ...items], {
       env: {
         ...env,
@@ -173,6 +196,11 @@ async function execute(task) {
     assert.equal(code, 0, "Isolated run failed");
     await relay.close();
     relay = null;
+    if (agent) {
+      stage = "archive";
+      await publish(dir);
+      return;
+    }
     const meter = reconcile(dir, memory);
     console.log(id, meter);
     stage = "archive";

@@ -1,3 +1,4 @@
+import { AgentReports } from "./agent-reports.jsx";
 import manifest from "../../../package.json";
 import { EvaluationJobs } from "./jobs.jsx";
 import { evaluationJobs } from "../../../src/admin/evaluation-jobs.js";
@@ -12,7 +13,12 @@ import { evaluationTabs as tabs, evaluationFilters, evaluationReports } from "..
 import { fixedCases } from "../../../src/admin/evaluation-suite.js";
 import { AdminShell, PageHeader, Timestamp } from "../components.jsx";
 
-const statuses = { passed: "通过", failed: "失败", skipped: "已跳过", pending: "未运行" };
+const statuses = {
+  passed: "通过",
+  failed: "失败",
+  skipped: "已跳过",
+  pending: "未运行",
+};
 
 export default async function EvaluationsPage({ searchParams }) {
   const session = await adminSession(await headers());
@@ -75,7 +81,10 @@ export default async function EvaluationsPage({ searchParams }) {
         {Object.entries(tabs).map(([key, name]) => (
           <Link
             key={key}
-            href={href({ suite: key, base: key === active ? (baseline?.id ?? "") : "" })}
+            href={href({
+              suite: key,
+              base: key === active ? (baseline?.id ?? "") : "",
+            })}
             aria-current={active === key ? "page" : undefined}
           >
             {name} · {counts[key] ?? 0}
@@ -99,19 +108,32 @@ export default async function EvaluationsPage({ searchParams }) {
         <EvaluationJobs
           version={"v" + manifest.version}
           key={active + (baseline?.id ?? "") + (params.retest ?? "")}
-          prefill={typeof params.retest === "string" && /^\d{2}(,\d{2}){0,39}$/.test(params.retest) ? params.retest : ""}
+          prefill={
+            typeof params.retest === "string" &&
+            (active === "agent" ? /^W0[123](,W0[123]){0,2}$/ : /^\d{2}(,\d{2}){0,39}$/).test(params.retest)
+              ? params.retest
+              : ""
+          }
           suite={active}
           initial={await evaluationJobs(session)}
           baseline={baseline}
         />
       )}
-      {active !== "fixed" && <OfflineRun key={active} suite={active} />}
+      {(active === "memory" || active === "knowledge") && <OfflineRun key={active} suite={active} />}
       {!reports.length ? (
         <section className="admin-panel admin-detail">
           <h2>暂无{tabs[active]}报告</h2>
           <p>可重置筛选条件，或由运维导入隔离环境的脱敏报告。</p>
           <code>node src/admin/evidence.js evaluation /evidence/report.json</code>
         </section>
+      ) : active === "agent" ? (
+        <AgentReports
+          key={query.toString() + page + reports[0].id + params.result}
+          reports={reports}
+          resultId={params.result}
+          pinned={baseline}
+          pinUrl={href({ page })}
+        />
       ) : active !== "fixed" ? (
         <Reports
           key={query.toString() + page + reports[0].id}

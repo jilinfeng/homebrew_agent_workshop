@@ -1,3 +1,4 @@
+import { agentSuite } from "./agent-suite.js";
 import { caseKey } from "./evaluation.js";
 import { memorySuite } from "./memory-report.js";
 
@@ -17,19 +18,23 @@ export function reviewCounts(report, axis) {
 }
 
 export function retestUrl(report, selected) {
-  const suite = report.suite === memorySuite ? "memory" : "knowledge";
+  const suite = report.suite === agentSuite ? "agent" : report.suite === memorySuite ? "memory" : "knowledge";
   const ids = report.cases.filter((r) => r.status !== "pending" && selected.includes(caseKey(r))).map((r) => r.id);
   if (!ids.length || report.mode === "mock" || !report.id) return null;
   return (
     "/admin/evaluations?" +
-    new URLSearchParams({ suite, base: report.id, retest: [...new Set(ids)].join(",") }) +
+    new URLSearchParams({
+      suite,
+      base: report.id,
+      retest: [...new Set(ids)].join(","),
+    }) +
     "#live-job"
   );
 }
 
 // Reimports and review-only copies cannot establish independent executions.
 export function stability(target, reports) {
-  if (target.mode === "mock" || target.suite === memorySuite) return [];
+  if (target.suite === agentSuite || target.mode === "mock" || target.suite === memorySuite) return [];
   const fields = [
     "suite",
     "mode",
@@ -53,7 +58,13 @@ export function stability(target, reports) {
     batches.add(report.batch);
     for (const row of report.cases) {
       if (+row.id > 32 || row.status === "pending") continue;
-      const item = results.get(row.id) ?? { id: row.id, runs: 0, read: 0, cited: 0, errors: 0 };
+      const item = results.get(row.id) ?? {
+        id: row.id,
+        runs: 0,
+        read: 0,
+        cited: 0,
+        errors: 0,
+      };
       item.runs++;
       if (row.status === "error") item.errors++;
       else {

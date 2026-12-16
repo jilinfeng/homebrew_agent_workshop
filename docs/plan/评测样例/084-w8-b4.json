@@ -1,0 +1,101 @@
+{
+  "suite": "w8-pilot-v1",
+  "revision": "2bf1ee90480c2461eda400257040755ab0f4c919",
+  "version": "v0.8.3",
+  "mode": "live",
+  "model": "deepseek-flash",
+  "sandbox": "local-docker-chat",
+  "totals": {
+    "requests": 23,
+    "input": 56023,
+    "output": 3341
+  },
+  "passed": 3,
+  "cases": [
+    {
+      "id": "W01",
+      "mode": "live",
+      "taskDigest": "daac9413f42198ecb8a77efc1b6d98c7e1e1d2c19d7420564b4f7c69e9678979",
+      "ms": 13043,
+      "turns": 1,
+      "downloads": [
+        {
+          "name": "summary.csv",
+          "hash": "b09e50519a822840791f599bfcefb9bbf94f4930a7d0d1a4d08b4b3803e4cd2d"
+        }
+      ],
+      "issues": [],
+      "requests": 8,
+      "input": 31173,
+      "output": 1938,
+      "tools": [
+        "bash",
+        "bash",
+        "bash",
+        "bash",
+        "bash",
+        "bash",
+        "publish_artifact"
+      ],
+      "warnings": [],
+      "passed": true
+    },
+    {
+      "id": "W02",
+      "mode": "live",
+      "taskDigest": "db5747a96b2572c2d56335fe3826b20540246fa2b2a9116b57d3628fb6a034ec",
+      "ms": 6925,
+      "turns": 1,
+      "downloads": [
+        {
+          "name": "summary-21.md",
+          "hash": "f351b9cb73cdfee38230dff09a423da8550bb92c0cb1fb26e37ce376ce91a734"
+        }
+      ],
+      "issues": [],
+      "requests": 7,
+      "input": 11578,
+      "output": 542,
+      "tools": [
+        "bash",
+        "read",
+        "read",
+        "bash",
+        "write",
+        "bash",
+        "publish_artifact"
+      ],
+      "warnings": [],
+      "passed": true
+    },
+    {
+      "id": "W03",
+      "mode": "live",
+      "taskDigest": "f74c52445f6262822849cb62f490fbe9ced053c6d54b9a1682f158fb0b1a2a1b",
+      "ms": 8875,
+      "turns": 2,
+      "downloads": [
+        {
+          "name": "store.json",
+          "hash": "6b027317de2d34d4780cc790917aa9dc5e787e14cb004e0e2bf72233ec7da48b"
+        }
+      ],
+      "issues": [],
+      "requests": 8,
+      "input": 13272,
+      "output": 861,
+      "tools": [
+        "bash",
+        "read",
+        "write",
+        "bash",
+        "bash",
+        "publish_artifact"
+      ],
+      "warnings": [
+        "nonzeroCommand"
+      ],
+      "passed": true
+    }
+  ]
+}
