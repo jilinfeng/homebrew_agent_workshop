@@ -2,7 +2,7 @@
 
 [实施计划](../plan/0.8.2评测自动化与后续路线图.md) · [已发布的评测中心](evaluation-center.md)
 
-[v0.8.3 质量复核与失败复测](evaluation-quality.md)已纳入发布版。
+[v0.8.3 质量复核与失败复测](evaluation-quality.md)已纳入发布版。[W8 通用 Agent 操作与权限](w8-pilot.md#评测中心操作)适用于 v0.8.4 开发分支。
 
 P0、P1 提供离线校验、历史回放、管理 API 和模拟执行器。现有「一键发起离线评测」仍走原接口。模拟任务使用 `simulation`，只模拟请求计量，不调用模型、不写成绩、不消耗平台额度。不要将模拟的完成数用作通过率。
 
@@ -15,6 +15,7 @@ P0、P1 提供离线校验、历史回放、管理 API 和模拟执行器。现�
 | 记忆题包 | `eval/cases/qf-memory-01.json` 至 `12.json` | 按编号核对会话、评分要求和权重 SHA-256 |
 | 记忆模型 | `.w7-runs/v072/{nli,p25}/model`，Python 环境 `.w7-runs/p75/env/bin/python` | [文件清单](../../scripts/evaluations/assets.json)与 ONNX、分词器、NumPy 导入 |
 | W7 原文 | `.w7-runs/baseline/W7-GLM.zip` 及[仓库基线](../plan/W7-评测基线/README.md) | 压缩包、131 篇原文、题目、锚点及章节索引 |
+| W8 通用 Agent | W01 依赖 [固定日志数据](w8-pilot.md#本地复现)，W02、W03 使用合成项目 | 环境预检用 python3 scripts/evaluations/preflight.py agent，领取后核对选中题目的摘要 |
 | 模型配置 | `keys/deepseek-key.md` 或 `keys/glm-key.md` | 仅检查相应文件非空，不验证远端连通性、余额或密钥有效性 |
 
 ```bash
