@@ -126,6 +126,18 @@ with open_verified(ARCHIVES/"W7-GLM.zip") as z:
       evidenceBytes: 32000,
       blocks: 16,
     };
+    const selection = process.env.EVAL_ITEMS?.split(",");
+    if (selection) {
+      assert(dataset==="vue" && operation==="B");
+      const catalog=await read("src/admin/evaluation-catalog.json");
+      const content=sources.map(s=>[s.path.split("/").at(-1),s.hash]).sort(([a],[b])=>a<b?-1:a>b?1:0);
+      config.corpusContent=hash(content);
+      assert.equal(config.questions,catalog.knowledge.questions);
+      if(config.corpusContent!==catalog.knowledge.corpusContent) {
+        await writeFile(dir+"/source-check.json",JSON.stringify(content));
+        throw Error("Indexed corpus differs from frozen inputs");
+      }
+    }
     async function freeze(file, value) {
       try {
         await writeFile(dir + "/" + file, JSON.stringify(value), { flag: "wx" });
@@ -138,6 +150,9 @@ with open_verified(ARCHIVES/"W7-GLM.zip") as z:
     await freeze("conditions.json", conditions);
     await freeze(operation + ".json", { assist, pages });
     for (let i = Number(from); i <= Number(to); i++) {
+      const item=String(i).padStart(2,"0");
+      if(selection && !selection.includes(item))continue;
+      if(selection) await writeFile(".w7-runs/"+experiment+"/current",item);
       const out = dir + "/" + operation + i + ".json";
       const prior = await read(out).catch((e) => {
         if (e.code !== "ENOENT") throw e;
@@ -217,6 +232,12 @@ with open_verified(ARCHIVES/"W7-GLM.zip") as z:
       await writeFile(out, JSON.stringify(record), { flag: "wx" });
       if (r.status !== "completed") throw new Error("Stopped on failed run");
       await verifySnapshot();
+      if(selection){
+        const relay=new URL(process.env.EVAL_RELAY);
+        assert.equal(relay.hostname,"127.0.0.1");
+        const done=await fetch(relay.href+"/finish/"+item,{method:"POST",redirect:"error"});
+        assert(done.ok);
+      }
       assert.ok(assist ? hints.every((version) => pages.includes(version)) : !hints.length, "Unexpected Wiki hints");
     }
   }

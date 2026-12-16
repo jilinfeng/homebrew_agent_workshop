@@ -113,11 +113,8 @@ else
   worker_pid=$!
   export DATABASE_URL="postgres://postgres:$POSTGRES_PASSWORD@127.0.0.1:$PGPORT/p5_ci"
   node scripts/w7/live.mjs vue prepare
-  for item in "$@"; do
-    printf '%s' "$item" > "$OUT/current"
-    node scripts/w7/live.mjs vue B "$item" "$item"
-    curl -fs --noproxy '*' -X POST "$EVAL_RELAY/finish/$item" >/dev/null
-  done
+  export EVAL_ITEMS="$(IFS=,; echo "$*")"
+  node scripts/w7/live.mjs vue B 1 40
   node --input-type=module <<'JS'
 import {database} from './src/database/client.js';
 import {writeFileSync} from "node:fs";
