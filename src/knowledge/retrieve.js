@@ -93,10 +93,37 @@ export function fuse(base, extra, chosen = [], route = "improved") {
     // A comparison can mention two sections of the same file.
     pick(extra[0], 3);
     for (const id of chosen) pick(order.find(r => r.document_id === id), 1);
+    for (const row of base) if (row.clause) pick(row, 3);
     // Only reserve one adjacent hit. Both must be ranked in the same
     // revision and section, and selected sources keep their first position.
-    const lead = order.find(row => row.compareNext && selected.has(keyOf(row)));
-    if (lead && selected.size < 6) pick(merged.get(keyOf({ ...lead, ordinal: lead.ordinal + 1 })), 3);
+    // Compare both halves using the user's wording. A synonym search can
+    // otherwise switch a single-item question to a collection example.
+    let pair, strongest = 0;
+    if (base.some(row => row.compareNext)) {
+      const raw = new Map(base.map(r => [keyOf(r),r.score]));
+      for (const row of base) {
+        if (!row.compareNext || !top.includes(row.document_id)) continue;
+        const score = Math.min(row.score, raw.get(keyOf({...row,ordinal: row.ordinal+1})) ?? 0);
+        if (score > strongest) { pair = row; strongest = score; }
+      }
+    }
+    // A list example may have been selected instead of either half. Admit
+    // the pair together, without exceeding the global or per-document cap.
+    if (pair && !selected.has(keyOf(pair)) && selected.size <= 5 &&
+        (counts.get(pair.document_id) ?? 0) <= 1) pick(pair, 3);
+    const lead = (pair && selected.has(keyOf(pair)) ? pair : null) ?? order.find(row => row.compareNext && selected.has(keyOf(row))) ??
+      order.find(row => row.comparePrevious && selected.has(keyOf(row)));
+    if (lead && selected.size < 7)
+      pick(merged.get(keyOf({ ...lead, ordinal: lead.ordinal + (lead.compareNext ? 1 : -1) })), 3);
+    // A setup example often starts one block after the required installation.
+    for (const row of order) {
+      if (!row.setupPrevious || !selected.has(keyOf(row))) continue;
+      const prior = merged.get(keyOf({ ...row, ordinal: row.ordinal - 1 }));
+      if (prior && !selected.has(keyOf(prior))) {
+        pick(prior, 3);
+        break;
+      }
+    }
     let sections = 0;
     for (const row of extra) {
       if (!row.section) continue;

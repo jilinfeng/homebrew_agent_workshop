@@ -215,7 +215,8 @@ async function verifyTrialPanel() {
     const select = async (selector,index) => {
       await evaluate(`(() => {
         const el = document.querySelector('${selector}');
-        el.selectedIndex = ${index};
+        if (typeof ${JSON.stringify(index)} === "string") el.value = ${JSON.stringify(index)};
+        else el.selectedIndex = ${JSON.stringify(index)};
         el.dispatchEvent(new Event("change",{bubbles:true}));
       })()`);
     };
@@ -249,7 +250,7 @@ async function verifyTrialPanel() {
     await select(base,1);
     await result("引用改善");
     await result("读取退步");
-    await select(".eval-report .trial-controls select",3);
+    await select(".eval-report .trial-controls select","regressed");
     await wait(()=>evaluate('document.querySelectorAll(".memory-results tbody tr").length === 1'),"only regression");
     await evaluate('document.querySelector(".memory-results thead input").click()');
     await wait(()=>evaluate('!!document.querySelector(".eval-actions textarea")'),"W7 retest plan");
