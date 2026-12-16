@@ -1,3 +1,4 @@
+import { verifyJobs } from "./evaluations/verify-jobs.mjs";
 // Disposable HTTP + Worker regression. Only the model endpoint is simulated.
 // Use the restricted Worker role for actual dispatch, never insert memory rows.
 import assert from "node:assert/strict";
@@ -304,6 +305,8 @@ async function dispatch(run, first = false) {
     await db.query("UPDATE p1_sessions SET last_finished=now()-interval '3 minutes' WHERE workspace_id<>$1", [workspaceId]);
     await verifyPlatform();
     await verifyArchive(reportsUrl, reports.items);
+    await verifyJobs({origin: env.P5_TEST_URL, admin, cookie, worker: rawDatabase(), owner: db,
+      baseline: reports.items.find(r=>r.cases.length===24).id});
   } else {
     await trial({ account: 21600 }, "cooldown");
     await trial({ scope: 43200 }, "cooldown");
