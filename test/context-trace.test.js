@@ -11,7 +11,7 @@ test("wire roles are disjoint and images and secrets stay out of snapshots", () 
     {role:"assistant", tool_calls:[{arguments:"secret"}]}, {role:"tool",content:"结果"},
   ], tools:[{name:"secret"}]}, "私密", "规则");
   assert.deepEqual(trace, { outline:"SUAUAT", messages:6, tools:1, images:1, historyMessages:2, historyTokens:2, systemTokens:1,
-    userTokens:1, memoryTokens:4, definitionTokens:5, assistantTokens:6, resultTokens:2 });
+    userTokens:1, memoryTokens:4, definitionTokens:5, assistantTokens:6, resultTokens:2, kbResultTokens:0, memoryResultTokens:0 });
   assert.equal(failureReason({message:"HTTP 429 secret"}), "rate");
   assert.equal(failureReason({message:"timed out"}), "timeout");
   assert.equal(failureReason({}, {aborted:true}), "aborted");
@@ -75,6 +75,9 @@ import { summarizeContext } from "../src/admin/context-summary.js";
 
 test("sidebar titles only extract a bounded, plain goal line", () => {
   assert.equal(compactTitle("## Goal\n- 用户希望核对两周报表。补充说明\n## Progress\nprivate"), "核对两周报表");
+  assert.equal(compactTitle("## Goal\n为书店制作盘点表/交付物。后续会补充资料"),"为书店制作盘点表");
+  assert.equal(compactTitle("## Goal\n核对退货（退货 reconciliation），后续补充资料"),"核对退货");
+  assert.equal(compactTitle("## Goal\n打开 /项目/交付物"),undefined);
   assert.equal(compactTitle("## 目标\r\n\r\n**整理项目周报**"), "整理项目周报");
   assert.equal(Array.from(compactTitle("## Goal\n" + "📦发货".repeat(15))).length,34);
   for (const bad of [null,"正文","## Goal\n## Progress\nsecret","## Goal\n- https://domain.test",
@@ -147,4 +150,54 @@ test("first, aborted, failed and interrupted compactions never double-write a bo
     assert.equal(writes.filter(x=>x.compressionState).length,1);
     assert.doesNotMatch(JSON.stringify(writes),/sensitive/);
   }
+});
+
+test("tool subcategories attribute only matching current calls; unknown IDs stay in the remainder",()=>{
+  const call=(id,name)=>({id,function:{name,arguments:"private"}});
+  const result=(id,content)=>({role:"tool",tool_call_id:id,content});
+  const payload={messages:[
+    {role:"assistant",tool_calls:[call("old","kb_read")]},result("old","before"),
+    {role:"user",content:"question"},
+    {role:"assistant",tool_calls:[call("a","kb_read"),call("b","memory_search"),call("c","memory_read"),
+      call("d","kb_search"),call("e","memory_edit"),call("ambiguous","kb_read"),call("ambiguous","memory_read")]},
+    result("b","abcd"),result("a","中文"),result("c",[{type:"text",text:"12345678"}]),
+    result("d","1234"),result("e","1234"),result("old","abcd"),result("ambiguous","xy"),result("missing","abcd")
+  ]};
+  const t=payloadTrace(payload);
+  assert.deepEqual([t.kbResultTokens,t.memoryResultTokens,t.resultTokens],[3,4,10]);
+  assert.doesNotMatch(JSON.stringify(t),/ambiguous|private|中文/);
+  assert.equal(payloadTrace(payload).memoryResultTokens,4);
+});
+
+test("repeat hints only mark successful identical executions in one meter before a write",async()=>{
+  const records=[];
+  const client={async query(q,p){
+    if(q.includes("reserve_usage"))return {rows:[{reservation:{id:"local"}}]};
+    if(q.includes("start_usage"))return {rows:[{started:true}]};
+    if(q.includes("record_context"))records.push(p[1]);
+  }};
+  const meter=()=>createUsageMeter(client,"chat",{id:"local"});
+  const current=meter();
+  async function run(name,value,failed=false,m=current){
+    const t=m.wrapTool({name,execute:async()=>({isError:failed})},()=>({getBranch:()=>[]}));
+    await t.execute(String(records.length),{code:value});
+    return records.at(-1).repeatRead;
+  }
+  for(const name of ["kb_read","memory_read"]){
+    assert.equal(await run(name,"private",true),undefined);
+    assert.equal(await run(name,"private"),undefined);
+    assert.equal(await run(name,"private"),1);
+    assert.equal(await run(name,"private",true),undefined);
+    assert.equal(await run(name,"private",false,meter()),undefined);
+    await run("memory_edit","other");
+    assert.equal(await run(name,"private"),undefined);
+    for(let i=0;i<2;i++)assert.equal(await run(name,"x".repeat(2049)),undefined);
+  }
+  assert.doesNotMatch(JSON.stringify(records),/private|other|[a-f0-9]{64}/);
+  const dialog={metric:"model",model:"glm",trace:{phase:"dialog",stage:"sent",messages:3,history:"fresh",resultTokens:2}};
+  const read={metric:"tool",tool:"kb_read",outcome:"completed",trace:{repeatRead:1}};
+  const {stats,entries}=summarizeContext([dialog,read,dialog,dialog]);
+  assert.equal(stats.repeats,1);
+  assert.equal(entries[2].diff.reads,1);
+  assert.equal(entries[3].diff.reads,0);
 });

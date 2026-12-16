@@ -363,6 +363,12 @@ try {
   console.log("Report preference, one-time output restriction and three organizer calls verified");
   await chat("新买家只说明想买二手房，列出已知需求。", "二手房");
   await chat("新买家只说明想买一居室，列出已知需求。", "一居室");
+  const {rows:traces} = await db.query(`
+    SELECT context_trace t FROM workbench_usage.ledger
+    WHERE workspace_id=$1 AND run_type='chat' AND metric='model' AND state='settled'`,[workspaceId]);
+  assert(traces.some(({t})=>t?.memoryTokens>0 && t.memoryResultTokens===0));
+  assert(traces.some(({t})=>t?.memoryResultTokens>0 && t.memoryResultTokens<=t.resultTokens && t.kbResultTokens===0));
+  console.log("Memory injection and tool result attribution verified");
   console.log("Oversized search limit, empty result and invalid search recovery verified");
 } finally {
   if (worker.exitCode === null) {

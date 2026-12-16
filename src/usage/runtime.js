@@ -2,7 +2,7 @@ import { payloadTrace, knowledgeTrace, failureReason } from "./context-trace.js"
 import { measureMemory } from "./memory.js";
 import { observeConnector } from "../admin/connector-observations.js";
 import { recordResourceDenial, storageAndSandboxErrors } from "../resources/limits.js";
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
 import { lazyStream } from "@earendil-works/pi-ai";
 import { transaction } from "../database/client.js";
 import { RequestError } from "../workbench/request.js";
@@ -132,13 +132,25 @@ export function createUsageMeter(client, kind, run) {
     }
   }
 
-  async function tool(name, operation, execute, { beforeStart, signal } = {}) {
+  const reads = new Set();
+  let salt;
+  function readKey(name, args) {
+    if (!["read","kb_read","memory_read","kb_search","memory_search"].includes(name)) reads.clear();
+    if (!["kb_read","memory_read"].includes(name) || !args) return;
+    try {
+      const data = JSON.stringify([name,args]);
+      if (Buffer.byteLength(data) <= 2048)
+        return createHmac("sha256", salt ??= randomBytes(32)).update(data).digest("hex");
+    } catch { /* Optional diagnostics must not interrupt execution. */ }
+  }
+
+  async function tool(name, operation, execute, { beforeStart, signal, args } = {}) {
     signal?.throwIfAborted();
     if (run.kb_state && (["web_search","fetch_content","tool_search","memory_edit"].includes(name) ||
         name.startsWith("context7") || name.startsWith("mcp_"))) throw new RequestError("toolDisabled",403);
     const ticket = await reserve("tool", operation, name);
     const began = performance.now();
-    let failure, outcome = "failed";
+    let failure, repeatRead, outcome = "failed";
     try {
       signal?.throwIfAborted();
       if (beforeStart) await transaction(client, async (connection) => {
@@ -146,8 +158,13 @@ export function createUsageMeter(client, kind, run) {
         await start(connection, ticket);
       });
       else await start(client, ticket);
+      const key = readKey(name, args);
       const result = await execute();
-      if (!result?.isError) outcome = "completed";
+      if (!result?.isError) {
+        outcome = "completed";
+        if (key && reads.has(key)) repeatRead = 1;
+        else if (key && reads.size < 64) reads.add(key);
+      }
       return result;
     } catch (error) {
       failure = failureReason(error, signal);
@@ -155,14 +172,14 @@ export function createUsageMeter(client, kind, run) {
       throw error;
     } finally {
       await settle(ticket, outcome);
-      await record(ticket, { stage: "tool", failure: outcome === "failed" ? failure ?? "failed" : undefined }, began);
+      await record(ticket, { stage: "tool", repeatRead, failure: outcome === "failed" ? failure ?? "failed" : undefined }, began);
     }
   }
 
   function wrapTool(definition, manager) {
     return { ...definition, execute(callId, args, signal, ...rest) {
       return tool(definition.name, toolOperation(manager(), definition.name, callId),
-        () => definition.execute(callId, args, signal, ...rest), { signal });
+        () => definition.execute(callId, args, signal, ...rest), { signal, args });
     } };
   }
 

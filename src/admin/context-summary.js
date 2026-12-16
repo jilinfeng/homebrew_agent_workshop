@@ -26,13 +26,20 @@ function compare(previous, current, crossTurn = false) {
 
 export function summarizeContext(rows) {
   const stats = { requests: 0, dialogs: 0, summaries: 0, unclassified: 0, completed: 0,
-    reported: 0, estimated: 0, unknown: 0, pending: 0, charged: 0, summaryTokens: 0 };
-  let previous, boundary, lastModel;
+    reported: 0, estimated: 0, unknown: 0, pending: 0, charged: 0, summaryTokens: 0, reads: 0, repeats: 0 };
+  let previous, boundary, lastModel, reads = 0;
   const entries = rows.map((row,index) => {
     const entry = { ...row, anchor: "context-op-" + index };
     const t = row.trace;
     if (!stats.failure && (t?.failure || row.outcome === "failed" || row.state === "denied")) stats.failure = entry.anchor;
-    if (row.metric !== "model") return entry;
+    if (row.metric !== "model") {
+      if (["read","kb_read","memory_read"].includes(row.tool) && row.outcome === "completed") {
+        stats.reads++;
+        reads++;
+        if (t?.repeatRead === 1) stats.repeats++;
+      }
+      return entry;
+    }
     lastModel = entry;
     entry.round = ++stats.requests;
     if (t?.stage === "sent") {
@@ -62,6 +69,11 @@ export function summarizeContext(rows) {
         const input = reportedInput(entry);
         if (input != null && (!stats.peak || input > stats.peak.value)) stats.peak = { value: input, anchor: entry.anchor };
         if (t.resultTokens > (stats.tools?.value ?? 0)) stats.tools = { value: t.resultTokens, anchor: entry.anchor };
+        if (entry.diff) {
+          entry.diff.reads = reads;
+          entry.diff.results = delta(previous.trace.resultTokens,t.resultTokens);
+        }
+        reads = 0;
         previous = entry;
       } else previous = undefined;
       boundary = undefined;

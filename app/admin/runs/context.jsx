@@ -24,6 +24,8 @@ function Breakdown({ t }) {
       <div className="context-values">{segments.map(([key,label,color]) =>
         <span key={key}><i style={{background:color}}/>{label} {number(t[key])}</span>)}</div>
       <p>估算 {number(total)} Token · 消息 {t.messages} 条 · 工具 {t.tools} 个 · 图片 {t.images} 张</p>
+      {t.kbResultTokens != null && t.memoryResultTokens != null && t.resultTokens > 0 &&
+        <p>工具结果中，知识库约 {number(t.kbResultTokens)} · 记忆约 {number(t.memoryResultTokens)} · 其他或未识别约 {number(t.resultTokens-t.kbResultTokens-t.memoryResultTokens)} Token。已计入上方合计。</p>}
       {t.outline && <details><summary>请求消息顺序（前 {t.outline.length} 条）</summary>
         <p>{[...t.outline].map(role => roles[role]).join(" → ")}</p></details>}
     </>}
@@ -48,6 +50,7 @@ function Overview({ stats: s }) {
     <div><b>模型请求 {s.requests}</b><p>对话 {s.dialogs} · 摘要 {s.summaries} · 未分类 {s.unclassified}</p></div>
     <div><b>账本 {number(s.charged)} Token</b><p>其中摘要 {number(s.summaryTokens)} · 待结算 {s.pending}</p></div>
     <div><b>已确认压缩完成 {s.completed} 次</b><p>已发起快照中上报 {sent ? s.reported + "/" + sent : "—"} · 估算 {s.estimated} · 未确认 {s.unknown}</p></div>
+    {s.reads > 0 && <div><b>成功读取 {s.reads} 次</b><p>其中已标记相同参数复读 {s.repeats} 次，仅检测知识库和记忆读取。</p></div>}
     <nav aria-label="定位上下文请求">
       {s.peak && <a href={"#"+s.peak.anchor}>对话输入峰值 {number(s.peak.value)}</a>}
       {s.tools && <a href={"#"+s.tools.anchor}>最大工具结果约 {number(s.tools.value)}</a>}
@@ -106,9 +109,11 @@ export function ContextTrace({ rows, workspace }) {
         {diff === null && <p>模型、历史复用状态或快照不一致，无法直接比较。</p>}
         {diff && <div className="context-diff">
           <b>对比请求 {diff.from} · 消息 {change(diff.messages)} · 上报输入 {change(diff.input)} Token</b>
+          <p>期间成功读取 {diff.reads} 次 · 工具结果变化约 {change(diff.results)} Token</p>
           <p>分项估算变化　{diff.parts.map(([label,n]) => label + " " + change(n)).join("　")}</p>
         </div>}
         {request && trace && <Breakdown t={trace}/>}
+        {!request && trace?.repeatRead === 1 && <p>相同参数再次读取，可能需要复核。此提示不代表结果相同。</p>}
         {!request && <p>{trace ? "已记录工具调用，不保留参数和返回正文。" : "暂无工具耗时记录。"}</p>}
         </details>
         {trace?.compressionAt !== "before" && <Compression entry={entry} workspace={workspace}/>}
