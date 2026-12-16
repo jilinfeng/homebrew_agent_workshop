@@ -61,7 +61,12 @@ async function query({ token }, action, id = null, key = null, plan = null) {
   return result;
 }
 export function createEvaluationJob(session, input) {
-  const plan = simulationPlan(input);
+  let plan;
+  if (input?.mode === "live") {
+    const { confirmed, ...rest } = input;
+    check(confirmed === true);
+    plan = { ...simulationPlan({ ...rest, mode: "simulation" }), mode: "live", confirmed: true };
+  } else plan = simulationPlan(input);
   return query(session, "create", null, input.key, plan);
 }
 export function evaluationJobs(session, id) {

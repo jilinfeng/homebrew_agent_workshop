@@ -57,17 +57,33 @@ def score(folder: Path, samples, catalog):
     runs = {r["id"]: r for r in audit["runs"]}
     tickets = {t["id"]: t for t in audit["trials"]}
     memories = {m["id"]: m for m in audit["memories"]}
-    assert len(tickets) == len(audit["trials"]) == 88 and len(memories) == len(
-        audit["memories"]
+    selected = set(complete["arms"])
+    assert selected and selected == {
+        key[:2] + "-" + arm for key in selected for arm in ("basic", "semantic")
+    }
+    expected_sessions = [
+        s for key in selected for s in samples[int(key[:2]) - 1]["sessions"]
+    ]
+    assert len(tickets) == len(audit["trials"]) >= len(expected_sessions) and len(
+        memories
+    ) == len(audit["memories"])
+    assert (
+        len(audit["runs"])
+        == len(runs)
+        == sum(len(s["turns"]) for s in expected_sessions)
     )
-    assert len(audit["runs"]) == len(runs) == 140
-    assert set(complete["arms"]) == set(groups) and len(complete["arms"]) == 24
+    assert set(complete["arms"]) == set(groups) and len(complete["arms"]) == len(
+        selected
+    )
     rows = []
     workspaces = set()
     chats = set()
     for i, sample in enumerate(samples, 1):
         for arm in ["basic", "semantic"]:
             key = f"{i:02}-{arm}"
+            if key not in selected:
+                rows.append({"id": f"{i:02}", "arm": arm, "status": "pending"})
+                continue
             item = read(key + ".json")
             assert item["arm"] == key and item["semantic"] == (arm == "semantic")
             workspaces.add(item["w"])
@@ -160,14 +176,17 @@ def score(folder: Path, samples, catalog):
                 )
                 if i == 2 and arm == "semantic" and "facts02" in review:
                     assert review["facts02"] in ("pass", "fail")
-                    row["facts"] = {"source": "ai", "result": review["facts02"]}
+                    row["facts"] = {
+                        "source": review.get("source", "ai"),
+                        "result": review["facts02"],
+                    }
             rows.append(row)
     assert (
         not tickets
         and not memories
         and not groups
         and not runs
-        and len(chats) == 88
-        and len(workspaces) == 24
+        and len(chats) == len(expected_sessions)
+        and len(workspaces) == len(selected)
     )
     return dict(**catalog, cases=rows)
