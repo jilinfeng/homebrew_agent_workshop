@@ -1,0 +1,17 @@
+{
+  "memory": {
+    "suite": "memory-12-v1",
+    "model": "deepseek-flash",
+    "questions": "e7c9b1c52abc109824daedaa56b7c456aa8ff611e4f434a697d752e1d039fb37",
+    "rubric": "0b3307e5533c3019e39b847af936b857105bc78a02121af4f3d7c88857ca0005"
+  },
+  "knowledge": {
+    "suite": "w7-vue-40-v1",
+    "model": "glm-5.3-flash",
+    "questions": "cd80e5681b4c55f1dd5a7d4e50be9f33b0a5d0d7976e39ea9d879642fd40929f",
+    "rubric": "vue-anchors-v1",
+    "route": "B",
+    "anchors": "cbe8ffcb31294fbb268e987b8db292f085af0fd17ef7f8fc4a5f6c58596b9bf3",
+    "corpusContent": "5077e2b0a616f3eb542703570ef4de56998594638db7a0cbef534c34bc35ba08"
+  }
+}

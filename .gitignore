@@ -9,5 +9,7 @@ node_modules/
 
 .w7-runs/
 scripts/w7/__pycache__/
+scripts/evaluations/__pycache__/
+/eval/
 
 .DS_Store
