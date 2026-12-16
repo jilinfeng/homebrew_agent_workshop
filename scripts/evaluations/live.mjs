@@ -186,6 +186,7 @@ async function execute(task) {
         blocked: [],
         bad: [],
         basic: {},
+        facts: {},
         masks: {},
         notes: Array(12).fill(""),
         source: "human",
@@ -194,6 +195,7 @@ async function execute(task) {
         const seed = load(dir + "/" + item + ".json").sessions[0];
         if (seed.id === "S" && !Object.values(seed.after).some((v) => v.length)) continue;
         const n = Number(item.slice(0, 2));
+        if ([2, 8, 12].includes(n)) template.facts[item] = null;
         if (item.endsWith("basic")) template.basic[n] = ["", ""];
         else template.masks[n] = "";
       }

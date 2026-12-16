@@ -98,7 +98,8 @@ export default async function EvaluationsPage({ searchParams }) {
       {active !== "fixed" && (
         <EvaluationJobs
           version={"v" + manifest.version}
-          key={active + (baseline?.id ?? "")}
+          key={active + (baseline?.id ?? "") + (params.retest ?? "")}
+          prefill={typeof params.retest === "string" && /^\d{2}(,\d{2}){0,39}$/.test(params.retest) ? params.retest : ""}
           suite={active}
           initial={await evaluationJobs(session)}
           baseline={baseline}

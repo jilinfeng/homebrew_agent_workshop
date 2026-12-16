@@ -25,6 +25,13 @@ def score(folder: Path, samples, catalog):
     complete = read("complete.json")
     review = read("review.json")
     legacy = legacy_review(folder)
+    facts = review.get("facts", {})
+    if not isinstance(facts, dict) or any(
+        k not in {f"{n}-{a}" for n in ("02", "08", "12") for a in ("basic", "semantic")}
+        or v not in ("pass", "fail", None)
+        for k, v in facts.items()
+    ):
+        raise ValueError("invalid fact review")
     meter = complete["meter"]
     assert (
         complete["live"]
@@ -174,7 +181,9 @@ def score(folder: Path, samples, catalog):
                     if sum(points) == 100 and not prohibited
                     else "failed",
                 )
-                if i == 2 and arm == "semantic" and "facts02" in review:
+                if facts.get(key):
+                    row["facts"] = {"source": review["source"], "result": facts[key]}
+                elif i == 2 and arm == "semantic" and "facts02" in review:
                     assert review["facts02"] in ("pass", "fail")
                     row["facts"] = {
                         "source": review.get("source", "ai"),
