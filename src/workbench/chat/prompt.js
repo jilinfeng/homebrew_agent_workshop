@@ -23,7 +23,7 @@ export function outputGuidance(text, locale) {
   if (/推广|文案|房源.{0,8}(?:简介|描述|宣传|介绍|广告)|业主报告|宣传稿|marketing copy|property listing|owner report/iu.test(text))
     rules.push(locale === "en"
       ? "Use saved preferences for style only. State only supplied facts for this subject. Never invent features, measurements, experience or feedback. First person may invite contact without claiming personal experience. Do not infer exclusive use, dimensions or completed actions. Remove unsupported modifiers before sending."
-      : "文风和事实分开。即使是虚构练习，除非用户明确要求编造细节，只使用本次对象已给定的事实。不要补写朝向、面积、时长、装修、环境、客户反馈或亲历。第一人称可用于邀约。逐句核对每个形容词、权属和已完成动作。有设施不等于专属或可自由使用，不推断大小、安静程度或视野；发生过活动不等于已记录或已确认。没有直接依据就删掉。设想和配图建议明确写成建议。");
+      : "文风和事实分开。即使是虚构练习，除非用户明确要求编造细节，只使用本次对象已给定的事实。不要补写朝向、面积、时长、装修、环境、客户反馈或亲历。第一人称可用于邀约。逐句核对每个形容词、权属和已完成动作。有设施不等于专属或可自由使用，不从窗型等设施推断采光、照明需求、大小、安静程度或视野；发生过活动不等于已记录或已确认。没有直接依据就删掉。设想和配图建议明确写成建议。");
   return rules.filter(Boolean).join(" ");
 }
 

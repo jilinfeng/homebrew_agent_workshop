@@ -37,7 +37,13 @@ for (const n of [23, 32]) {
   const base = rank(q, false);
   const keys = n === 23 ? "key template v-for ref" : "useTemplateRef ref Vue 3.5 组合式 API";
   // Stress the first seven results with different model expansion terms.
-  for (const k of [q, keys, keys.split(" ")[0]]) {
+  const variants = [
+    q,
+    keys,
+    keys.split(" ")[0],
+    n === 32 ? "useTemplateRef v-for refs 数组 3.5 前的用法" : "template v-for 标签",
+  ];
+  for (const k of variants) {
     const extra = rank(k, true);
     const hits = fuse(base, extra, [...new Set(base.map((r) => r.document_id))].slice(0, 3));
     assert(hits.length <= 7);
@@ -55,5 +61,5 @@ for (const n of [23, 32]) {
       );
     }
   }
-  console.log("Original source coverage verified", n, "3 query variants");
+  console.log("Original source coverage verified", n, variants.length, "query variants");
 }

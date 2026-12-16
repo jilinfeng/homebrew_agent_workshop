@@ -12,6 +12,7 @@ test("final summaries retain exclusions and style instructions cannot create fac
   assert.match(outputGuidance("只写推广文案", "zh-CN"), /亲历/);
   assert.match(outputGuidance("只写推广文案", "zh-CN"), /逐项检查/);
   assert.match(outputGuidance("请给我业主报告", "zh-CN"), /客户反馈/);
+  assert.match(outputGuidance("给带窗的房子写宣传稿", "zh-CN"), /不从窗型/);
   assert.equal(outputGuidance("你好", "zh-CN"), "");
 });
 
@@ -123,4 +124,21 @@ test("an abstention review preserves coverage, excludes raw text and is bound to
   form.digest = "tampered";
   writeFileSync(path, JSON.stringify(form));
   assert.throws(() => quality("apply", input, path));
+});
+
+test("a boosted unrelated example cannot replace both halves of a version comparison", () => {
+  const hit = (document_id, ordinal, score) => ({ document_id, revision_id: document_id, ordinal, score });
+  const first = hit("intro", 1, 1);
+  const topic = { ...hit("ref", 1, 0.94), compareNext: true };
+  const pair = hit("ref", 2, 0.92);
+  const list = hit("ref", 10, 0.9);
+  const base = [first, topic, pair, list];
+  const result = fuse(base, [{ ...list, score: 1 }], ["intro", "ref"]);
+  assert.deepEqual(
+    result
+      .filter((r) => r.document_id === "ref")
+      .map((r) => r.ordinal)
+      .sort((a, b) => a - b),
+    [1, 2, 10],
+  );
 });

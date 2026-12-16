@@ -102,12 +102,16 @@ export function fuse(base, extra, chosen = [], route = "improved") {
     if (base.some(row => row.compareNext)) {
       const raw = new Map(base.map(r => [keyOf(r),r.score]));
       for (const row of base) {
-        if (!row.compareNext || !selected.has(keyOf(row))) continue;
+        if (!row.compareNext || !top.includes(row.document_id)) continue;
         const score = Math.min(row.score, raw.get(keyOf({...row,ordinal: row.ordinal+1})) ?? 0);
         if (score > strongest) { pair = row; strongest = score; }
       }
     }
-    const lead = pair ?? order.find(row => row.compareNext && selected.has(keyOf(row))) ??
+    // A list example may have been selected instead of either half. Admit
+    // the pair together, without exceeding the global or per-document cap.
+    if (pair && !selected.has(keyOf(pair)) && selected.size <= 5 &&
+        (counts.get(pair.document_id) ?? 0) <= 1) pick(pair, 3);
+    const lead = (pair && selected.has(keyOf(pair)) ? pair : null) ?? order.find(row => row.compareNext && selected.has(keyOf(row))) ??
       order.find(row => row.comparePrevious && selected.has(keyOf(row)));
     if (lead && selected.size < 7)
       pick(merged.get(keyOf({ ...lead, ordinal: lead.ordinal + (lead.compareNext ? 1 : -1) })), 3);
