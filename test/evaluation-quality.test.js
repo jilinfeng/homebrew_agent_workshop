@@ -142,3 +142,14 @@ test("a boosted unrelated example cannot replace both halves of a version compar
     [1, 2, 10],
   );
 });
+
+test("listing rewrites retain the fact boundary even when the follow-up omits the subject", () => {
+  for (const text of ["房源有露台和厨房，请拟宣传稿", "换一版表达。", "再写一版", "换种说法", "帮我改写上一段"]) {
+    const guidance = outputGuidance(text, "zh-CN");
+    assert.match(guidance, /上一版是草稿/);
+    assert.match(guidance, /布局、用途或效果/);
+  }
+  assert.match(outputGuidance("Rephrase the previous draft", "en"), /earlier drafts/);
+  assert.doesNotMatch(outputGuidance("只列出房源的面积", "zh-CN"), /邀约或提问/);
+  assert.equal(outputGuidance("帮我写一句给业主的到访确认短信。", "zh-CN"), "");
+});

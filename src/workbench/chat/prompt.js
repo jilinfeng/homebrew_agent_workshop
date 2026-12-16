@@ -24,6 +24,15 @@ export function outputGuidance(text, locale) {
     rules.push(locale === "en"
       ? "Use saved preferences for style only. State only supplied facts for this subject. Never invent features, measurements, experience or feedback. First person may invite contact without claiming personal experience. Do not infer exclusive use, dimensions or completed actions. Remove unsupported modifiers before sending."
       : "文风和事实分开。即使是虚构练习，除非用户明确要求编造细节，只使用本次对象已给定的事实。不要补写朝向、面积、时长、装修、环境、客户反馈或亲历。第一人称可用于邀约。逐句核对每个形容词、权属和已完成动作。有设施不等于专属或可自由使用，不从窗型等设施推断采光、照明需求、大小、安静程度或视野；发生过活动不等于已记录或已确认。没有直接依据就删掉。设想和配图建议明确写成建议。");
+  // A short follow-up may not name the original task. Prior assistant prose
+  // is not evidence, even when the user asks to preserve the previous style.
+  const rewrite = /(?:换|再写|再来)一?版|换一?种(?:说法|表达|写法)|重写|改写|润色|改短|精简一下|\b(?:rewrite|rephrase|paraphrase|shorten)\b/iu.test(text);
+  const listing = /房源|房子|住宅|楼盘|户型|property listing|real estate/iu.test(text) &&
+    /稿|文案|推广|宣传|介绍|描述|广告|listing|copy/iu.test(text);
+  if (rewrite || listing)
+    rules.push(locale === "en"
+      ? "For factual copy and rewrites, use only facts the user supplied for this subject. Drop any unsupported detail from earlier drafts. Preserve the requested order. For property ads with only a list of features and no request to elaborate, name them as given in one short sentence, then invite the reader to take a look. Do not elaborate on layout, benefits or uses. Keep suggested images separate and limited to those features."
+      : "写实文案和改稿只以用户对当前对象提供的原始资料为准。上一版是草稿，不是证据。先删掉草稿自行增加的信息，再换表达，保留适用的格式和顺序。房源宣传稿若只给了几个卖点且未要求扩写，正文用一句话原样列出卖点，再写一句邀约或提问即可。这种简短房源稿不要逐项扩写、解释、推断布局、用途或效果，不加数量和修饰词。若需要配图建议，单独列出，只建议拍摄已知卖点。");
   return rules.filter(Boolean).join(" ");
 }
 
