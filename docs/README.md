@@ -2,7 +2,7 @@
 
 自托管的个人 AI 助手。每个普通账号有一个私有工作区，可以跨设备继续聊天、处理项目文件、让定时任务交付结果。管理员用独立账号配置模型、控制用量和排查运行问题。
 
-**[v0.8.4 通用 Agent 评测](working/w8-pilot.md)** · [v0.8.2 评测中心](working/evaluation-jobs.md) · [v0.8.3 评测质量与冻结验收](plan/0.8.3评测用例与质量治理.md) · [遗留问题](plan/0.7.9上下文相关性与回答可靠性.md#遗留问题与关闭条件) · [后续落地计划](plan/0.8.2评测自动化与后续路线图.md) · [管理端与用户端待办](plan/README.md) · [本地启动](working/p1-workbench.md#compose-启动) · [生产部署与恢复](working/gitflow-and-deploy.md)
+[v0.8.5 上下文诊断设计](plan/0.8.5上下文诊断完善.md) · **[v0.8.4 通用 Agent 评测](working/w8-pilot.md)** · [v0.8.2 评测中心](working/evaluation-jobs.md) · [v0.8.3 评测质量与冻结验收](plan/0.8.3评测用例与质量治理.md) · [遗留问题](plan/0.7.9上下文相关性与回答可靠性.md#遗留问题与关闭条件) · [后续落地计划](plan/0.8.2评测自动化与后续路线图.md) · [管理端与用户端待办](plan/README.md) · [本地启动](working/p1-workbench.md#compose-启动) · [生产部署与恢复](working/gitflow-and-deploy.md)
 
 ## 用户端
 
