@@ -83,7 +83,9 @@ for (const prompt of t.turns) {
 const last = runs.at(-1);
 const issues = grade(t, snapshot(), downloads, last.answer ?? "");
 if (last.status !== "completed")
-  issues.unshift(last.approvalState ?? last.error ?? "runFailed");
+  issues.unshift(
+    last.approvalState === "waitingApproval" ? "waitingApproval" : "runFailed",
+  );
 if (runs[0].artifacts.length && t.turns.length > 1)
   issues.push("earlyDelivery");
 const result = {

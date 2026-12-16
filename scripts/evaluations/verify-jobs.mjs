@@ -3,6 +3,8 @@ import { randomUUID } from "node:crypto";
 import { claimEvaluation, simulateNext, step } from "../../src/admin/evaluation-runner.js";
 
 import catalog from "../../src/admin/evaluation-catalog.json" with { type: "json" };
+import { agentTasks } from "../../src/admin/agent-suite.js";
+import { agentReport } from "../../src/admin/agent-report.js";
 import { knowledgeReport } from "../../src/admin/knowledge-report.js";
 
 export async function verifyJobs({ origin, admin, cookie, worker, owner, baseline }) {
@@ -135,5 +137,62 @@ export async function verifyJobs({ origin, admin, cookie, worker, owner, baselin
   assert.equal(await publish(report), archived);
   assert.equal((await get(task.id)).reportId, archived);
   assert.equal((await get(task.id)).status, "completed");
+  {
+    const w8 = { ...plan(), mode: "live", confirmed: true, suite: "agent", questions: ["W03"], baseline: null };
+    await call("", { ...w8, baseline: archived }, 409);
+    await call("", { ...w8, questions: ["W04"] }, 400);
+    const job = await create(w8);
+    const {
+      rows: [{ task: lease }],
+    } = await worker.query("SELECT workbench_scope.claim_evaluation('live') task");
+    assert.equal(lease.id, job.id);
+    assert.equal(await step(worker, lease, "reserve", "W01", "a", 100, 15), "invalid");
+    assert.equal(await step(worker, lease, "reserve", "W03", "a", 100, 15), "reserved");
+    assert.equal(await step(worker, lease, "settle", "W03", "a", 80, 10), "settled");
+    assert.equal(await step(worker, lease, "finish", "W03"), "review");
+    const data = agentReport({
+      ...catalog.agent,
+      revision: "0".repeat(40),
+      mode: "live",
+      version: lease.plan.version,
+      totals: { requests: 1, input: 80, output: 10 },
+      passed: 0,
+      cases: [
+        {
+          id: "W03",
+          taskDigest: agentTasks.W03.digest,
+          mode: "live",
+          passed: false,
+          issues: ["delivery"],
+          warnings: [],
+          turns: 2,
+          downloads: [],
+          requests: 1,
+          input: 80,
+          output: 10,
+          ms: 300,
+        },
+      ],
+    });
+    const store = async (payload) =>
+      (await worker.query("SELECT workbench_scope.publish_evaluation($1,$2,$3) id", [lease.id, lease.lease, payload]))
+        .rows[0].id;
+    const mismatch = structuredClone(data);
+    mismatch.cases[2].input++;
+    mismatch.cases[2].output--;
+    await assert.rejects(store(mismatch), /receipt mismatch/);
+    const receipt = await store(data);
+    assert.ok(receipt);
+    assert.equal(await store(data), receipt);
+    const page = await fetch(origin + "/api/admin/operations/evaluations?suite=agent&base=" + receipt, {
+      headers: { cookie: admin },
+    });
+    const history = await page.json();
+    assert.equal(history.baseline.id, receipt);
+    assert.deepEqual(
+      history.items[0].cases.map((c) => c.status),
+      ["pending", "pending", "failed"],
+    );
+  }
   console.log("Evaluation simulations verified permissions, cancellation, leases, budgets and uncertain receipts");
 }

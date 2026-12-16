@@ -1,3 +1,4 @@
+import { agentIds } from "./agent-suite.js";
 import catalog from "./evaluation-catalog.json" with { type: "json" };
 import manifest from "../../package.json" with { type: "json" };
 import { database } from "../database/client.js";
@@ -20,7 +21,10 @@ export function simulationPlan(input) {
   check(input.mode === "simulation" && typeof input.key === "string" && /^[a-f0-9]{32}$/.test(input.key));
   check(typeof input.suite === "string" && Object.hasOwn(catalog, input.suite));
   const memory = input.suite === "memory";
-  const ids = Array.from({ length: memory ? 12 : 40 }, (_, i) => String(i + 1).padStart(2, "0"));
+  const ids =
+    input.suite === "agent"
+      ? agentIds
+      : Array.from({ length: memory ? 12 : 40 }, (_, i) => String(i + 1).padStart(2, "0"));
   const questions = input.questions === undefined ? ids : input.questions;
   check(
     Array.isArray(questions) &&
@@ -65,7 +69,11 @@ export function createEvaluationJob(session, input) {
   if (input?.mode === "live") {
     const { confirmed, ...rest } = input;
     check(confirmed === true);
-    plan = { ...simulationPlan({ ...rest, mode: "simulation" }), mode: "live", confirmed: true };
+    plan = {
+      ...simulationPlan({ ...rest, mode: "simulation" }),
+      mode: "live",
+      confirmed: true,
+    };
   } else plan = simulationPlan(input);
   return query(session, "create", null, input.key, plan);
 }

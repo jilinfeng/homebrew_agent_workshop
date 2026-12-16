@@ -2,12 +2,19 @@ import assert from "node:assert/strict";
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { hash, task } from "./cases.mjs";
-const [dir, revision] = process.argv.slice(2);
+const [dir, revision, ...selection] = process.argv.slice(2);
 assert.match(revision, /^[a-f0-9]{40}$/);
 const read = (name) => readFileSync(join(dir, name), "utf8");
 assert(!existsSync(join(dir, "pending.json")), "Unsettled model request");
-const usage = read("usage.jsonl").split("\n").filter(Boolean).map(JSON.parse);
-const ids = ["W01", "W02", "W03"];
+const ids = selection.length ? selection : ["W01", "W02", "W03"];
+assert(
+  ids.every((id) => /^W0[1-3]$/.test(id)) && new Set(ids).size === ids.length,
+);
+const usage = read(selection.length ? "calls.jsonl" : "usage.jsonl")
+  .split("\n")
+  .filter(Boolean)
+  .map(JSON.parse)
+  .map((c) => (selection.length ? { ...c, H: c.arm } : c));
 assert(usage.every((x) => ids.includes(x.H)));
 const mode = usage.length ? "live" : "mock";
 const output = join(dir, "results");
@@ -59,12 +66,14 @@ const cases = ids.map((id) => {
     warnings.push("temporaryFileLinkedAsProject");
   return { ...r, ...details, warnings, passed: r.issues.length === 0 };
 });
-assert(
-  totals.requests <= 50 && totals.input <= 300000 && totals.output <= 50000,
-);
+if (!selection.length)
+  assert(
+    totals.requests <= 50 && totals.input <= 300000 && totals.output <= 50000,
+  );
 const report = {
   suite: "w8-pilot-v1",
   revision,
+  version: selection.length ? process.env.W8_VERSION : "v"+JSON.parse(readFileSync("package.json", "utf8")).version,
   mode,
   model: mode === "live" ? "deepseek-flash" : "fixture",
   sandbox: "local-docker-chat",
@@ -76,4 +85,4 @@ writeFileSync(
   join(output, "report.json"),
   JSON.stringify(report, null, 2) + "\n",
 );
-console.log(mode, report.passed, "/ 3", totals);
+console.log(mode, report.passed, "/ " + ids.length, totals);

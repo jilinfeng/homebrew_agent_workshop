@@ -54,6 +54,11 @@ for i in {1..80};do
 done
 workspace=$(node --input-type=module -e 'import {testApi} from "./scripts/w7/local-http.mjs";const api=await testApi();console.log((await api("workspace")).id)')
 echo sandbox-w8 | node src/database/setup.js import-model-credential "$workspace" deepseek
-PGUSER=workbench_worker PGPASSWORD="$WORKBENCH_WORKER_DB_PASSWORD" node --import ./scripts/w8/model.mjs src/orchestrator/run-worker.js >"$OUT/$H/worker" 2>&1 &
+preload=./scripts/w8/model.mjs
+if [[ "${EVAL_SUITE:-}" = agent ]];then
+  : "${EVAL_RELAY:?}"
+  preload=./scripts/evaluations/preload.mjs
+fi
+PGUSER=workbench_worker PGPASSWORD="$WORKBENCH_WORKER_DB_PASSWORD" node --import "$preload" src/orchestrator/run-worker.js >"$OUT/$H/worker" 2>&1 &
 worker_pid=$!
 node scripts/w8/ask.mjs

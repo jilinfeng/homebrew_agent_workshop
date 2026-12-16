@@ -3,9 +3,11 @@ import { once } from "node:events";
 import { randomUUID } from "node:crypto";
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import assert from "node:assert/strict";
+import { agentSuite, agentTools } from "../../src/admin/agent-suite.js";
 import { step } from "../../src/admin/evaluation-runner.js";
 
-export function prepareRequest(p, model) {
+export function prepareRequest(p, model, suite) {
+  const agent = suite === agentSuite;
   const memory = model === "deepseek-flash";
   assert.equal(p.model, model);
   assert(
@@ -17,7 +19,11 @@ export function prepareRequest(p, model) {
     ),
   );
   if (p.tools) {
-    const allowed = memory ? ["memory_search", "memory_read"] : ["kb_list", "kb_read", "kb_search"];
+    const allowed = agent
+      ? agentTools
+      : memory
+        ? ["memory_search", "memory_read"]
+        : ["kb_list", "kb_read", "kb_search"];
     p.tools = p.tools.filter((t) => allowed.includes(t.function.name));
     if (!p.tools.length) delete p.tools;
   }
@@ -25,7 +31,7 @@ export function prepareRequest(p, model) {
   for (const m of p.messages)
     if (m.role === "system" && typeof m.content === "string")
       m.content = m.content.replace(/<cwd>[\s\S]*?<\/cwd>/gu, "<cwd>\n/work\n</cwd>");
-  const cap = memory ? 1600 : 4096;
+  const cap = agent ? 3200 : memory ? 1600 : 4096;
   const output = Math.min(p.max_tokens ?? cap, p.max_completion_tokens ?? cap, cap);
   assert(Number.isSafeInteger(output) && output > 0);
   if (!memory && p.max_completion_tokens) {
@@ -66,8 +72,9 @@ export function usageOf(text, stream) {
 }
 
 export async function startRelay(db, task, dir, memory) {
-  const key = readFileSync(memory ? "keys/deepseek-key.md" : "keys/glm-key.md", "utf8").trim();
-  const url = memory
+  const deepseek = memory || task.plan.suite === agentSuite;
+  const key = readFileSync(deepseek ? "keys/deepseek-key.md" : "keys/glm-key.md", "utf8").trim();
+  const url = deepseek
     ? "https://api.deepseek.com/chat/completions"
     : "https://open.bigmodel.cn/api/coding/paas/v4/chat/completions";
   const path = "/" + randomUUID();
@@ -92,14 +99,17 @@ export async function startRelay(db, task, dir, memory) {
       const chunks = [];
       for await (const chunk of req) chunks.push(chunk);
       const p = JSON.parse(Buffer.concat(chunks));
-      const { body, input, output } = prepareRequest(p, task.plan.model);
+      const { body, input, output } = prepareRequest(p, task.plan.model, task.plan.suite);
       const slot = ++seq;
       const state = await step(db, task, "reserve", item, String(slot), input, output);
       assert.equal(state, "reserved");
       reserved = true;
       const response = await fetch(url, {
         method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: "Bearer " + key },
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer " + key,
+        },
         body,
         redirect: "error",
         signal: AbortSignal.timeout(85000),
@@ -121,7 +131,11 @@ export async function startRelay(db, task, dir, memory) {
         }) + "\n",
       );
       assert.equal(result, "settled");
-      res.writeHead(200, { "content-type": p.stream ? "text/event-stream" : "application/json" }).end(text);
+      res
+        .writeHead(200, {
+          "content-type": p.stream ? "text/event-stream" : "application/json",
+        })
+        .end(text);
     } catch (error) {
       closed = true;
       if (reserved) await step(db, task, "unknown").catch(() => {});

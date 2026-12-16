@@ -1,3 +1,5 @@
+import { agentSuite } from "./agent-suite.js";
+import { agentReport, importAgentReport } from "./agent-report.js";
 import { knowledgeReport, knowledgeSuite } from "./knowledge-report.js";
 import { memoryReport, memorySuite } from "./memory-report.js";
 import { createHash } from "node:crypto";
@@ -45,6 +47,7 @@ async function restoreEvidence(path) {
 
 async function evaluationEvidence(path) {
   const report = await readJson(path);
+  if (report.suite === agentSuite) return agentReport(report, process.argv[4]);
   if (report.suite === memorySuite) return memoryReport(report);
   if (report.suite === knowledgeSuite) return knowledgeReport(report);
   if ("suite" in report || report.version !== suiteVersion || !["stub-sandbox", "linux-sandbox"].includes(report.mode) ||
@@ -66,9 +69,12 @@ try {
   const readers = { backup: verifyBackup, restore: restoreEvidence, evaluation: evaluationEvidence };
   if (!Object.hasOwn(readers, kind) || !path) throw new Error("Usage: node src/admin/evidence.js backup|restore|evaluation <path>");
   const report = await readers[kind](path);
-  const { rows: [{ id }] } = await pool.query("INSERT INTO workbench_ops.evidence(kind,report) VALUES($1,$2) RETURNING id",
-    [kind, JSON.stringify(report)]);
-  console.log(id);
+  if (report.suite === agentSuite) console.log(await importAgentReport(pool,report));
+  else {
+    const { rows: [{ id }] } = await pool.query("INSERT INTO workbench_ops.evidence(kind,report) VALUES($1,$2) RETURNING id",
+      [kind, JSON.stringify(report)]);
+    console.log(id);
+  }
 } finally {
   await pool.end();
 }
