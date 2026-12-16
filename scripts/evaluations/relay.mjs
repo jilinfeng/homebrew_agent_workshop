@@ -16,8 +16,9 @@ export function prepareRequest(p, model) {
         (Array.isArray(m.content) && m.content.every((c) => c.type === "text")),
     ),
   );
-  if (memory && p.tools) {
-    p.tools = p.tools.filter((t) => ["memory_search", "memory_read"].includes(t.function.name));
+  if (p.tools) {
+    const allowed = memory ? ["memory_search", "memory_read"] : ["kb_list", "kb_read", "kb_search"];
+    p.tools = p.tools.filter((t) => allowed.includes(t.function.name));
     if (!p.tools.length) delete p.tools;
   }
   if (p.stream) p.stream_options = { ...p.stream_options, include_usage: true };

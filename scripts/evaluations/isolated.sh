@@ -8,6 +8,8 @@ postgres_container="p5-private-$(node -p 'require("node:crypto").randomBytes(6).
 web_pid=
 worker_pid=
 sandbox_pid=
+nli=
+vec=
 
 cleanup() {
   result=$?
@@ -16,6 +18,9 @@ cleanup() {
       if [[ -f "$stage/$log.log" ]]; then cat "$stage/$log.log"; fi
     done
   fi
+  for pid in "$nli" "$vec"; do
+    if [[ -n "$pid" ]]; then kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; fi
+  done
   if [[ -n "$web_pid" ]]; then kill "$web_pid" 2>/dev/null || true; wait "$web_pid" 2>/dev/null || true; fi
   if [[ -n "$worker_pid" ]]; then kill "$worker_pid" 2>/dev/null || true; wait "$worker_pid" 2>/dev/null || true; fi
   if [[ -n "$sandbox_pid" ]]; then
@@ -74,25 +79,24 @@ if [[ "$EVAL_SUITE" = knowledge ]]; then
   web_port=39541
   node -e 'require("node:net").createServer().listen(39541,"127.0.0.1",function(){this.close()})'
 else
-export MEMORY_ORGANIZER_MODEL=deepseek MEMORY_SEMANTIC=1 MEMORY_EXPAND_BATCH=0 MEMORY_ISOLATED_MODELS=0
-export TOKENIZERS_PARALLELISM=false OPENBLAS_NUM_THREADS=1
-export MEMORY_NLI_SOCKET="$stage/n.sock" MEMORY_VECTOR_SOCKET="$stage/v.sock"
-envpy=.w7-runs/p75/env/bin/python
-"$envpy" -I scripts/nli/predict.py .w7-runs/v072/nli/model --socket "$MEMORY_NLI_SOCKET" > "$stage/nli.log" 2>&1 &
-nli=$!
-"$envpy" -I memory-vectors/server.py .w7-runs/v072/p25/model "$MEMORY_VECTOR_SOCKET" > "$stage/vec.log" 2>&1 &
-vec=$!
-trap 'rc=$?; kill "$nli" "$vec" 2>/dev/null || true; wait "$nli" "$vec" 2>/dev/null || true; (exit "$rc") || cleanup; if [[ "$rc" == 0 ]]; then cleanup; fi' EXIT
-for i in {1..100}; do
-  if [[ -S "$MEMORY_NLI_SOCKET" && -S "$MEMORY_VECTOR_SOCKET" ]]; then break;fi
-  kill -0 "$nli" "$vec" || { cat "$stage/nli.log" "$stage/vec.log";exit 1; }
-  sleep .2
-done
-test -S "$MEMORY_NLI_SOCKET" && test -S "$MEMORY_VECTOR_SOCKET"
-export P5_CHAT_SANDBOX=1
-node scripts/evaluations/no-files.mjs >"$stage/sandbox.log" 2>&1 &
-sandbox_pid=$!
-web_port=$(local_port)
+  export MEMORY_ORGANIZER_MODEL=deepseek MEMORY_SEMANTIC=1 MEMORY_EXPAND_BATCH=0 MEMORY_ISOLATED_MODELS=0
+  export TOKENIZERS_PARALLELISM=false OPENBLAS_NUM_THREADS=1
+  export MEMORY_NLI_SOCKET="$stage/n.sock" MEMORY_VECTOR_SOCKET="$stage/v.sock"
+  envpy=.w7-runs/p75/env/bin/python
+  "$envpy" -I scripts/nli/predict.py .w7-runs/v072/nli/model --socket "$MEMORY_NLI_SOCKET" > "$stage/nli.log" 2>&1 &
+  nli=$!
+  "$envpy" -I memory-vectors/server.py .w7-runs/v072/p25/model "$MEMORY_VECTOR_SOCKET" > "$stage/vec.log" 2>&1 &
+  vec=$!
+  for i in {1..100}; do
+    if [[ -S "$MEMORY_NLI_SOCKET" && -S "$MEMORY_VECTOR_SOCKET" ]]; then break;fi
+    kill -0 "$nli" "$vec" || { cat "$stage/nli.log" "$stage/vec.log";exit 1; }
+    sleep .2
+  done
+  test -S "$MEMORY_NLI_SOCKET" && test -S "$MEMORY_VECTOR_SOCKET"
+  export P5_CHAT_SANDBOX=1
+  node scripts/evaluations/no-files.mjs >"$stage/sandbox.log" 2>&1 &
+  sandbox_pid=$!
+  web_port=$(local_port)
 fi
 export BETTER_AUTH_URL="http://127.0.0.1:$web_port" P5_TEST_URL="http://127.0.0.1:$web_port"
 PGUSER=workbench_web PGPASSWORD="$WORKBENCH_WEB_DB_PASSWORD" node node_modules/next/dist/bin/next start --hostname 127.0.0.1 --port "$web_port" >"$stage/web.log" 2>&1 &

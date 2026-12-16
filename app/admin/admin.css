@@ -259,3 +259,17 @@
 
 .eval-search { padding: 16px; align-items: end; }
 .eval-search input { width: min(17rem,100%); min-width: 0; }
+
+.evaluation-jobs { overflow-wrap: anywhere; }
+.evaluation-jobs .job-line { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px 16px; }
+.evaluation-jobs form.job-line { align-items:flex-end; margin:16px 0; }
+.evaluation-jobs label { display:grid; gap:6px; font-size:14px; flex:1 1 130px; min-width:0; }
+.evaluation-jobs input { width:100%; min-width:0; }
+.evaluation-jobs h3 { font-size:16px; margin-top:20px; }
+.evaluation-jobs ul { list-style:none; margin:0; padding:0; }
+.evaluation-jobs li { border-top:1px solid var(--admin-line); padding:14px 0; font-size:14px; }
+.evaluation-jobs progress { flex:1; min-width:0; accent-color:var(--admin-accent); }
+.evaluation-jobs details { margin-block:8px; }
+.evaluation-jobs summary { cursor:pointer; width:fit-content; }
+.evaluation-jobs [role=alert] { color:var(--admin-danger); }
+.job-confirm { background:#fff8e7; border:1px solid #ecd399; padding:14px; border-radius:8px; margin-top:12px; }

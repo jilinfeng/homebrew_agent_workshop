@@ -2,7 +2,16 @@
 import assert from "node:assert/strict";
 import { spawn, execFileSync } from "node:child_process";
 import { once } from "node:events";
-import { openSync, closeSync, readFileSync, writeFileSync, mkdirSync, copyFileSync } from "node:fs";
+import {
+  openSync,
+  closeSync,
+  existsSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+  mkdirSync,
+  copyFileSync,
+} from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
 import { rawDatabase } from "../../src/database/client.js";
 import { step } from "../../src/admin/evaluation-runner.js";
@@ -39,7 +48,33 @@ async function publish(dir) {
     rows: [{ id }],
   } = await db.query("SELECT workbench_scope.publish_evaluation($1,$2,$3) id", [task.id, task.lease, report]);
   assert(id, "Task stopped or not reconciled");
+  writeFileSync(dir + "/archived", id);
   console.log("Archived", task.id, id);
+}
+
+// Only the private job directory accepts review input. A completed review never triggers a provider call.
+const attempted = new Map();
+async function publishReviewed() {
+  if (!existsSync(".w7-runs")) return;
+  for (const name of readdirSync(".w7-runs")) {
+    if (!/^job-[a-f0-9-]{36}$/.test(name)) continue;
+    const dir = folder(name.slice(4));
+    if (
+      existsSync(dir + "/archived") ||
+      !existsSync(dir + "/review-template.json") ||
+      !existsSync(dir + "/review.json")
+    )
+      continue;
+    const contents = readFileSync(dir + "/review.json", "utf8");
+    if (attempted.get(dir) === contents) continue;
+    try {
+      await publish(dir);
+      attempted.delete(dir);
+    } catch {
+      attempted.set(dir, contents);
+      console.error("Review or archive check failed", name);
+    }
+  }
 }
 
 async function execute(task) {
@@ -69,6 +104,15 @@ async function execute(task) {
     for (const [k, v] of Object.entries(options)) assert.equal(plan[k], v);
     const pre = python("scripts/evaluations/preflight.py", suite);
     assert.equal(plan.version, "v" + pre.version);
+    const allowed = Array.from({ length: memory ? 12 : 40 }, (_, i) => String(i + 1).padStart(2, "0"));
+    const itemsExpected = allowed.flatMap((n) => (memory ? [n + "-basic", n + "-semantic"] : [n]));
+    assert(plan.items.every((item) => itemsExpected.includes(item)) && new Set(plan.items).size === plan.items.length);
+    if (memory)
+      assert(
+        plan.items.every((item) =>
+          plan.items.includes(item.slice(0, 3) + (item.endsWith("basic") ? "semantic" : "basic")),
+        ),
+      );
     assert(!pre.dirty, "Commit changes before starting a live evaluation");
     mkdirSync(process.cwd() + "/.w7-runs", { recursive: true });
     task.revision = pre.revision;
@@ -160,15 +204,23 @@ async function execute(task) {
 try {
   assert.equal((await db.query("SELECT current_user AS role")).rows[0].role, "workbench_worker");
   const [command, id] = process.argv.slice(2);
-  if (command === "publish") await publish(folder(id));
+  if (command === "reviews") await publishReviewed();
+  else if (command === "publish") await publish(folder(id));
   else {
     assert(["once", "watch"].includes(command));
     do {
+      if (command === "watch") await publishReviewed();
       const {
         rows: [{ task }],
       } = await db.query("SELECT workbench_scope.claim_evaluation('live') task");
-      if (task) await execute(task);
-      else if (command === "watch") await delay(3000);
+      if (task) {
+        try {
+          await execute(task);
+        } catch (error) {
+          if (command !== "watch") throw error;
+          console.error(task.id, "halted");
+        }
+      } else if (command === "watch") await delay(3000);
     } while (command === "watch");
   }
 } finally {

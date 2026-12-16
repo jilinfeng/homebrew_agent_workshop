@@ -1,3 +1,5 @@
+import { EvaluationJobs } from "./jobs.jsx";
+import { evaluationJobs } from "../../../src/admin/evaluation-jobs.js";
 import Link from "next/link";
 import { Reports, OfflineRun } from "./reports.jsx";
 import { MemoryTrials } from "./memory-trials.jsx";
@@ -92,6 +94,14 @@ export default async function EvaluationsPage({ searchParams }) {
         )}
       </nav>
       {counts.unknown > 0 && <p>另有 {counts.unknown} 份暂不支持的题集报告。</p>}
+      {active !== "fixed" && (
+        <EvaluationJobs
+          key={active + (baseline?.id ?? "")}
+          suite={active}
+          initial={await evaluationJobs(session)}
+          baseline={baseline}
+        />
+      )}
       {active !== "fixed" && <OfflineRun key={active} suite={active} />}
       {!reports.length ? (
         <section className="admin-panel admin-detail">
