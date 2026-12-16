@@ -1,0 +1,99 @@
+{
+  "suite": "w8-pilot-v1",
+  "revision": "1112b2a2097117d257e1ab7319113b5a76432d15",
+  "mode": "live",
+  "model": "deepseek-flash",
+  "sandbox": "local-docker-chat",
+  "totals": {
+    "requests": 18,
+    "input": 43675,
+    "output": 2866
+  },
+  "passed": 3,
+  "cases": [
+    {
+      "id": "W01",
+      "mode": "live",
+      "taskDigest": "daac9413f42198ecb8a77efc1b6d98c7e1e1d2c19d7420564b4f7c69e9678979",
+      "ms": 11739,
+      "turns": 1,
+      "downloads": [
+        {
+          "name": "summary.csv",
+          "hash": "b09e50519a822840791f599bfcefb9bbf94f4930a7d0d1a4d08b4b3803e4cd2d"
+        }
+      ],
+      "issues": [],
+      "requests": 7,
+      "input": 26651,
+      "output": 1786,
+      "tools": [
+        "bash",
+        "bash",
+        "bash",
+        "bash",
+        "bash",
+        "publish_artifact"
+      ],
+      "warnings": [],
+      "passed": true
+    },
+    {
+      "id": "W02",
+      "mode": "live",
+      "taskDigest": "db5747a96b2572c2d56335fe3826b20540246fa2b2a9116b57d3628fb6a034ec",
+      "ms": 5628,
+      "turns": 1,
+      "downloads": [
+        {
+          "name": "summary-21.md",
+          "hash": "f351b9cb73cdfee38230dff09a423da8550bb92c0cb1fb26e37ce376ce91a734"
+        }
+      ],
+      "issues": [],
+      "requests": 5,
+      "input": 7534,
+      "output": 352,
+      "tools": [
+        "bash",
+        "read",
+        "read",
+        "bash",
+        "publish_artifact"
+      ],
+      "warnings": [],
+      "passed": true
+    },
+    {
+      "id": "W03",
+      "mode": "live",
+      "taskDigest": "f74c52445f6262822849cb62f490fbe9ced053c6d54b9a1682f158fb0b1a2a1b",
+      "ms": 6709,
+      "turns": 2,
+      "downloads": [
+        {
+          "name": "store.json",
+          "hash": "6b027317de2d34d4780cc790917aa9dc5e787e14cb004e0e2bf72233ec7da48b"
+        }
+      ],
+      "issues": [],
+      "requests": 6,
+      "input": 9490,
+      "output": 728,
+      "tools": [
+        "bash",
+        "bash",
+        "bash",
+        "publish_artifact"
+      ],
+      "warnings": [
+        "nonzeroCommand",
+        "temporaryFileLinkedAsProject"
+      ],
+      "passed": true
+    }
+  ],
+  "version": "v0.8.3",
+  "questions": "f40b4048bc66e8d6467fcaffd8349dca829f47639dd83deace20d5c36935cd55",
+  "rubric": "5d6a8f0d2d08838218af8565908a1ee304ca7a7367c31144e70b3459d32e00fb"
+}

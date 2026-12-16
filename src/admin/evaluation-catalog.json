@@ -13,5 +13,12 @@
     "route": "B",
     "anchors": "cbe8ffcb31294fbb268e987b8db292f085af0fd17ef7f8fc4a5f6c58596b9bf3",
     "corpusContent": "5077e2b0a616f3eb542703570ef4de56998594638db7a0cbef534c34bc35ba08"
+  },
+  "agent": {
+    "suite": "w8-pilot-v1",
+    "model": "deepseek-flash",
+    "questions": "f40b4048bc66e8d6467fcaffd8349dca829f47639dd83deace20d5c36935cd55",
+    "rubric": "5d6a8f0d2d08838218af8565908a1ee304ca7a7367c31144e70b3459d32e00fb",
+    "sandbox": "local-docker-chat"
   }
 }

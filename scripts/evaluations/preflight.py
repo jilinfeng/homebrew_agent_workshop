@@ -96,9 +96,14 @@ def preflight(name, catalog):
             ],
             check=True,
         )
+    elif name == "agent":
+        require(hashlib.sha256((ROOT / "scripts/w8/cases.mjs").read_bytes()).hexdigest() == catalog["rubric"], "agent scoring")
+        require((ROOT / ".next/BUILD_ID").is_file(), "build web first")
+        for image in ["postgres:17.12-bookworm", "node:22.22.0-bookworm-slim"]:
+            subprocess.run(["docker", "image", "inspect", image], check=True, stdout=subprocess.DEVNULL)
     else:
         knowledge(catalog)
-    credential = "deepseek-key.md" if name == "memory" else "glm-key.md"
+    credential = "deepseek-key.md" if name in ("memory","agent") else "glm-key.md"
     require(bool(read(ROOT / "keys" / credential).strip()), "missing credential")
     return dict(
         **catalog,
@@ -114,13 +119,15 @@ def preflight(name, catalog):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("suite", choices=["memory", "knowledge"])
+    parser.add_argument("suite", choices=["memory", "knowledge","agent"])
     parser.add_argument("--replay", type=Path, help="local receipt directory")
     args = parser.parse_args()
     name = args.suite
     catalog = load(ROOT / "src/admin/evaluation-catalog.json")[name]
     if not args.replay:
         result = preflight(name, catalog)
+    elif name == "agent":
+        raise ValueError("Use scripts/w8/report.mjs for replay")
     elif name == "memory":
         from replay_memory import score
 

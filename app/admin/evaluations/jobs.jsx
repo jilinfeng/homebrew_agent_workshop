@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useRef } from "react";
+import { agentIds, agentTasks } from "../../../src/admin/agent-suite.js";
 import catalog from "../../../src/admin/evaluation-catalog.json";
 
 const endpoint = "/api/admin/operations/evaluation-jobs";
@@ -24,7 +25,11 @@ const reasons = {
   receipt: "缺少用量回执",
   heartbeat: "执行器心跳中断",
 };
-const labels = { requests: "请求次数", input: "输入 Token", output: "输出 Token" };
+const labels = {
+  requests: "请求次数",
+  input: "输入 Token",
+  output: "输出 Token",
+};
 async function call(path = "", body) {
   const r = await fetch(endpoint + path, {
     method: body ? "POST" : "GET",
@@ -46,7 +51,11 @@ async function call(path = "", body) {
 const number = (n) => n.toLocaleString("zh-CN");
 function Job({ job, suite, onStop }) {
   const { plan, usage, status, finished } = job;
-  const q = new URLSearchParams({ suite, q: job.reportId, result: job.reportId });
+  const q = new URLSearchParams({
+    suite,
+    q: job.reportId,
+    result: job.reportId,
+  });
   if (plan.baseline) q.set("base", plan.baseline);
   return (
     <li>
@@ -76,7 +85,13 @@ function Job({ job, suite, onStop }) {
       {job.reason && <p>{reasons[job.reason] ?? job.reason}</p>}
       {status === "queued" && <p>等待隔离执行器领取。关闭页面不取消任务。</p>}
       {status === "review" && (
-        <p>{suite === "memory" ? "已执行，等待隔离环境复核开放式回答。" : "等待核对用量并归档引用覆盖结果。"}</p>
+        <p>
+          {suite === "memory"
+            ? "已执行，等待隔离环境复核开放式回答。"
+            : suite === "agent"
+              ? "核对模型用量并归档下载验收结果。"
+              : "等待核对用量并归档引用覆盖结果。"}
+        </p>
       )}
       <details>
         <summary>任务详情</summary>
@@ -105,6 +120,7 @@ export function EvaluationJobs({ suite, initial, baseline, version, prefill }) {
     lock = useRef(false),
     refreshId = useRef(0);
   const memory = suite === "memory",
+    agent = suite === "agent",
     config = catalog[suite];
   const list = jobs.filter((j) => j.plan.suite === config.suite);
   async function refresh() {
@@ -136,10 +152,14 @@ export function EvaluationJobs({ suite, initial, baseline, version, prefill }) {
     const data = new FormData(e.currentTarget);
     setDraft(Object.fromEntries(data));
     const values = data.get("numbers").trim();
-    const questions = values ? values.split(/[，,、\s]+/).map((n) => n.padStart(2, "0")) : undefined;
+    const questions = values
+      ? values.split(/[，,、\s]+/).map((n) => (agent ? n.toUpperCase() : n.padStart(2, "0")))
+      : undefined;
     if (
       questions &&
-      (questions.some((n) => !/^\d{2}$/.test(n) || +n < 1 || +n > (memory ? 12 : 40)) ||
+      (questions.some((n) =>
+        agent ? !agentIds.includes(n) : !/^\d{2}$/.test(n) || +n < 1 || +n > (memory ? 12 : 40),
+      ) ||
         new Set(questions).size !== questions.length)
     ) {
       setError("请输入范围内的不重复题号。");
@@ -188,7 +208,11 @@ export function EvaluationJobs({ suite, initial, baseline, version, prefill }) {
       </div>
       <p>
         {version} · {config.model} ·{" "}
-        {memory ? "12 道合成题，每题运行基础与语义两组" : "Vue 固定公开文档 40 题，原文路线 B"}
+        {agent
+          ? agentIds.map((id) => id + " " + agentTasks[id].title).join("、")
+          : memory
+            ? "12 道合成题，每题运行基础与语义两组"
+            : "Vue 固定公开文档 40 题，原文路线 B"}
         。使用隔离环境，真实请求会产生费用。
       </p>
       <p>
@@ -200,13 +224,17 @@ export function EvaluationJobs({ suite, initial, baseline, version, prefill }) {
           <strong>确认本批次费用上限</strong>
           <p>
             {version} · {config.model} · {spec.questions?.join("、") ?? "全部题目"} ·
-            {memory ? (spec.questions?.length ?? 12) * 2 + " 组" : (spec.questions?.length ?? 40) + " 题"} ·{" "}
+            {memory
+              ? (spec.questions?.length ?? 12) * 2 + " 组"
+              : (spec.questions?.length ?? (agent ? agentIds.length : 40)) + " 题"}{" "}
+            ·{" "}
             {Object.entries(labels)
               .map(([k, label]) => label + " " + number(spec.budget[k]))
               .join("　")}
           </p>
           <p>
-            将发送{memory ? "合成对话和隔离记忆" : "公开文档片段和合成问题"}
+            将发送
+            {agent ? "固定日志、合成项目与工具回执" : memory ? "合成对话和隔离记忆" : "公开文档片段和合成问题"}
             及必要上下文。额度不足即停，已发生的调用仍计费。
           </p>
           <button className="admin-primary" disabled={busy} onClick={() => send()}>
@@ -224,7 +252,7 @@ export function EvaluationJobs({ suite, initial, baseline, version, prefill }) {
               defaultValue={draft.numbers}
               name="numbers"
               maxLength={150}
-              placeholder={memory ? "例如 02、04" : "例如 24、32"}
+              placeholder={agent ? "例如 W01、W03" : memory ? "例如 02、04" : "例如 24、32"}
             />
           </label>
           {Object.entries(labels).map(([k, label]) => (

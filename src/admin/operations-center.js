@@ -54,7 +54,7 @@ export async function operateRun({ token }, workspace, kind, id, input) {
   return { status: "accepted" };
 }
 
-export const evaluationTabs = { memory: "记忆双组", knowledge: "知识库", fixed: "固定回归评测" };
+export const evaluationTabs = { memory: "记忆双组", knowledge: "知识库", agent: "通用 Agent", fixed: "固定回归评测" };
 
 export function evaluationFilters(params, strict = true) {
   const get = (key, valid, fallback) => {

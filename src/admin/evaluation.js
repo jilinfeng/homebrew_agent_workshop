@@ -1,3 +1,4 @@
+import { agentSuite } from "./agent-suite.js";
 import { memorySuite, compareCases } from "./memory-report.js";
 import { knowledgeSuite, compareKnowledge } from "./knowledge-report.js";
 
@@ -48,7 +49,10 @@ export function comparison(base, target) {
       }
     }
   }
-  return { reasons, rows: blocked ? rows.map((r) => ({ ...r, change: "unpaired", changed: [] })) : rows };
+  return {
+    reasons,
+    rows: blocked ? rows.map((r) => ({ ...r, change: "unpaired", changed: [] })) : rows,
+  };
 }
 
 export const caseKey = (row) => (row.arm ? row.id + "-" + row.arm : row.id);
@@ -58,6 +62,18 @@ export function retestPlan(report, keys) {
   const items = report.cases.filter((r) => r.status !== "pending" && keys.includes(caseKey(r))).map(caseKey);
   if (!items.length || items.length !== keys.length) throw new Error("Invalid retest selection");
   const { suite, revision, batch, mode, model, route, questions, rubric, anchors, corpusContent } = report;
-  if (![memorySuite, knowledgeSuite].includes(suite)) throw new Error("Unsupported evaluation suite");
-  return { suite, revision, batch, mode, model, route, questions, rubric, anchors, corpusContent, items };
+  if (![memorySuite, knowledgeSuite, agentSuite].includes(suite)) throw new Error("Unsupported evaluation suite");
+  return {
+    suite,
+    revision,
+    batch,
+    mode,
+    model,
+    route,
+    questions,
+    rubric,
+    anchors,
+    corpusContent,
+    items,
+  };
 }
