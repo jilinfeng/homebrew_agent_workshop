@@ -83,9 +83,24 @@ export function comparisonScope(question, heading) {
     !(plural.test(question) && !single.test(question) && single.test(heading));
 }
 
+// Reuse the same postings for each explicit subquestion. No extra SQL or source reads.
+export function clauseLeaders(rows, question, total, average) {
+  const parts = question.split(/[?？;；]+/u).map(s => s.trim()).filter(s => terms(s).length >= 2);
+  const leaders = new Set();
+  if (parts.length >= 2 && parts.length <= 3) {
+    for (const part of parts) {
+      const scores = bm25(rows, part, total, average);
+      const best = scores.indexOf(1);
+      if (best >= 0) leaders.add(best);
+    }
+  }
+  return leaders;
+}
+
 export async function rank(workspace, ids, query, { sections = false, question = query } = {}) {
   if (typeof query !== "string" || !query.trim() || query.length > 3000)
     throw new RequestError("invalidKnowledge", 400);
+  const needHeadings = sections || /前后|之前|安装步骤|先决条件|prerequisite|before|after/iu.test(question);
   const tokens = [...new Set(terms(query))].slice(0, 192);
   if (!tokens.length) return [];
   const { rows } = await database().query(
@@ -99,12 +114,14 @@ export async function rank(workspace, ids, query, { sections = false, question =
     FROM kb_blocks b CROSS JOIN stats JOIN kb_collections c ON c.id=b.collection_id
     WHERE b.workspace_id=$1 AND b.collection_id=ANY($2) AND c.enabled AND b.terms ?| $3
     ORDER BY b.collection_id,b.document_id,b.ordinal LIMIT 30001`,
-    [workspace, ids, tokens, sections]
+    [workspace, ids, tokens, needHeadings]
   );
   if (rows.length > 30000) throw new RequestError("narrowQuery", 413);
   const scores = bm25(rows, query, rows[0]?.total, rows[0]?.avg);
+  const leaders = sections ? new Set() : clauseLeaders(rows, question, rows[0]?.total, rows[0]?.avg);
   const normalized = sections && query.normalize("NFKC").toLowerCase();
-  const comparison = sections && !/(?:前提|安装步骤|先决条件|prerequisite)/iu.test(question);
+  const setup = /前提|安装步骤|先决条件|安装.{0,8}后|prerequisite/iu.test(question);
+  const comparison = needHeadings && !setup;
   const requested = tokens.filter(token => exceptionTerms.has(token));
   // SQL returns matching blocks in document order, before scoring. A gap
   // between ordinals must never be treated as an adjacent passage.
@@ -120,6 +137,9 @@ export async function rank(workspace, ids, query, { sections = false, question =
       revision_id,
       ordinal,
       score: scores[i],
+      ...(leaders.has(i) && { clause: true }),
+      ...(needHeadings && setup && continues(i) && { setupPrevious: true }),
+      ...(comparison && continues(i) && comparisonScope(question, rows[i].heading) && { comparePrevious: true }),
       ...(comparison && i + 1 < rows.length && continues(i + 1) && comparisonScope(question, rows[i].heading) &&
         { compareNext: true }),
       ...(sections && sectionMatch(rows[i].heading, normalized,

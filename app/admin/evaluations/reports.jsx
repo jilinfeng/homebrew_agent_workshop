@@ -5,6 +5,8 @@ import { arms, memorySuite, summarize } from "../../../src/admin/memory-report.j
 import { knowledgeStats } from "../../../src/admin/knowledge-report.js";
 import { caseKey, comparison, retestPlan } from "../../../src/admin/evaluation.js";
 
+import { reviewAxis, reviewCounts, retestUrl, stability } from "../../../src/admin/evaluation-quality.js";
+
 const names = { basic: "基础", semantic: "语义" };
 const changes = { same: "持平", unpaired: "不可比", improved: "改善", regressed: "退步", changed: "失分项变化" };
 const steps = ["当轮", "写入", "读取", "复用", "边界"];
@@ -29,6 +31,7 @@ function title(r) {
 function Summary({ report }) {
   if (report.suite === memorySuite) {
     const total = summarize(report);
+    const facts = reviewCounts(report, "facts");
     return (
       <>
         {arms.map((arm) => {
@@ -39,6 +42,9 @@ function Summary({ report }) {
             </p>
           );
         })}
+        <p>
+          文案事实依据 · 通过 {facts.pass} · 失败 {facts.fail} · 待复核 {facts.pending}（不计入记忆分）
+        </p>
         <p>
           已执行 {total.executed}/24 · 请求 {total.calls}（整理 {total.organizer}）· {number(total.tokens)} Token
         </p>
@@ -96,7 +102,7 @@ function Outcome({ row }) {
           {" · " + number(row.tokens) + " Token"}
         </small>
       )}
-      {row?.points && row.id === "02" && !row.facts && <small>事实依据未复核</small>}
+      {row && reviewAxis(row) === "facts" && !row.facts && <small>事实依据未复核</small>}
       {row?.facts && (
         <small className={row.facts.result === "fail" ? "eval-regressed" : undefined}>
           {row.facts.source === "ai" ? "AI" : "人工"}复核事实依据{row.facts.result === "pass" ? "通过" : "未通过"}
@@ -118,6 +124,7 @@ function issue(r) {
 function Retest({ report, selected }) {
   const [message, setMessage] = useState("");
   if (!selected.length) return <p>勾选已执行的题目，生成隔离复测清单。</p>;
+  const url = retestUrl(report, selected);
   const plan = JSON.stringify(retestPlan(report, selected));
   async function copy() {
     try {
@@ -132,6 +139,7 @@ function Retest({ report, selected }) {
       <button className="admin-secondary" onClick={copy}>
         复制复测清单（{selected.length}）
       </button>
+      {url && <a href={url}> 填入复测题号并固定基线{report.suite === memorySuite ? "（双组）" : ""}</a>}
       <span role="status"> {message}</span>
       <details open={message.startsWith("浏览器")}>
         <summary>查看清单和操作说明</summary>
@@ -151,6 +159,7 @@ export function Reports({ reports, resultId, pinned, pinUrl }) {
   const target = reports.find((r) => r.id === targetId);
   const base = choices.find((r) => r.id === baseId && r !== target);
   const memory = reports[0].suite === memorySuite;
+  const repeated = target ? stability(target, reports) : [];
   const pin = new URLSearchParams(pinUrl.split("?")[1]);
   if (target) pin.set("base",target.id);
   return (
@@ -207,6 +216,13 @@ export function Reports({ reports, resultId, pinned, pinUrl }) {
           ? "前置失败计入已执行分母，未执行不计分。"
           : "读齐和引全按已完成的可答题统计。证据覆盖不能证明回答正确。"}
       </p>
+      {repeated.length > 0 && (
+        <details>
+          <summary>本页同提交多轮稳定性（{repeated.length} 题）</summary>
+          <p>只统计同版本、环境、模型、路线及题库摘要一致的重复题。异常计入分母，未运行不计。重复回执只计一次。</p>
+          {repeated.map(r => <p key={r.id}>{r.id} · 读齐 {r.read}/{r.runs} · 引全 {r.cited}/{r.runs} · 异常 {r.errors}</p>)}
+        </details>
+      )}
       {target && <Results key={target.id + base?.id} target={target} base={base} memory={memory} />}
     </section>
   );
@@ -230,8 +246,11 @@ function Results({ target, base, memory }) {
   const filters = {
     issues: ["未通过或异常", ({ row }) => issue(row)],
     ...(memory
-      ? { facts: ["事实依据未通过", ({ row }) => row.facts?.result === "fail"] }
-      : { review: ["待复核", ({ row }) => row.status === "completed" && !row.review] }),
+      ? { facts: ["事实依据未通过", ({ row }) => row.facts?.result === "fail"],
+          factPending: ["事实依据待复核", ({row}) => reviewAxis(row) === "facts" && !row.facts] }
+      : { review: ["待复核", ({ row }) => row.status === "completed" && !row.review],
+          abstention: ["无依据题待复核", ({row}) => reviewAxis(row) === "abstention" && !row.review],
+          unsupported: ["无依据题未通过", ({row}) => reviewAxis(row) === "abstention" && row.review?.result === "fail"] }),
     ...(base && {
       changed: ["全部差异及不可比项", (r) => r.change !== "same"],
       regressed: ["退步", (r) => r.change === "regressed"],

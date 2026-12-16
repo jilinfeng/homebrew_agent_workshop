@@ -2,7 +2,7 @@
 
 自托管的个人 AI 助手。每个普通账号有一个私有工作区，可以跨设备继续聊天、处理项目文件、让定时任务交付结果。管理员用独立账号配置模型、控制用量和排查运行问题。
 
-**[v0.8.1 评测中心](working/evaluation-center.md)** · [遗留问题](plan/0.7.9上下文相关性与回答可靠性.md#遗留问题与关闭条件) · [后续落地计划](plan/0.8.2评测自动化与后续路线图.md) · [管理端与用户端待办](plan/README.md) · [本地启动](working/p1-workbench.md#compose-启动) · [生产部署与恢复](working/gitflow-and-deploy.md)
+**[v0.8.2 评测中心](working/evaluation-jobs.md)** · [遗留问题](plan/0.7.9上下文相关性与回答可靠性.md#遗留问题与关闭条件) · [后续落地计划](plan/0.8.2评测自动化与后续路线图.md) · [管理端与用户端待办](plan/README.md) · [本地启动](working/p1-workbench.md#compose-启动) · [生产部署与恢复](working/gitflow-and-deploy.md)
 
 ## 用户端
 
@@ -34,6 +34,7 @@
 
 | 版本 | 主要变化与记录 |
 | --- | --- |
+| [v0.8.2](working/evaluation-jobs.md) | 真实模型任务、预算、进度、停止和归档。隔离执行器按需启动。 |
 | [v0.8.1](working/evaluation-center.md) | 历史报告分页、版本筛选、搜索和跨页基线。记忆 02 与知识库 24、32 支持一键离线回归和自动归档。 |
 | [v0.8.0](working/evaluation-center.md) | 评测中心支持记忆、知识库和固定回归，提供逐题对照、复测清单与隔离结果导入。 |
 | [v0.7.9](plan/0.7.9上下文相关性与回答可靠性.md) | 已发布并收尾。记忆误召回、项目应用、知识库引用与双组验收。 |

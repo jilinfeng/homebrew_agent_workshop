@@ -95,12 +95,12 @@ function Job({ job, suite, onStop }) {
     </li>
   );
 }
-export function EvaluationJobs({ suite, initial, baseline, version }) {
+export function EvaluationJobs({ suite, initial, baseline, version, prefill }) {
   const [jobs, setJobs] = useState(initial),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
   const [expanded, setExpanded] = useState(false);
-  const [draft, setDraft] = useState({});
+  const [draft, setDraft] = useState({ numbers: prefill });
   const [spec, setSpec] = useState(null),
     lock = useRef(false),
     refreshId = useRef(0);
@@ -179,7 +179,7 @@ export function EvaluationJobs({ suite, initial, baseline, version }) {
     }
   }
   return (
-    <section className="admin-panel admin-detail evaluation-jobs">
+    <section id="live-job" className="admin-panel admin-detail evaluation-jobs">
       <div className="job-line">
         <h2>真实模型评测</h2>
         <button className="admin-secondary" onClick={refresh}>

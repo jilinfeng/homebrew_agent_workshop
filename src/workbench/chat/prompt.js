@@ -15,6 +15,19 @@ export function needsPublicBriefing(text) {
 }
 
 export function outputGuidance(text, locale) {
+  const rules = [fieldGuidance(text, locale)];
+  if (/最终.{0,6}(?:需求|条件|要求|摘要)|(?:需求|条件).{0,5}(?:最终|总结|汇总)|final (?:requirements|summary)/iu.test(text))
+    rules.push(locale === "en"
+      ? "Track constraints for this subject across turns. Apply corrections and exclusions, retain unchanged conditions, units and negation even in one sentence."
+      : "按同一对象逐轮核对最新条件，只替换被更正的部分。即使只写一句，也明确保留未变条件、本轮排除项、否定、范围和单位，不要用省略暗示排除。");
+  if (/推广|文案|房源.{0,8}(?:简介|描述|宣传|介绍|广告)|业主报告|宣传稿|marketing copy|property listing|owner report/iu.test(text))
+    rules.push(locale === "en"
+      ? "Use saved preferences for style only. State only supplied facts for this subject. Never invent features, measurements, experience or feedback. First person may invite contact without claiming personal experience."
+      : "文风和事实分开。即使是虚构练习，除非用户明确要求编造细节，只使用本次对象已给定的事实。不要补写朝向、面积、时长、装修、环境、客户反馈或亲历。第一人称可用于邀约。设想和配图建议明确写成建议，不要当作实况。");
+  return rules.filter(Boolean).join(" ");
+}
+
+function fieldGuidance(text, locale) {
   const strict = limitsOutput(text);
   if (!strict && /需求卡|需求清单|已知需求|整理.{0,10}需求|需求.{0,6}整理|明确.{0,10}待问/u.test(text)) {
     return locale === "en"
