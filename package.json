@@ -1,6 +1,6 @@
 {
   "name": "local-ai-agent",
-  "version": "0.8.6",
+  "version": "0.8.7",
   "private": true,
   "type": "module",
   "packageManager": "npm@10.9.4",
@@ -12,6 +12,7 @@
     "build:web": "next build",
     "start:web": "next start --hostname 127.0.0.1",
     "test": "node --test",
+    "verify:storage": "bash scripts/w7/check.sh --storage",
     "verify:w7:integration": "bash scripts/w7/check.sh",
     "verify:w7": "python3 scripts/w7/verify.py",
     "smoke:qwen": "node scripts/smoke.mjs qwen",

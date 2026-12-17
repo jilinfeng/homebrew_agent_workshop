@@ -342,7 +342,7 @@ input[type="file"]:disabled::file-selector-button { opacity: .65; cursor: defaul
 .artifact-file { flex: 1 1 140px; min-width: 0; display: grid; gap: 1px; font-size: 13px; overflow-wrap: anywhere; }
 .artifact-file small { color: var(--muted); }
 .artifact-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; min-width: 0; }
-.drawer-content > .artifact-action, :is(.artifact-actions, .image-controls, .image-status, .file-list) .artifact-action { display: inline-flex; align-items: center; gap: 4px; padding: 5px 7px; min-height: 32px; border: 0; border-radius: 6px; background: transparent; color: var(--accent); font: inherit; font-size: 12px; text-decoration: none; white-space: nowrap; }
+.drawer-content > .artifact-action, :is(.artifact-actions, .image-controls, .image-status, .file-list, .personal-storage) .artifact-action { display: inline-flex; align-items: center; gap: 4px; padding: 5px 7px; min-height: 32px; border: 0; border-radius: 6px; background: transparent; color: var(--accent); font: inherit; font-size: 12px; text-decoration: none; white-space: nowrap; }
 .artifact-action:hover { background: var(--soft-green); }
 .artifact-address { width: 180px; max-width: 100%; border: 1px solid var(--line); border-radius: 6px; color: var(--ink); padding: 5px; }
 .artifact-dialog { width: min(880px, calc(100% - 32px)); max-height: 88dvh; }
@@ -619,3 +619,6 @@ input[type="file"]:disabled::file-selector-button { opacity: .65; cursor: defaul
 .memory-management summary { cursor: pointer; overflow-wrap: anywhere; }
 .memory-management label { display: flex; align-items: center; gap: 6px; margin-block: 12px; }
 .memory-management .automation-controls { flex-wrap: wrap; }
+.search-dialog:has(.personal-storage) { overflow:hidden; }
+.personal-storage { padding: 4px 7px 12px; margin-bottom: 8px; border-bottom: 1px solid var(--line); }
+.personal-storage .storage-heading { display: flex; align-items: center; justify-content: space-between; }
