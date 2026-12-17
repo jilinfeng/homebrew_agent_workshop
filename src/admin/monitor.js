@@ -25,7 +25,7 @@ function alertsFor(health) {
   }
   for (const { workspaceId, connector, failing } of health.connectors) {
     if (failing) {
-      const tab = connector === "feishu" ? "notifications" : connector === "context7" ? "mcp" : "models";
+      const tab = ["feishu","telegram"].includes(connector) ? "notifications" : connector === "context7" ? "mcp" : "models";
       alerts.push({ code: "connectorFailures", workspaceId, connector,
         adminPath: `/admin/configuration?${new URLSearchParams({ workspace: workspaceId, tab })}` });
     }
