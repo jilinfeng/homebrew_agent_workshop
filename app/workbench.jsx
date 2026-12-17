@@ -144,7 +144,7 @@ function MemoryRefs({ refs, projectId, locale }) {
   </details>;
 }
 
-function Composer({ temporary, onTemporary, locale, draft, inputRef, generating, busy, model, models, modelReady, onModel, thinkingLevel, onThinkingLevel,
+function Composer({ draft, inputRef, generating, busy, model, models, modelReady, onModel, thinkingLevel, onThinkingLevel,
   approvalMode, onApprovalMode, onDraft, onSend, onStop, copy, skills, skillVersionId, onSkill, skillCopy,
   knowledgeControl, locationControl, artifactControls,
   images, onImages, onRemoveImage, imageModelReady, visionModel, hasHistoricalImages }) {
@@ -199,14 +199,9 @@ function Composer({ temporary, onTemporary, locale, draft, inputRef, generating,
       </div>}
       <div className="composer-tools">
         <div className="composer-context">
-          {knowledgeControl}
           <AddArtifact compact {...artifactControls} skillPicker={skillPicker} onImages={() => imagePicker.current.click()} />
           {locationControl}
-          {(onTemporary || temporary) && <button type="button" className="automation-button" disabled={!onTemporary || busy}
-            title={locale === "zh-CN" ? "不读写记忆，聊天记录仍保存" : "No memory access. Chat history is still saved."}
-            aria-pressed={temporary} onClick={() => onTemporary(!temporary)}>
-            {locale === "zh-CN" ? (temporary ? "临时会话 ✓" : "临时会话") : (temporary ? "Temporary ✓" : "Temporary")}
-          </button>}
+          {knowledgeControl}
         </div>
         <div className="composer-actions">
           <WorkbenchPicker allowReselect label={copy.model} value={model} icon={<i className="composer-model-indicator" aria-hidden="true" />}
@@ -911,7 +906,9 @@ function PersonalWorkbench({ workspaceId, chatSandbox, locale, toggleLanguage, e
       if (drawer.open) setDrawer({ open: true, selection: null });
     },
   };
-  const locationControl = (projectSelection || project) && <ComposerLocation locale={locale}
+  const isTemporary = activeId ? !!current?.temporary : temporary;
+  const locationControl = <ComposerLocation locale={locale} temporary={isTemporary}
+    onTemporary={activeId ? null : (temporary) => updateDraft({ temporary, knowledge: undefined })}
     project={project} selection={projectSelection} disabled={busy}
     onFiles={() => setFilesOpen(true)} onProject={() => showProjects()} />;
   const artifactControls = {
@@ -923,10 +920,9 @@ function PersonalWorkbench({ workspaceId, chatSandbox, locale, toggleLanguage, e
     addImages([file]);
     if (drawer.open) closeArtifact();
   } : null;
-  const composer = <Composer locale={locale} temporary={activeId ? !!current?.temporary : temporary}
+  const composer = <Composer draft={draft} inputRef={inputRef} generating={Boolean(activeRun)}
     knowledgeControl={<KnowledgePicker key={draftKey} {...{api,model,busy,locale,choice}} projectId={project?.id}
-      temporary={activeId ? !!current?.temporary : temporary} change={(knowledge) => updateDraft({ knowledge })}/>}
-    onTemporary={activeId ? null : (temporary) => updateDraft({ temporary,knowledge:undefined })} draft={draft} inputRef={inputRef} generating={Boolean(activeRun)}
+      temporary={isTemporary} change={(knowledge) => updateDraft({ knowledge })}/>}
     locationControl={locationControl}
     busy={busy} model={model} models={models} modelReady={modelReady} onModel={(modelChoice) => updateDraft({ modelChoice })}
     artifactControls={artifactControls}

@@ -21,6 +21,13 @@ export function KnowledgePicker({
   const [selected, setSelected] = useState([]);
   const [failed, setFailed] = useState(false);
   const labels = { auto: t("自动", "Auto"), only: t("仅指定库", "Libraries only"), off: t("关闭", "Off") };
+  const name = t("知识库", "Knowledge");
+  const status = mode !== "only"
+    ? labels[mode]
+    : scheduled
+      ? labels.only + " " + choice.ids.length
+      : t(`仅 ${choice.ids.length} 个库`, `Only ${choice.ids.length}`);
+  const summary = name + " · " + status;
   function apply(value) {
     change(value);
     dialog.current.close();
@@ -43,13 +50,22 @@ export function KnowledgePicker({
       <button
         type="button"
         className="automation-button kb-trigger"
+        data-mode={mode}
+        title={summary}
+        aria-haspopup="dialog"
         onClick={open}
         disabled={busy}
-        aria-label={t("选择知识库", "Choose libraries")}
+        aria-label={t("选择知识库", "Choose libraries") + " · " + status}
       >
-        <BookOpen size={15} />
-        {t("知识库", "Knowledge")} · {labels[mode]}
-        {mode === "only" ? " " + choice.ids.length : ""}
+        <BookOpen size={15} aria-hidden="true" />
+        {scheduled ? (
+          summary
+        ) : (
+          <>
+            <span className="kb-name">{name} ·</span>
+            <span className="kb-mode">{status}</span>
+          </>
+        )}
       </button>
       <dialog ref={dialog} className="kb-picker" aria-label={t("选择知识库", "Choose libraries")}>
         <div className="kb-row">

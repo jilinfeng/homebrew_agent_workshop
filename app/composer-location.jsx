@@ -1,28 +1,39 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { Check, ChevronDown, ChevronRight, FolderOpen, HardDrive, PanelRightOpen } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, FolderOpen, HardDrive, MessageCircleDashed, PanelRightOpen } from "lucide-react";
 import { projectCopy } from "./projects.jsx";
 import { translations } from "./i18n.js";
 
-export default function ComposerLocation({ locale, project, selection, onProject, onFiles, disabled }) {
+export default function ComposerLocation({ locale, project, selection, temporary, onTemporary, onProject, onFiles, disabled }) {
   const id = useId();
   const trigger = useRef(null);
   const panel = useRef(null);
   const [open, setOpen] = useState(false);
   const projects = projectCopy[locale];
   const copy = translations[locale];
-  const label = project ? project.name : selection?.loading ? projects.loading : projects.noProject;
+  const temporaryLabel = locale === "zh-CN" ? "临时会话" : "Temporary";
+  const temporaryHint = locale === "zh-CN" ? "不读写记忆，聊天记录仍保存" : "No memory access. Chat history is still saved.";
+  const projectLabel = project ? project.name : selection?.loading ? projects.loading : projects.noProject;
+  const label = temporary ? [temporaryLabel, project?.name].filter(Boolean).join(" · ") : projectLabel;
   const options = selection && [{ id: "", name: projects.noProject }, ...selection.items];
 
   useEffect(() => {
-    if (disabled && panel.current.matches(":popover-open")) panel.current.hidePopover();
+    if (disabled && panel.current?.matches(":popover-open")) panel.current.hidePopover();
   }, [disabled]);
 
   function choose(action) {
     panel.current.hidePopover();
     trigger.current.focus({ preventScroll: true });
     action();
+  }
+
+  if (!selection && !project) {
+    if (!onTemporary && !temporary) return null;
+    return <button type="button" className="automation-button" disabled={!onTemporary || disabled}
+      title={temporaryHint} aria-pressed={temporary} onClick={() => onTemporary(!temporary)}>
+      <MessageCircleDashed size={14} />{temporaryLabel}
+    </button>;
   }
 
   return <>
@@ -34,7 +45,7 @@ export default function ComposerLocation({ locale, project, selection, onProject
           panel.current.showPopover({ source: trigger.current });
         }
       }}>
-      <FolderOpen size={14} /><span>{label}</span>
+      {temporary ? <MessageCircleDashed size={14} /> : <FolderOpen size={14} />}<span>{label}</span>
       <ChevronDown size={13} />
     </button>
     <div ref={panel} id={id} popover="auto" className="workbench-popover location-panel" role="group" aria-label={projects.choose}
@@ -57,6 +68,13 @@ export default function ComposerLocation({ locale, project, selection, onProject
       <button type="button" className="artifact-picker-item" onClick={() => choose(onFiles)}>
         <HardDrive size={16} /><span>{copy.files}</span><ChevronRight size={14} />
       </button>
+      {onTemporary && <button type="button" className="artifact-picker-item" role="switch"
+        aria-checked={temporary} aria-label={temporaryLabel} aria-describedby={id + "-temporary"}
+        onClick={() => choose(() => onTemporary(!temporary))}>
+        <MessageCircleDashed size={16} />
+        <span>{temporaryLabel}<small id={id + "-temporary"}>{temporaryHint}</small></span>
+        <i className="location-switch" aria-hidden="true" />
+      </button>}
       {selection ? <>
         <div className="location-heading">{projects.title}</div>
         {selection.error && <button type="button" className="artifact-picker-item" onClick={selection.retry}>{projects.retry}</button>}
