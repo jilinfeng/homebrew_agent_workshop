@@ -88,7 +88,7 @@ try {
     [s,workspace,old,['pi',workspace,s,run,'sessions','live.jsonl'].join('/'),temp,protectedTemp]);
   await sql("INSERT INTO p1_runs(id,workspace_id,session_id,model,locale,prompt,status,created_at) VALUES($1,$2,$3,'qwen','zh-CN','synthetic','queued',$4)",[run,workspace,s,old]);
   await preview("images",409);
-  await sql("UPDATE p1_runs SET status='completed' WHERE id=$1",[run]);
+  await sql("UPDATE p1_runs SET status='completed',resource_active=true WHERE id=$1",[run]);
   const shared=await file("chat-images",workspace,"b".repeat(64));
   await sql("INSERT INTO p1_chat_images(run_id,workspace_id,position,name,mime_type,sha256,byte_size,file_scope,file_path) VALUES($1,$2,1,'test.png','image/png',$3,4,'workspace','test.png')",[run,workspace,"b".repeat(64)]);
   const newlyReferenced = await preview("images");
