@@ -1,6 +1,6 @@
 # W8 三题试跑
 
-[选型与范围](../plan/0.8.4通用Agent评测选型.md) · [执行入口](../../scripts/w8/run.sh) · [判题规则](../../scripts/w8/cases.mjs)
+[选型与范围](../archive/0.8.4通用Agent评测选型.md) · [执行入口](../../scripts/w8/run.sh) · [判题规则](../../scripts/w8/cases.mjs)
 
 2026-12-16，在提交 `1112b2a` 使用 DeepSeek Flash（deepseek-flash）逐题各执行一次。v0.8.3 工作台应用代码未改。三题都通过实际下载验收。样本极小，不能推断稳定性，也不能对外报告为 Terminal-Bench 或 WildClawBench 原版成绩。
 

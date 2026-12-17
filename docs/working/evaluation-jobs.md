@@ -1,6 +1,6 @@
 # v0.8.2 评测任务与隔离执行
 
-[实施计划](../plan/0.8.2评测自动化与后续路线图.md) · [已发布的评测中心](evaluation-center.md)
+[实施计划](../archive/0.8.2评测自动化与后续路线图.md) · [已发布的评测中心](evaluation-center.md)
 
 [v0.8.3 质量复核与失败复测](evaluation-quality.md)已纳入发布版。[W8 通用 Agent 操作与权限](w8-pilot.md#评测中心操作)适用于 v0.8.4。
 
