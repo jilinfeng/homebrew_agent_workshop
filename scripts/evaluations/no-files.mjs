@@ -12,12 +12,12 @@ function publish(name, obj) {
 }
 const seen = new Set();
 for (;;) {
-  publish(d + "/ready.json", { chatProtocol: 6, protocol: 3, at: Date.now() });
+  publish(d + "/ready.json", { chatProtocol: 7, protocol: 3, at: Date.now() });
   for (const f of readdirSync(d + "/chat-requests")) {
     if (!f.endsWith(".json") || seen.has(f)) continue;
     const x = JSON.parse(readFileSync(d + "/chat-requests/" + f));
     const status = { start: "ready", close: "closed", cleanup: "cleaned" }[x.operation];
-    assert.ok(status && x.protocol === 6);
+    assert.ok(status && x.protocol === 7);
     if (x.operation === "start") assert.ok(x.payload.project && !x.payload.git);
     publish(d + "/chat-responses/" + f, { status });
     seen.add(f);

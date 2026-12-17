@@ -262,6 +262,7 @@ try {
         await applyMigration(client, "storage-cleanup.sql", "./migrations/storage-cleanup.sql");
       }
       if (!applied.has("ima.sql")) await applyMigration(client, "ima.sql", "./migrations/ima.sql");
+      if (!applied.has("chat-sandbox-limits.sql")) await applyMigration(client, "chat-sandbox-limits.sql", "./migrations/chat-sandbox-limits.sql");
       if (!applied.has("telegram.sql")) await applyMigration(client, "telegram.sql", "./migrations/telegram.sql");
       // PgBoss keeps queue metadata separate from tenant data. Only Worker consumes jobs.
       await client.query(`

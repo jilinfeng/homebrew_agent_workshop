@@ -8,6 +8,10 @@ if [[ "$MODE" = live ]];then
   test "${W8_CONFIRM:-}" = "50/300000/50000"
   test -s keys/deepseek-key.md
 fi
+if [[ -z "${P3_RUNNER_IMAGE:-}" ]]; then
+  export P3_RUNNER_IMAGE=agent-workbench-sandbox:w8
+  docker build -t "$P3_RUNNER_IMAGE" sandbox >&2
+fi
 mkdir -p .w7-runs
 revision=$(git rev-parse HEAD)
 OUT="$(mktemp -d "$PWD/.w7-runs/w8-$MODE.XXXXXXXX")"

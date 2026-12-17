@@ -17,6 +17,7 @@ const reason = {
   resourceWorkspaceQueueFull: "工作区队列已满",
   resourceGlobalQueueFull: "全局队列已满",
   resourceStorageFull: "工作区存储空间不足",
+  resourceSandboxInodesFull: "沙箱临时文件数量达到上限（inode）。",
   resourceSandboxStorageFull: "沙箱临时空间不足",
   resourceMemoryFull: "沙箱内存触顶",
   resourcePidsFull: "沙箱进程或线程数触顶",
