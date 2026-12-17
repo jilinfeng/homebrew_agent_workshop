@@ -1,3 +1,5 @@
+import { Retention } from "./retention.jsx";
+import { retentionSettings } from "../../../src/admin/retention.js";
 import Storage from "./storage.jsx";
 import { headers } from "next/headers";
 import Link from "next/link";
@@ -65,6 +67,7 @@ export default async function ResourcesPage({ searchParams }) {
       <Occupancy workspace={workspace} policy={policy} />
     </section>
     <Storage session={session} storage={policy.storage} scan={(await searchParams).storage === "1"} />
+    <Retention key={workspace ?? "platform"} workspace={workspace} initial={await retentionSettings(session,workspace)}/>
     <QuotaForm key={`${workspace}/${policy.version}/${policy.platformVersion}`} workspace={workspace} policy={policy} />
     <section className="admin-panel admin-usage-budget" aria-label="最近触顶">
       <h2>最近触顶</h2>

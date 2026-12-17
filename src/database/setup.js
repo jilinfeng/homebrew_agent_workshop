@@ -258,6 +258,9 @@ try {
       if (!applied.has("storage-inventory.sql")) {
         await applyMigration(client, "storage-inventory.sql", "./migrations/storage-inventory.sql");
       }
+      if (!applied.has("storage-cleanup.sql")) {
+        await applyMigration(client, "storage-cleanup.sql", "./migrations/storage-cleanup.sql");
+      }
       // PgBoss keeps queue metadata separate from tenant data. Only Worker consumes jobs.
       await client.query(`
         GRANT USAGE ON SCHEMA pgboss TO workbench_web, workbench_worker;

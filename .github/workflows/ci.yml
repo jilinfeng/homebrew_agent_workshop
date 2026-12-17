@@ -54,5 +54,7 @@ jobs:
         run: bash scripts/verify-workbench.sh --memory-flow
       - name: Verify W7 isolation, Wiki rebuilds and scheduled answers with local model fixtures
         run: npm run verify:w7:integration
+      - name: Verify manual storage cleanup and workspace isolation
+        run: npm run verify:storage
       - name: Build P5 Web and Worker images
         run: docker compose --profile web build web migrate

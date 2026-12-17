@@ -320,3 +320,10 @@
   .storage-ranking .admin-table tr td { display:block; padding:0; border:0; font-size:13px; }
   .storage-ranking td::before { content:attr(data-label); float:left; color:var(--admin-muted); }
 }
+.retention-actions { display:flex; align-items:end; flex-wrap:wrap; gap:12px; margin-top:14px; }
+.retention-actions select { font:inherit; color:var(--admin-ink); background:white; padding:8px; min-height:40px; border:1px solid var(--admin-line); border-radius:7px; max-width:100%; }
+.cleanup-preview { background:var(--admin-bg); padding:16px; border-radius:8px; margin-top:16px; }
+.cleanup-preview details,.cleanup-history { margin-top:16px; }
+.cleanup-preview ul { max-height:220px; overflow:auto; }
+.cleanup-history { border-top:1px solid var(--admin-line); padding-top:14px; font-size:13px; }
+.cleanup-history > a { margin-left:12px; }
