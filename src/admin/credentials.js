@@ -1,3 +1,4 @@
+import { telegramBinding, telegramCredential, sendTelegram } from "../notifications/telegram.js";
 import { modelBinding } from "../agent-runtime/model-credentials.js";
 import { modelProfile } from "../agent-runtime/pi-session.js";
 import { decryptCredential, encryptCredential } from "../capabilities/credentials.js";
@@ -11,6 +12,7 @@ import { checkedReason, optionalVersion } from "./configuration.js";
 function binding(workspace, kind) {
   if (kind === "context7") return context7Binding(workspace);
   if (kind === "feishu") return feishuBinding(workspace);
+  if (kind === "telegram") return telegramBinding(workspace);
   return modelBinding(workspace, kind);
 }
 
@@ -29,6 +31,7 @@ export async function changeCredential({ token }, workspace, kind, input) {
   if (action === "bind" || action === "rotate") {
     let value = credential;
     if (kind === "feishu") value = JSON.stringify(feishuCredential(credential, secret));
+    else if (kind === "telegram") value = JSON.stringify(telegramCredential(credential, input.chatId));
     else if (typeof value !== "string" || !(kind === "context7" ? /^[A-Za-z0-9._~-]{1,512}$/ : /^[\x21-\x7e]{1,512}$/).test(value)) {
       throw new RequestError("invalidCredential", 400);
     }
@@ -49,6 +52,7 @@ export async function testCredential({ token }, workspace, kind) {
     const key = decryptCredential(binding(workspace, kind), row.ciphertext);
     if (kind === "context7") await checkContext7Credential(key);
     else if (kind === "feishu") await sendFeishu(JSON.parse(key), "Agent 管理端 · 飞书通知连接测试");
+    else if (kind === "telegram") await sendTelegram(JSON.parse(key), "Agent 管理端 · Telegram 通知连接测试");
     else {
       const profile = modelProfile(kind);
       const endpoint = (profile.baseUrl ?? "https://api.deepseek.com").replace(/\/+$/, "") + "/chat/completions";

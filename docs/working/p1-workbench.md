@@ -125,7 +125,35 @@ Worker 在等待期间归还沙箱名额，保留本轮工作文件与已暂存�
 
 管理员在工作区配置中绑定飞书群机器人的 Webhook，可填签名密钥并发送连接测试。工作台「通知」页可以调整订阅和查看投递记录。已连接的工作区默认订阅待审批和失败，完成通知按需开启。聊天和定时任务使用相同设置。
 
-群消息显示运行状态和工作台链接。手机打开后，使用运行所属账号登录，可定位到对应审批或运行产物。部署时将 `BETTER_AUTH_URL` 配为飞书用户手机能访问的地址。
+## Telegram 通知
+
+1. 管理员在「模型与能力 → 通知」的**平台配置**启用 Telegram，预览并发布。确认目标工作区没有停用该渠道。Web 和 Worker 都需要能访问 `api.telegram.org`，并使用相同的 `P3_CREDENTIAL_SECRET`。
+2. 通过 [BotFather](https://t.me/BotFather) 创建专用机器人。私聊先向机器人发 `/start`，群聊先将其加入群组并允许发言。每个工作区只绑定一个目标。
+3. 在**工作区配置**的「通知 → Telegram 通知 → 管理凭据」填写 Bot Token 和数字 Chat ID，群组 ID 保留负号。核对收件人后绑定并点击「发送测试消息」。测试会向目标发送一条固定文本。不要把 Token 写入变更原因、聊天、日志或截图。
+4. 在目标聊天确认收到测试消息，再到工作台「通知」页勾选 Telegram 的待人工确认、运行失败或运行完成，点击该渠道的「保存」。三项默认全关，和飞书独立。更换、停用或撤销 Telegram 凭据会清空该渠道订阅，重新绑定或启用后需重新测试并订阅。
+
+**查找 Chat ID**。如果已有机器人服务，从可信服务收到的更新中读取 `message.chat.id`。新建的专用机器人可在发出指令后，在可信电脑的交互终端运行下列脚本，按提示隐藏输入 Token。只列出近期消息的聊天类型和 ID。已使用 Webhook 或已有轮询程序的机器人不要运行此脚本，参见 [getUpdates](https://core.telegram.org/bots/api#getupdates)。
+
+```bash
+python3 - <<'PYTHON'
+import getpass, json, urllib.request
+token = getpass.getpass("Bot Token: ").strip()
+try:
+    with urllib.request.urlopen("https://api.telegram.org/bot" + token + "/getUpdates", timeout=8) as response:
+        updates = json.load(response)["result"]
+    chats = {u["message"]["chat"]["id"]: u["message"]["chat"]["type"] for u in updates if "message" in u}
+    for chat_id, kind in chats.items():
+        print(kind, chat_id)
+    if not chats:
+        print("没有近期消息，请先向机器人发送指令。")
+except Exception:
+    print("读取失败，请检查连接、Token 和机器人的更新接收方式。")
+PYTHON
+```
+
+## 通知投递与回查
+
+两个渠道的消息只含任务类型、状态和工作台链接。使用运行所属账号登录后，可定位到对应审批或运行产物。审批在工作台完成。部署时将 `BETTER_AUTH_URL` 配为收件人能访问的工作台地址。
 
 运行状态和通知入队一起提交。限流等可确认未发送的情况最多尝试四次；超时、响应丢失或发送中 Worker 中断时，记录为「结果待核对」。关闭订阅、更换目标或审批已处理时，尚未发送的通知记为「已跳过」。管理员可在运行详情核对事件 ID、尝试次数、结果和目标凭据版本。
 

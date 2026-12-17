@@ -7,7 +7,7 @@ import { models } from "../../../src/agent-runtime/model-options.js";
 import WorkbenchPicker, { WorkbenchPickerField } from "../../workbench-picker.jsx";
 
 const names = { qwen: "Qwen", deepseek: "DeepSeek", glm: "GLM", web: "网页搜索与读取", skills: "工作区 Skill",
-  ima: "腾讯 ima 知识库", context7: "Context7 MCP", feishu: "飞书通知" };
+  ima: "腾讯 ima 知识库", context7: "Context7 MCP", feishu: "飞书通知", telegram: "Telegram 通知" };
 const tabs = [
   ["models", "模型"], ["skills", "Skill"], ["mcp", "MCP"], ["approvals", "工具与审批"],
   ["notifications", "通知"], ["versions", "版本记录"],
@@ -18,7 +18,7 @@ const fieldNames = { defaultModel: "默认模型", models: "可用模型", capab
 const errorText = { staleConfiguration: "配置已更新。请刷新页面后重新预览。", invalidCredential: "请检查凭据格式和变更原因。",
   invalidConfiguration: "请检查默认模型、能力和审批规则。", invalidSkillPin: "所选 Skill 版本不可用。",
   invalidReason: "请输入变更原因。", invalidCredentialState: "该操作与当前绑定状态不符。",
-  connectionFailed: "连接测试失败。请检查工作区凭据或服务状态。", connectionDisabled: "请先启用该凭据。" };
+  connectionFailed: "连接测试失败。请检查工作区凭据或服务状态。", connectionDisabled: "请检查平台、工作区和凭据是否都已启用。" };
 
 async function post(path, data) {
   const response = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) });
@@ -281,7 +281,7 @@ export function ConfigurationEditor({ state, workspace, workspaceEmail, credenti
             : <p className="admin-config-empty">没有匹配的 MCP 连接器。</p>}
         </>}
         {id === "approvals" && <ApprovalPanel {...{ draft, changeSetting, state, workspace }} />}
-        {id === "notifications" && <ConnectorPanel kinds={["feishu"]} {...{ draft, changeSetting, state, workspace, credentials }} />}
+        {id === "notifications" && <ConnectorPanel kinds={["feishu", "telegram"]} {...{ draft, changeSetting, state, workspace, credentials }} />}
       </fieldset>)}
     </section>)}
     <dialog ref={previewDialog} className="admin-dialog admin-config-dialog" aria-labelledby="config-preview-title"
@@ -320,11 +320,11 @@ function CredentialEditor({ workspace, kind, status }) {
   async function update(event) {
     event.preventDefault();
     const form = event.currentTarget;
-    const { credential, secret, reason } = Object.fromEntries(new FormData(form));
+    const { credential, secret, chatId, reason } = Object.fromEntries(new FormData(form));
     setBusy(true);
     setNotice("");
     try {
-      await post(endpoint, { action, expectedVersion: status.revision ?? null, credential, secret, reason });
+      await post(endpoint, { action, expectedVersion: status.revision ?? null, credential, secret, chatId, reason });
       form.reset();
       setNotice("凭据状态已更新。");
       router.refresh();
@@ -335,7 +335,7 @@ function CredentialEditor({ workspace, kind, status }) {
   async function test() {
     setBusy(true);
     setNotice("");
-    try { await post(`${endpoint}/test`, {}); setNotice("连接测试成功。"); }
+    try { await post(`${endpoint}/test`, {}); setNotice("连接测试成功。"); router.refresh(); }
     catch (error) { setNotice(error.message); }
     finally { setBusy(false); }
   }
@@ -344,17 +344,24 @@ function CredentialEditor({ workspace, kind, status }) {
     <summary aria-label={`${names[kind] ?? kind} 凭据，${bindingStatus}`}><strong>管理凭据</strong><span>{bindingStatus}</span></summary>
     <p className="admin-scope-note">凭据变更仅对本工作区立即生效，无需发布策略。</p>
     {status.revision && <p className="admin-id">版本 {status.revision}</p>}
+    {kind === "telegram" && status.enabled && <p className="admin-scope-note">
+      {status.verified ? "当前目标已通过发送测试。" : "待发送测试消息，成功后用户才可订阅。"}
+    </p>}
     <form method="post" className="admin-credential-form" onSubmit={update}>
       <WorkbenchPickerField label="操作" value={action} onChange={(value) => { setAction(value); setNotice(""); }} disabled={busy}
         options={(status.configured ? ["rotate", status.enabled ? "disable" : "enable", "revoke"] : ["bind"])
           .map((value) => ({ value, label: labels[value] }))} />
-      {needsSecret && <label>{kind === "feishu" ? "飞书 Webhook 地址" : "API Key"}
+      {needsSecret && <label>{kind === "feishu" ? "飞书 Webhook 地址" : kind === "telegram" ? "Bot Token" : "API Key"}
         <input key={action} type="password" name="credential" required maxLength={512} autoComplete="new-password" disabled={busy} /></label>}
+      {needsSecret && kind === "telegram" && <label>Chat ID（私聊或群组）
+        <input name="chatId" required maxLength={17} autoComplete="off" placeholder="数字 ID，群组保留负号" disabled={busy} />
+      </label>}
+      {kind === "telegram" && <p className="admin-scope-note">私聊请先向机器人发送 /start，群组请先添加机器人并允许发言。启用平台策略、绑定并成功发送测试消息后，用户可在通知页订阅。更换或停用凭据将清空此渠道订阅。</p>}
       {needsSecret && kind === "feishu" && <label>签名密钥（可选）<input type="password" name="secret" maxLength={512} autoComplete="new-password" disabled={busy} /></label>}
       <label>变更原因<input name="reason" required maxLength={500} disabled={busy} /></label>
       <button className={action === "revoke" ? "admin-danger" : "admin-primary"} type="submit" disabled={busy}>{labels[action]}凭据</button>
       <button className="admin-secondary" type="button" disabled={busy || !status.configured || !status.enabled} onClick={test}>
-        {kind === "feishu" ? "发送测试消息" : "测试连接"}
+        {["feishu", "telegram"].includes(kind) ? "发送测试消息" : "测试连接"}
       </button>
     </form>
     {notice && <p role="status" className="admin-feedback">{notice}</p>}

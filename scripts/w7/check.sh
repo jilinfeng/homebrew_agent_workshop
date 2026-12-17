@@ -42,6 +42,8 @@ done
 printf '%s\n' "$W7_TEST_PASSWORD" | node src/database/setup.js create-admin trace@example.test
 if [[ "${1:-}" == --ima ]]; then
   export W7_EXTERNAL=on NODE_OPTIONS="--import=./scripts/w7/ima-fixture.mjs"
+elif [[ "${1:-}" == --telegram ]]; then
+  export NODE_OPTIONS="--import=./scripts/w7/telegram-fixture.mjs"
 elif [[ "${1:-}" != --storage ]]; then node scripts/w7/integration.mjs; fi
 DATABASE_URL="$W7_WEB_URL" node node_modules/next/dist/bin/next start -H 127.0.0.1 -p 39541 >"$stage/web.log" 2>&1 &
 web=$!
@@ -50,7 +52,7 @@ for i in {1..60};do
   sleep 0.5
 done
 if [[ "${1:-}" == --storage ]]; then STORAGE_TEST_DB="$db" node scripts/verify-storage.mjs; exit 0; fi
-if [[ "${1:-}" != --ima ]]; then
+if [[ "${1:-}" != --ima && "${1:-}" != --telegram ]]; then
   workspace=$(node --input-type=module -e 'import {testApi} from "./scripts/w7/local-http.mjs";const api=await testApi();console.log((await api("workspace")).id)')
   printf 'synthetic-w7\n' | node src/database/setup.js import-model-credential "$workspace" qwen
   node scripts/w7/wiki.mjs
@@ -58,6 +60,7 @@ fi
 DATABASE_URL="$W7_WORKER_URL" node src/orchestrator/run-worker.js >"$stage/worker.log" 2>&1 &
 worker=$!
 if [[ "${1:-}" == --ima ]]; then node scripts/w7/ima-check.mjs; exit 0; fi
+if [[ "${1:-}" == --telegram ]]; then node scripts/w7/telegram-check.mjs; exit 0; fi
 node scripts/w7/chat.mjs
 if [ -n "${W7_PARSER_SOCKET:-}" ]; then node scripts/w7/mixed.mjs; fi
 if [ -n "${P5_TEST_CHROME:-}" ]; then node scripts/w7/browser.mjs; fi

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 
 export const notificationCopy = {
   "zh-CN": {
+    telegram: "Telegram 通知订阅", ready: "Telegram 已连接", disabled: "请联系管理员启用 Telegram 并发送测试消息。",
     title: "通知", subscription: "飞书通知订阅", history: "投递记录", save: "保存", saved: "订阅已保存",
     connected: "飞书已连接", disconnected: "当前工作区未启用飞书。可由管理员在后台配置。",
     approvals: "待人工确认", failures: "运行失败", completions: "运行完成",
@@ -13,13 +14,14 @@ export const notificationCopy = {
     destination: "投递渠道", attempts: "尝试次数", next: "下次重试", refresh: "刷新",
     states: { pending: "待发送", sending: "发送中", retrying: "等待重试", sent: "已发送",
       failed: "投递失败", unknown: "结果待核对", skipped: "已跳过" },
-    reasons: { accepted: "飞书已接收", rateLimited: "飞书限流", providerTimeout: "飞书响应超时",
+    reasons: { accepted: "渠道已接收", rateLimited: "渠道限流", providerTimeout: "渠道响应超时",
       workerInterrupted: "发送期间 Worker 中断", approvalSettled: "审批已处理或已过期", unsubscribed: "订阅已关闭",
-      destinationUnavailable: "渠道已停用或目标已更换", connectFailed: "无法建立连接", requestRejected: "飞书拒绝请求",
-      providerRejected: "飞书拒绝投递", invalidCredential: "渠道凭据不可用", responseLost: "连接中断",
-      invalidResponse: "无法确认飞书响应", unconfirmedResponse: "飞书未确认接收", deliveryInterrupted: "投递中断" },
+      destinationUnavailable: "渠道已停用或目标已更换", connectFailed: "无法建立连接", requestRejected: "渠道拒绝请求",
+      providerRejected: "渠道拒绝投递", invalidCredential: "渠道凭据不可用", responseLost: "连接中断",
+      invalidResponse: "无法确认渠道响应", unconfirmedResponse: "渠道未确认接收", deliveryInterrupted: "投递中断" },
   },
   en: {
+    telegram: "Telegram subscriptions", ready: "Telegram connected", disabled: "Ask your administrator to enable Telegram and send a test message.",
     title: "Notifications", subscription: "Feishu subscriptions", history: "Delivery history", save: "Save", saved: "Subscriptions saved",
     connected: "Feishu connected", disconnected: "Feishu is disabled for this workspace. An administrator can configure it.",
     approvals: "Approval requested", failures: "Run failed", completions: "Run completed",
@@ -29,11 +31,11 @@ export const notificationCopy = {
     destination: "Delivery channel", attempts: "Attempts", next: "Next retry", refresh: "Refresh",
     states: { pending: "Pending", sending: "Sending", retrying: "Scheduled for retry", sent: "Sent",
       failed: "Delivery failed", unknown: "Review required", skipped: "Skipped" },
-    reasons: { accepted: "Accepted by Feishu", rateLimited: "Feishu rate limit", providerTimeout: "Feishu response timed out",
+    reasons: { accepted: "Accepted by provider", rateLimited: "Provider rate limit", providerTimeout: "Provider response timed out",
       workerInterrupted: "Worker interrupted during delivery", approvalSettled: "Approval was resolved or expired", unsubscribed: "Subscription disabled",
-      destinationUnavailable: "Channel disabled or destination changed", connectFailed: "Could not connect", requestRejected: "Feishu rejected the request",
-      providerRejected: "Feishu rejected delivery", invalidCredential: "Channel credentials unavailable", responseLost: "Connection interrupted",
-      invalidResponse: "Feishu response could not be verified", unconfirmedResponse: "Feishu did not confirm receipt",
+      destinationUnavailable: "Channel disabled or destination changed", connectFailed: "Could not connect", requestRejected: "Provider rejected the request",
+      providerRejected: "Provider rejected delivery", invalidCredential: "Channel credentials unavailable", responseLost: "Connection interrupted",
+      invalidResponse: "Provider response could not be verified", unconfirmedResponse: "Provider did not confirm receipt",
       deliveryInterrupted: "Delivery interrupted" },
   },
 };
@@ -44,58 +46,35 @@ const date = (value, locale) => new Intl.DateTimeFormat(locale, { dateStyle: "me
 export default function Notifications({ api, locale }) {
   const copy = notificationCopy[locale];
   const [history, setHistory] = useState(null);
-  const [form, setForm] = useState(null);
   const [notice, setNotice] = useState("");
-  const [busy, setBusy] = useState(false);
+
   const [revision, setRevision] = useState(0);
+  const refresh = () => setRevision((value) => value + 1);
   useEffect(() => {
     const controller = new AbortController();
     api(endpoint, { signal: controller.signal }).then((data) => {
       if (controller.signal.aborted) return;
       setHistory(data);
-      setForm((current) => current ?? data.preferences);
       setNotice((current) => current === "unavailable" ? "" : current);
     }, () => { if (!controller.signal.aborted) setNotice("unavailable"); });
     return () => controller.abort();
   }, [api, revision]);
 
-  async function save(event) {
-    event.preventDefault();
-    setBusy(true);
-    try {
-      const preferences = await api(endpoint, { data: form });
-      setForm(preferences);
-      setNotice("saved");
-      setRevision((value) => value + 1);
-    } catch {
-      setNotice("unavailable");
-    } finally {
-      setBusy(false);
-    }
-  }
-
   return <div className="automation-view">
     <section className="automation-content" aria-labelledby="notification-title">
       <div className="automation-heading"><h1 id="notification-title">{copy.title}</h1>
-        <button type="button" className="automation-button" onClick={() => setRevision((value) => value + 1)}>{copy.refresh}</button>
+        <button type="button" className="automation-button" onClick={refresh}>{copy.refresh}</button>
       </div>
       {notice && <p role="status">{copy[notice]}</p>}
-      {form && history && <form className="notification-form" onSubmit={save}>
-        <h2>{copy.subscription}</h2>
-        <p>{history.preferences.connected ? copy.connected : copy.disconnected}</p>
-        <fieldset disabled={busy} aria-label={copy.subscription}>
-          {["approvals", "failures", "completions"].map((field) => <label key={field}>
-            <input type="checkbox" checked={form[field]} onChange={(event) => setForm({ ...form, [field]: event.target.checked })} />
-            {copy[field]}
-          </label>)}
-        </fieldset>
-        <button className="automation-primary" disabled={busy}>{copy.save}</button>
-      </form>}
+      {history && <>
+        <Subscription channel="feishu" settings={history.preferences} {...{ api, copy, refresh }} />
+        <Subscription key={history.telegram.revision} channel="telegram" settings={history.telegram} {...{ api, copy, refresh }} />
+      </>}
       <h2>{copy.history}</h2>
       {!history ? <p role="status">{copy.loading}</p> : !history.notifications.length ? <p>{copy.empty}</p> :
         <ul className="automation-list">{history.notifications.map((entry) => <li className="automation-card" key={entry.id}>
           <div className="automation-row">
-            <div><h3>{copy[entry.event_type]}</h3>
+            <div><h3>{entry.channel === "telegram" ? "Telegram" : locale === "en" ? "Feishu" : "飞书"} · {copy[entry.event_type]}</h3>
               <p>{copy.states[entry.status]} · {date(entry.created_at, locale)}</p>
               {entry.result_code && <p>{copy.reasons[entry.result_code] ?? entry.result_code}</p>}
               {entry.next_attempt_at && entry.status === "retrying" && <p>{copy.next} · {date(entry.next_attempt_at, locale)}</p>}
@@ -104,7 +83,7 @@ export default function Notifications({ api, locale }) {
           </div>
           <details className="notification-details">
             <summary>{copy.details} · {copy.attempts} {entry.attempts}</summary>
-            <p>{copy.destination} · {locale === "en" ? "Workspace Feishu webhook" : "工作区飞书群机器人"}</p>
+            <p>{copy.destination} · {entry.channel === "telegram" ? "Telegram" : locale === "en" ? "Workspace Feishu webhook" : "工作区飞书群机器人"}</p>
             <p>{copy.event} · <code>{entry.event_id}</code></p>
             {entry.deliveries.length > 0 && <ol>{entry.deliveries.map((delivery) => <li key={delivery.attempt}>
               {date(delivery.startedAt, locale)} · {copy.states[delivery.status]}
@@ -114,4 +93,42 @@ export default function Notifications({ api, locale }) {
         </li>)}</ul>}
     </section>
   </div>;
+}
+
+function Subscription({ channel, settings, api, copy, refresh }) {
+  const [form, setForm] = useState(settings);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+  const telegram = channel === "telegram";
+  const title = telegram ? copy.telegram : copy.subscription;
+  const disabled = busy || (telegram && !settings.revision);
+
+  async function save(event) {
+    event.preventDefault();
+    setBusy(true);
+    try {
+      const preferences = await api(endpoint, { data: { ...form, channel, revision: settings.revision } });
+      setForm(preferences);
+      setNotice("saved");
+      refresh();
+    } catch {
+      refresh();
+      setNotice("unavailable");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <form className="notification-form" onSubmit={save}>
+        <h2>{title}</h2>
+        <p>{telegram ? (settings.revision ? copy.ready : copy.disabled) : (settings.connected ? copy.connected : copy.disconnected)}</p>
+        <fieldset disabled={disabled} aria-label={title}>
+          {["approvals", "failures", "completions"].map((field) => <label key={field}>
+            <input type="checkbox" checked={form[field]} onChange={(event) => setForm({ ...form, [field]: event.target.checked })} />
+            {copy[field]}
+          </label>)}
+        </fieldset>
+        {notice && <p role="status">{copy[notice]}</p>}
+        <button className="automation-primary" disabled={disabled}>{copy.save}</button>
+      </form>;
 }
