@@ -63,7 +63,7 @@ async function RunTimeline({ session, run }) {
     {timeline.reclaim && <p role="status">沙箱回收 {timeline.reclaim.result === "reclaimed" ? "已完成" :
       timeline.reclaim.result === "retrying" ? "等待重试" : "等待 Worker 处理"}</p>}
     <RunActionForm workspace={workspaceId} id={id} kind={kind} actions={actions} labels={operationLabels} />
-    <ContextTrace rows={context} />
+    <ContextTrace rows={context} workspace={workspaceId} />
     <table className="admin-table">
       <thead><tr><th scope="col">时间 UTC+8</th><th scope="col">事件</th><th scope="col">摘要</th></tr></thead>
       <tbody>{timeline.events.map(({ at, ord, event, detail }, index) => <tr key={`${at}/${ord}/${index}`}>

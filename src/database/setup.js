@@ -249,6 +249,12 @@ try {
       if (!applied.has("evaluation-agent.sql")) {
         await applyMigration(client, "evaluation-agent.sql", "./migrations/evaluation-agent.sql");
       }
+      if (!applied.has("context-phases.sql")) {
+        await applyMigration(client, "context-phases.sql", "./migrations/context-phases.sql");
+      }
+      if (!applied.has("context-tools.sql")) {
+        await applyMigration(client, "context-tools.sql", "./migrations/context-tools.sql");
+      }
       // PgBoss keeps queue metadata separate from tenant data. Only Worker consumes jobs.
       await client.query(`
         GRANT USAGE ON SCHEMA pgboss TO workbench_web, workbench_worker;

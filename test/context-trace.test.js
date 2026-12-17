@@ -11,7 +11,7 @@ test("wire roles are disjoint and images and secrets stay out of snapshots", () 
     {role:"assistant", tool_calls:[{arguments:"secret"}]}, {role:"tool",content:"结果"},
   ], tools:[{name:"secret"}]}, "私密", "规则");
   assert.deepEqual(trace, { outline:"SUAUAT", messages:6, tools:1, images:1, historyMessages:2, historyTokens:2, systemTokens:1,
-    userTokens:1, memoryTokens:4, definitionTokens:5, assistantTokens:6, resultTokens:2 });
+    userTokens:1, memoryTokens:4, definitionTokens:5, assistantTokens:6, resultTokens:2, kbResultTokens:0, memoryResultTokens:0 });
   assert.equal(failureReason({message:"HTTP 429 secret"}), "rate");
   assert.equal(failureReason({message:"timed out"}), "timeout");
   assert.equal(failureReason({}, {aborted:true}), "aborted");
@@ -56,7 +56,10 @@ test("diagnostics follow final payload, preserve settlement, and flush trailing 
   assert.equal(data.length,2);
   assert.equal(data[0].userTokens,1);
   assert.equal(data[0].cached,3);
-  assert.deepEqual(data[1],{compression:"threshold",compressionState:"completed",beforeTokens:400,summaryBytes:6,discardedMessages:2,afterTokens:120,reducedUsers:1,reducedTools:1,reducedAnswers:0});
+  assert.equal(data[0].phase,"dialog");
+  const {compressionMs, ...terminal} = data[1];
+  assert.ok(compressionMs >= 0);
+  assert.deepEqual(terminal,{compressionAt:"after",compression:"threshold",compressionState:"completed",beforeTokens:400,summaryBytes:6,discardedMessages:2,afterTokens:120,reducedUsers:1,reducedTools:1,reducedAnswers:0});
   const original = client.query;
   client.query = (sql, params) => {
     if (sql.includes("record_context")) throw new Error("offline");
@@ -65,4 +68,136 @@ test("diagnostics follow final payload, preserve settlement, and flush trailing 
   assert.equal(await meter.tool("kb_read","op",async () => 42),42);
   assert.equal(settled,2);
   meter.check();
+});
+
+import { compactTitle } from "../src/workbench/chat/compact-title.js";
+import { summarizeContext } from "../src/admin/context-summary.js";
+
+test("sidebar titles only extract a bounded, plain goal line", () => {
+  assert.equal(compactTitle("## Goal\n- 用户希望核对两周报表。补充说明\n## Progress\nprivate"), "核对两周报表");
+  assert.equal(compactTitle("## Goal\n为书店制作盘点表/交付物。后续会补充资料"),"为书店制作盘点表");
+  assert.equal(compactTitle("## Goal\n核对退货（退货 reconciliation），后续补充资料"),"核对退货");
+  assert.equal(compactTitle("## Goal\n打开 /项目/交付物"),undefined);
+  assert.equal(compactTitle("## 目标\r\n\r\n**整理项目周报**"), "整理项目周报");
+  assert.equal(Array.from(compactTitle("## Goal\n" + "📦发货".repeat(15))).length,34);
+  for (const bad of [null,"正文","## Goal\n## Progress\nsecret","## Goal\n- https://domain.test",
+    "## Goal\n密码 1234", "## Goal\n联系 a@example.test", "## Goal\nread\u202efile", "## Goal\n(none)"]) {
+    assert.equal(compactTitle(bad),undefined);
+  }
+});
+
+test("ordinary diffs, peaks and summary grouping stay separate from ledger totals", () => {
+  const row = (phase,input,more={}) => ({metric:"model",quality:"reported",model:"qwen",state:"settled",
+    charged:15,trace:{phase,stage:"sent",history:"continued",messages:8,input,cached:2,resultTokens:30,...more}});
+  const result = summarizeContext([row("dialog",10),{metric:"tool",charged:20},row("dialog",20,{messages:10}),
+    row("summary",100),{...row("summary",90,{compressionAt:"after",compressionState:"completed"}),
+      next:{id:"next",history:"continued",messages:7,quality:"reported",model:"qwen",input:11,cached:4}}]);
+  const { stats, entries } = result;
+  assert.equal(stats.peak.value,22);
+  assert.equal(stats.tools.anchor,entries[0].anchor);
+  assert.equal(stats.charged,60);
+  assert.equal(stats.summaryTokens,30);
+  assert.equal(stats.completed,1);
+  assert.equal(entries[2].diff.input,10);
+  assert.equal(entries[4].groupSize,2);
+  assert.deepEqual(entries[4].nextDiff,{from:2,messages:-3,input:-7,parts:[]});
+  const end = entries[4];
+  for (const field of [{history:"knowledge"},{history:"permission"},{history:"resumed"},{model:"glm"}]) {
+    const {entries:pair} = summarizeContext([row("dialog",10),{...end,next:{...end.next,...field}}]);
+    assert.equal(pair[1].nextDiff,null);
+  }
+  const missing = summarizeContext([row("dialog",10), row("dialog",null),
+    {metric:"model",state:"started"},row("dialog",20),row("dialog",30,{history:"resumed"})]);
+  assert.equal(missing.stats.pending,1);
+  assert.equal(missing.entries[1].diff.input,null);
+  assert.equal(missing.entries[3].diff,undefined);
+  assert.equal(missing.entries[4].diff,null);
+  assert.equal(summarizeContext([{metric:"tool"}]).stats.requests,0);
+});
+
+test("first, aborted, failed and interrupted compactions never double-write a boundary", async () => {
+  for (const end of ["completed","aborted","failed","started"]) {
+    const writes = [];
+    const meter=createUsageMeter({async query(sql,p) {
+      if (sql.includes("reserve_usage")) return {rows:[{reservation:{id:"t",maxTokens:20}}]};
+      if (sql.includes("start_usage")) return {rows:[{started:true}]};
+      if (sql.includes("record_context")) writes.push(JSON.parse(JSON.stringify(p[1])));
+    }},"chat",{id:"fake"});
+    const session={messages:[]};
+    const start=()=>meter.compaction({type:"compaction_start",reason:"threshold"},session);
+    if (end==="completed") {
+      start();
+      meter.compaction({type:"compaction_end",reason:"threshold",result:{summary:"sensitive"}},session);
+    }
+    const source=async function* (_,ctx,options) {
+      await options.transformHeaders({});
+      yield {type:"done",message:{content:[],usage:{totalTokens:1,input:1,output:0}}};
+    };
+    for await (const event of meter.modelStream(source,{input:["text"],maxTokens:20},{messages:[]},{})) assert.equal(event.type,"done");
+    if (end!=="completed") {
+      start();
+      if (end!=="started") meter.compaction({type:"compaction_end",reason:"threshold",aborted:end==="aborted"},session);
+    }
+    if (end === "aborted") {
+      start();
+      meter.compaction({type:"compaction_end",reason:"threshold",aborted:false},session);
+    }
+    await meter.flushCompression();
+    await meter.flushCompression();
+    if (end === "aborted") assert.equal(writes.at(-1).compressionIncomplete,true);
+    assert.equal(writes.at(-1).compressionState,end);
+    assert.equal(writes.at(-1).compressionAt,end==="completed"?"before":"after");
+    assert.equal(writes.filter(x=>x.compressionState).length,1);
+    assert.doesNotMatch(JSON.stringify(writes),/sensitive/);
+  }
+});
+
+test("tool subcategories attribute only matching current calls; unknown IDs stay in the remainder",()=>{
+  const call=(id,name)=>({id,function:{name,arguments:"private"}});
+  const result=(id,content)=>({role:"tool",tool_call_id:id,content});
+  const payload={messages:[
+    {role:"assistant",tool_calls:[call("old","kb_read")]},result("old","before"),
+    {role:"user",content:"question"},
+    {role:"assistant",tool_calls:[call("a","kb_read"),call("b","memory_search"),call("c","memory_read"),
+      call("d","kb_search"),call("e","memory_edit"),call("ambiguous","kb_read"),call("ambiguous","memory_read")]},
+    result("b","abcd"),result("a","中文"),result("c",[{type:"text",text:"12345678"}]),
+    result("d","1234"),result("e","1234"),result("old","abcd"),result("ambiguous","xy"),result("missing","abcd")
+  ]};
+  const t=payloadTrace(payload);
+  assert.deepEqual([t.kbResultTokens,t.memoryResultTokens,t.resultTokens],[3,4,10]);
+  assert.doesNotMatch(JSON.stringify(t),/ambiguous|private|中文/);
+  assert.equal(payloadTrace(payload).memoryResultTokens,4);
+});
+
+test("repeat hints only mark successful identical executions in one meter before a write",async()=>{
+  const records=[];
+  const client={async query(q,p){
+    if(q.includes("reserve_usage"))return {rows:[{reservation:{id:"local"}}]};
+    if(q.includes("start_usage"))return {rows:[{started:true}]};
+    if(q.includes("record_context"))records.push(p[1]);
+  }};
+  const meter=()=>createUsageMeter(client,"chat",{id:"local"});
+  const current=meter();
+  async function run(name,value,failed=false,m=current){
+    const t=m.wrapTool({name,execute:async()=>({isError:failed})},()=>({getBranch:()=>[]}));
+    await t.execute(String(records.length),{code:value});
+    return records.at(-1).repeatRead;
+  }
+  for(const name of ["kb_read","memory_read"]){
+    assert.equal(await run(name,"private",true),undefined);
+    assert.equal(await run(name,"private"),undefined);
+    assert.equal(await run(name,"private"),1);
+    assert.equal(await run(name,"private",true),undefined);
+    assert.equal(await run(name,"private",false,meter()),undefined);
+    await run("memory_edit","other");
+    assert.equal(await run(name,"private"),undefined);
+    for(let i=0;i<2;i++)assert.equal(await run(name,"x".repeat(2049)),undefined);
+  }
+  assert.doesNotMatch(JSON.stringify(records),/private|other|[a-f0-9]{64}/);
+  const dialog={metric:"model",model:"glm",trace:{phase:"dialog",stage:"sent",messages:3,history:"fresh",resultTokens:2}};
+  const read={metric:"tool",tool:"kb_read",outcome:"completed",trace:{repeatRead:1}};
+  const {stats,entries}=summarizeContext([dialog,read,dialog,dialog]);
+  assert.equal(stats.repeats,1);
+  assert.equal(entries[2].diff.reads,1);
+  assert.equal(entries[3].diff.reads,0);
 });
