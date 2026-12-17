@@ -87,4 +87,10 @@ bash scripts/context/bench.sh
 
 ## 2026-12-17 同步后回归
 
-合并 develop（`c619f7a`）后，v0.8.6 候选版通过 257 项 Node 测试、Web 生产构建及本地 W7 集成测试。Chrome 验证了压缩后的侧栏标题、知识库操作和移动端、桌面端布局。集成测试使用隔离 PostgreSQL 与模拟模型，尚待 P4 冻结、升级验证及生产冒烟。
+合并 develop（`c619f7a`）后，v0.8.6 候选版通过 257 项 Node 测试、Web 生产构建及本地 W7 集成测试。Chrome 验证了压缩后的侧栏标题、知识库操作和移动端、桌面端布局。集成测试使用隔离 PostgreSQL 与模拟模型。
+
+## P4 发布验收
+
+2026-12-17 冻结 `4a645c43f2e4c67f8fd9e283b5d7ebb3e88bbf9c`，基线为 v0.8.5。[功能 PR #114](https://github.com/jilinfeng/homebrew_agent_workshop/pull/114) 的两项 CI 通过。冻结后本地复验 257 项测试、Web 构建、W7 集成与 Chrome、记忆流程。压缩、下一轮定位、标题及用量校验使用模拟回执。真实长会话结果沿用 P3。
+
+发布时按[部署手册](../../working/gitflow-and-deploy.md)对候选和正式标签分别构建、隔离冒烟。生产切换前比较备份与卷内容，在临时 PostgreSQL 恢复后执行迁移，检查旧标题和诊断摘要、历史评测报告、记录数、compact_title 回退以及 Worker 写权限。上线后用独立账号检查登录、聊天、工具、产物、定时任务和对话阶段计量，撤销测试访问。以主机 .ops-v0.8.6 下的验收日志和 production.passed 为生产结果依据。自然并发与真实长会话压缩仍需观察。
