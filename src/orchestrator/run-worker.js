@@ -1,6 +1,7 @@
 import { compactTitle } from "../workbench/chat/compact-title.js";
 import { wikiLoop } from "../knowledge/wiki-worker.js";
 import { randomUUID } from "node:crypto";
+import { verifyImaPublication } from "../knowledge/ima.js";
 import { guardPublication, knowledgeRuntime } from "../knowledge/runtime.js";
 import { wake as wakeKnowledge } from "../knowledge/jobs.js";
 import { indexLoop } from "../knowledge/worker.js";
@@ -88,6 +89,7 @@ async function publishReply(client, run, delivery, finish) {
       throw new Error("Staged artifact integrity check failed");
     }
   }
+  const imaValid = await verifyImaPublication(client,run).then(()=>true,()=>false);
   let storageDenied = false;
   const completed = await transaction(client, async (connection) => {
     const { rows: [state] } = await connection.query(`
@@ -95,6 +97,7 @@ async function publishReply(client, run, delivery, finish) {
       FROM p1_runs WHERE id = $1 FOR UPDATE`, [run.id]);
     if (!state.stop && !expired && run.kb_state) {
       try {
+        if (!imaValid) throw new RequestError("knowledgeSourceUnavailable",409);
         await guardPublication(connection, run, staged.size > 0);
       } catch (error) {
         if (!(error instanceof RequestError)) throw error;
@@ -178,6 +181,16 @@ async function runJob(lock, run, releaseSession) {
   const declined = declinedMemoryEdit(run) || Boolean(saved?.memoryDeclined);
   const runDir = join(root, "pi", run.workspace_id, run.session_id, run.id);
   async function finish(connection, event) {
+    // A provider error can beat the cancellation poll. Serialize the terminal
+    // event with cancellation before it triggers chat and automation notices.
+    if (event.status === "failed") {
+      const { rows: [state] } = await connection.query(
+        "SELECT cancel_requested FROM p1_runs WHERE id=$1 FOR UPDATE", [run.id]);
+      if (state?.cancel_requested) {
+        event = { ...event, status: "cancelled",
+          error: event.error === "approvalOutcomeUnknown" ? event.error : "stopped" };
+      }
+    }
     if (saved) await connection.query(`
       UPDATE p1_runs SET approval=NULL, approval_decision=NULL, approval_executing=false, approval_resume=NULL
       WHERE id=$1`, [run.id]);
@@ -196,10 +209,7 @@ async function runJob(lock, run, releaseSession) {
       approvalOutcomeUnknown: "unknown", approvalRejected: "rejected", approvalExpired: "expired", stopped: "cancelled", toolDisabled: "disabled",
     }[error];
     await transaction(client, async (connection) => {
-      // Cancellation is a run state. The record of a started tool can still require review.
-      const cancelledDuringEffect = error === "approvalOutcomeUnknown" && (await connection.query(
-        "SELECT cancel_requested FROM p1_runs WHERE id=$1 FOR UPDATE", [run.id])).rows[0]?.cancel_requested;
-      const status = cancelledDuringEffect || ["stopped", "approvalRejected", "approvalExpired"].includes(error)
+      const status = ["stopped", "approvalRejected", "approvalExpired"].includes(error)
         ? "cancelled" : "failed";
       await connection.query("DELETE FROM p5_chat_artifact_staging WHERE run_id=$1", [run.id]);
       await finish(connection, { status, error, usage,
@@ -486,7 +496,7 @@ async function runJob(lock, run, releaseSession) {
     const imagePaths = run.project_id ? (await client.query(`SELECT file_path FROM p1_chat_images
       WHERE workspace_id=$1 AND run_id=$2 AND file_scope='project' ORDER BY position`, [run.workspace_id, run.id])).rows
       .map(({ file_path }) => "/work/" + file_path) : [];
-    const initial = knowledge.strict && !saved
+    const initial = knowledge.strict && knowledge.local && !saved
       ? await usageMeter.tool("kb_search",randomUUID(),()=>knowledge.lookup({}),{signal}) : null;
     const worker = await createWorker({
       profile: model.profile,

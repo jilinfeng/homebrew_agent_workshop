@@ -111,7 +111,7 @@ export const POST = adminHandler(async (request, session, parts) => {
   }
   if (resource === "workspaces" && collection === "credentials") {
     const target = checkedId(workspace);
-    if (parts.length === 5 && action === "test") return testCredential(session, target, run);
+    if (parts.length === 5 && action === "test") return testCredential(session, target, run, await requestJson(request, 1024));
     if (parts.length === 4) return changeCredential(session, target, run, await requestJson(request, 8192));
   }
   if (parts.length === 3 && resource === "workspaces" && collection === "tool-policy") {

@@ -67,3 +67,13 @@ dialog.kb {
 .kb-wiki form { margin-top: 12px; }
 .kb-wiki :is(textarea,select,input:not([type=checkbox])) { max-width: 100%; min-width: 0; }
 .kb-wiki textarea { width: 100%; color: inherit; background: transparent; font: inherit; }
+.ima-settings, .ima-pick { display:grid; gap:14px; border:0; padding:0; min-width:0; }
+.ima-settings form label { display:grid; gap:5px; margin:14px 0; }
+.ima-settings .kb-row label { flex:1; min-width:120px; }
+.ima-settings button, .ima-pick button { overflow-wrap:anywhere; white-space:normal; height:auto; }
+.ima-settings [role=alert] { color:var(--danger); }
+.ima-settings a { color:var(--accent); }
+.ima-preview { white-space:pre-wrap; overflow-wrap:anywhere; font:inherit; line-height:1.8; }
+.ima-term { display:flex; align-items:center; gap:7px; flex-wrap:wrap; border-radius:10px; background:var(--soft-green); padding:9px; font-size:13px; overflow-wrap:anywhere; }
+.ima-term input { background:var(--paper); border:1px solid var(--line); padding:5px; color:inherit; border-radius:6px; width: min(190px,42vw); }
+.ima-term button { color:inherit; border:0; background:transparent; font-size:18px; }

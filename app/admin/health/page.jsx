@@ -5,7 +5,7 @@ import { adminSession } from "../../../src/admin/auth.js";
 import { healthOverview } from "../../../src/admin/operations-center.js";
 import { AdminShell, PageHeader, Timestamp, url } from "../components.jsx";
 
-const labels = { qwen: "Qwen", deepseek: "DeepSeek", glm: "GLM", context7: "Context7", feishu: "飞书" };
+const labels = { qwen: "Qwen", deepseek: "DeepSeek", glm: "GLM", context7: "Context7", feishu: "飞书", telegram: "Telegram" };
 const date = (value) => value ? new Date(value) : null;
 
 export default async function HealthPage() {
@@ -49,7 +49,7 @@ export default async function HealthPage() {
           <td>{row.enabled === false ? "已停用" : row.failing ? "连续 3 次失败"
             : row.lastAttemptAt ? "近期已有观测" : "已绑定，暂无近期调用"}</td>
           <td><Link className="admin-id" href={url("/admin/configuration", { workspace: row.workspaceId,
-            tab: row.connector === "feishu" ? "notifications" : row.connector === "context7" ? "mcp" : "models" })}>{row.workspaceId}</Link>
+            tab: ["feishu","telegram"].includes(row.connector) ? "notifications" : row.connector === "context7" ? "mcp" : "models" })}>{row.workspaceId}</Link>
             {row.failing && row.enabled && <span className="admin-cell-note">可在工作区内停用该凭据</span>}</td>
         </tr>)}</tbody>
       </table> : <p>最近 10 分钟暂无调用记录。</p>}

@@ -54,6 +54,8 @@ jobs:
         run: bash scripts/verify-workbench.sh --memory-flow
       - name: Verify W7 isolation, Wiki rebuilds and scheduled answers with local model fixtures
         run: npm run verify:w7:integration
+      - name: Verify dual-channel delivery with simulated Telegram and Feishu
+        run: bash scripts/w7/check.sh --telegram
       - name: Verify manual storage cleanup and workspace isolation
         run: npm run verify:storage
       - name: Build P5 Web and Worker images
