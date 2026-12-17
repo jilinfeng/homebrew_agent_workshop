@@ -2,7 +2,7 @@
 
 自托管的个人 AI 助手。每个普通账号有一个私有工作区，可以跨设备继续聊天、处理项目文件、让定时任务交付结果。管理员用独立账号配置模型、控制用量和排查运行问题。
 
-**[v0.9.0 外部能力](plan/0.9.0外部能力.md)** · [本地启动](#本地启动) · [生产部署与恢复](working/gitflow-and-deploy.md) · [工作台计划](plan/README.md#下一阶段落地计划) · [历史归档](archive/README.md)
+**[v0.9.1 聊天沙箱](working/sandbox.md)** · [本地启动](#本地启动) · [生产部署与恢复](working/gitflow-and-deploy.md) · [工作台计划](plan/README.md#下一阶段落地计划) · [历史归档](archive/README.md)
 
 ## 用户端
 
@@ -34,6 +34,7 @@
 
 | 版本 | 主要变化与记录 |
 | --- | --- |
+| [v0.9.1](working/sandbox.md) | 增加 Python、Git、SQLite 等离线工具，支持临时空间、inode 和命令超时配额。 |
 | [v0.9.0](plan/0.9.0外部能力.md) | 绑定腾讯 ima 查询原文，独立订阅飞书和 Telegram 通知。 |
 | [v0.8.7](archive/0.8.7数据治理.md) | 查看占用排行和个人用量，预览并手动清理过期数据。 |
 | [v0.8.6](archive/0.8.6上下文诊断完善.md) | 区分摘要与对话请求，追踪工具调用和压缩标题。[长会话验收](archive/086-context/README.md) |

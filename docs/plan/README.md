@@ -22,7 +22,7 @@
 
 ### 沙箱加强
 
-**P0、P1 已实现，待发布。** 面向日常聊天中的数据处理、文件整理和代码分析。验收数据、运行限制和固定题集对比见[沙箱验收记录](../working/sandbox.md)。
+**P0、P1 已纳入 v0.9.1。** 面向日常聊天中的数据处理、文件整理和代码分析。验收数据、运行限制和固定题集对比见[沙箱验收记录](../working/sandbox.md)。
 
 **P0 · 补齐离线工具。** 在[沙箱镜像](../../sandbox/Dockerfile)中保留 Bash 和 Node.js，预装 Python 3 标准库、Git、jq、ripgrep、file、tree、SQLite 命令行及 zip、unzip、xz、tar。为 Bash 补齐 `/usr/local/bin` 搜索路径。保持断网、只读根文件系统、非特权运行和工作目录 `noexec`。
 
