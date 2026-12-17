@@ -7,7 +7,7 @@
         "access", "arch_prctl", "bind", "brk", "capget", "capset", "chdir", "chmod", "clock_gettime",
         "clock_nanosleep", "creat", "clone", "close", "close_range", "dup", "dup2", "dup3", "epoll_create1",
         "epoll_ctl", "epoll_pwait", "eventfd2", "execve", "exit", "exit_group", "faccessat2",
-        "fchdir", "fchmod", "fchmodat", "fcntl", "fstat", "fstatfs", "futex", "getcwd", "getdents64",
+        "fdatasync", "fsync", "ftruncate", "pwrite64", "statfs", "getrusage", "times", "fchdir", "fchmod", "fchmodat", "fcntl", "fstat", "fstatfs", "futex", "getcwd", "getdents64",
         "getegid", "geteuid", "getgid", "getpid", "getppid", "getrandom", "getresgid",
         "getresuid", "getrlimit", "getsockname", "getsockopt", "gettid", "getuid", "ioctl", "kill", "link", "linkat", "lseek", "madvise",
         "memfd_create", "mkdir", "mkdirat", "mmap", "mprotect", "mremap", "munmap", "mount",
@@ -16,7 +16,7 @@
         "rt_sigaction", "rt_sigprocmask", "rt_sigreturn", "sched_getaffinity", "sched_yield", "signalfd4", "rmdir",
         "sendmsg", "set_robust_list", "set_tid_address", "setgroups", "setresgid", "setresuid",
         "setsid", "setpgid", "getpgrp", "sigaltstack", "stat", "statx", "symlink", "symlinkat", "socketpair", "tgkill", "umask", "umount2", "timerfd_create", "timerfd_settime",
-        "uname", "unlink", "unlinkat", "unshare", "utimensat", "wait4", "waitid", "write", "writev"
+        "uname", "unlink", "unlinkat", "unshare", "utimensat", "vfork", "wait4", "waitid", "write", "writev"
       ],
       "action": "SCMP_ACT_ALLOW"
     },

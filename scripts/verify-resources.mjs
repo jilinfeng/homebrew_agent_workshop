@@ -26,8 +26,8 @@ export async function testResources({ http, json, chat, chatRun, eventually, a, 
   const awaitRun = (run, owner) => eventually(() => chatRun(run, owner), (row) => done.has(row?.status));
   const cancel = (run, owner) => json(`/api/workbench/runs/${run.runId}/cancel`, { ...owner, data: {} });
   const initial = await quota();
-  assert.deepEqual(initial.effective, { queue: 2, concurrency: 1, globalConcurrency: 2, chatSeconds: 180,
-    automationSeconds: 140, cpuMillis: 1000, memoryMiB: 256, pids: 64 });
+  assert.deepEqual(initial.effective, { queue: 2, concurrency: 1, globalConcurrency: 2, chatSeconds: 300,
+    automationSeconds: 140, cpuMillis: 1000, memoryMiB: 512, pids: 128, tmpMiB: 128, tmpInodes: 4096, bashSeconds: 30 });
   await http(path(a.workspaceId), { ...ownerA, expect: 401 });
   assert.match(await (await http(`/admin/resources?workspace=${a.workspaceId}`, admin)).text(), /工作区覆盖值/);
   assert.deepEqual(await update(a.workspaceId, { globalConcurrency: 1 }, await quota(a.workspaceId), 400),
@@ -37,9 +37,22 @@ export async function testResources({ http, json, chat, chatRun, eventually, a, 
   const database = new pg.Client();
   await database.connect();
   try {
-    const platform = { globalConcurrency: 1, globalQueue: 4 };
+    const automationPolicy = async () => (await database.query(
+      "SELECT workbench_resource.run_limits($1,true) AS policy", [a.workspaceId])).rows[0].policy;
+    assert.deepEqual(await automationPolicy(), { ...initial.effective, memoryMiB: 256, pids: 64,
+      tmpMiB: 4, tmpInodes: 64, bashSeconds: 8 });
+    for (const invalid of [{ tmpInodes: 63 }, { tmpMiB: 513 }, { bashSeconds: 0 }]) {
+      assert.deepEqual(await update(null, invalid, initial, 400), { error: "invalidResourcePolicy" });
+    }
+    const platform = { globalConcurrency: 1, globalQueue: 4, tmpMiB: 32, tmpInodes: 512, bashSeconds: 12 };
     await update(null, platform, initial);
     assert.deepEqual(await update(null, platform, initial, 409), { error: "staleResourcePolicy" });
+    await set(a.workspaceId, { tmpMiB: 16, bashSeconds: 3, memoryMiB: 192 });
+    assert.deepEqual((await quota(a.workspaceId)).effective,
+      { ...initial.effective, ...platform, tmpMiB: 16, bashSeconds: 3, memoryMiB: 192 });
+    assert.deepEqual(await automationPolicy(), { ...initial.effective, ...platform, memoryMiB: 192, pids: 64,
+      tmpMiB: 4, tmpInodes: 64, bashSeconds: 8 });
+    await set(a.workspaceId, {});
     const blocker = await chat(ownerA.account, hold("a"));
     await eventually(() => chatRun(blocker, ownerA), (row) => row.status === "running");
     const requests = Array.from({ length: 3 }, () => ({ id: randomUUID(), runId: randomUUID(), prompt: "A3 waiting" }));
@@ -113,7 +126,7 @@ export async function testResources({ http, json, chat, chatRun, eventually, a, 
     assert.equal((await awaitRun(orphan, ownerA)).error, "interrupted");
     assert.equal((await quota(a.workspaceId)).usage.active, 0);
 
-    await set(a.workspaceId, { chatSeconds: 1, cpuMillis: 500, memoryMiB: 192, pids: 48 });
+    await set(a.workspaceId, { chatSeconds: 1, bashSeconds: 2, tmpMiB: 8, tmpInodes: 128, cpuMillis: 500, memoryMiB: 192, pids: 48 });
     const timed = await chat(ownerA.account, "A3 execution duration slow test");
     assert.equal((await awaitRun(timed, ownerA)).error, "timeout");
     assert.equal((await quota(a.workspaceId)).usage.active, 0);

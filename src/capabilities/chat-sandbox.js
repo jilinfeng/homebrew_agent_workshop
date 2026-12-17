@@ -12,7 +12,7 @@ import { stageChatFile, stagedChatFile } from "../workbench/artifacts/chat-stagi
 import { listFiles, saveWorkspaceFile, workspaceFileSnapshot } from "../workbench/workspaces/files.js";
 import { waitForSandbox } from "./sandbox-readiness.js";
 
-const protocol = 6;
+const protocol = 7;
 const maxMessage = 2 * 1024 * 1024;
 const name = Type.String({ minLength: 1, maxLength: 120 });
 const path = Type.String({ minLength: 1, maxLength: 512 });
@@ -38,14 +38,17 @@ async function message(path, limit = maxMessage) {
   }
 }
 
-async function exchange(runId, operation, payload, signal) {
+async function exchange(runId, operation, payload, signal, timeoutMs = 25000) {
   const spool = process.env.P3_SANDBOX_SPOOL;
   if (!spool || !uuid.test(runId)) throw new RequestError("chatSandboxUnavailable", 503);
   const token = `${runId.replaceAll("-", "")}.${randomUUID().replaceAll("-", "")}.json`;
   const request = join(spool, "chat-requests", token);
   const response = join(spool, "chat-responses", token);
   const temporary = request + ".tmp";
-  const expiresAt = Date.now() + 25000;
+  const cancellation = request.replace(/\.json$/, ".cancel");
+  const projectWrite = payload?.writeDeadline !== undefined;
+  let cancelled = false;
+  const expiresAt = Date.now() + timeoutMs;
   const envelope = JSON.stringify({ protocol, expiresAt, operation, payload });
   if (Buffer.byteLength(envelope) > maxMessage) throw new RequestError("fileTooLarge", 400);
   try {
@@ -53,12 +56,17 @@ async function exchange(runId, operation, payload, signal) {
     await writeFile(temporary, envelope, { flag: "wx", mode: 0o600 });
     await rename(temporary, request);
     while (Date.now() < expiresAt) {
-      signal?.throwIfAborted();
+      // For project writes keep the quota lock until the host acknowledges cancellation.
+      if (projectWrite && signal?.aborted && !cancelled) {
+        await writeFile(cancellation, "", { mode: 0o600 });
+        cancelled = true;
+      }
+      if (!projectWrite) signal?.throwIfAborted();
       const data = await message(response).catch((error) => {
         if (error.code !== "ENOENT") throw error;
       });
       if (data) return data;
-      await delay(100, undefined, { signal });
+      await delay(100, undefined, { signal: projectWrite ? undefined : signal });
     }
     throw new Error("Sandbox response expired");
   } catch {
@@ -67,6 +75,7 @@ async function exchange(runId, operation, payload, signal) {
     // A request still on disk with no response can be picked up by the supervisor.
     const removed = await unlink(request).then(() => true, ({ code }) => code === "ENOENT");
     await unlink(temporary).catch(() => {});
+    if (cancelled) await unlink(cancellation).catch(() => {});
     if (removed) await unlink(response).catch(() => {});
   }
 }
@@ -132,17 +141,17 @@ export function chatSandboxTools({ run, client, signal, onQueue, prepareWork, me
       const work = await prepareWork?.();
       const operation = run.approval || run.approval_resume ? "resume" : "start";
       const launch = async (storageBytes = null) => {
-        const { concurrency, cpuMillis, memoryMiB, pids } = run.limits;
+        const { concurrency, cpuMillis, memoryMiB, pids, tmpMiB, tmpInodes, bashSeconds } = run.limits;
         const scope = { workspace, memories: memory?.files, session: run.session_id,
           project: run.project_id, git: work?.git, storageBytes,
-          limits: { concurrency, cpuMillis, memoryMiB, pids, durationMs: Math.floor(timeLeft()) } };
-        return (await exchange(run.id, operation, scope, signal)).status;
+          limits: { concurrency, cpuMillis, memoryMiB, pids, tmpMiB, tmpInodes, bashSeconds, durationMs: Math.floor(timeLeft()) } };
+        return (await exchange(run.id, operation, scope, signal, Math.min(25000, scope.limits.durationMs))).status;
       };
       const status = run.project_id
         ? await transaction(client, async (connection) => launch(await lockStorage(connection, workspace)))
         : await launch();
       if (status === "invalidWorkDirectory") throw new RequestError("workDirectoryMissing", 409);
-      if (["resourceSandboxStorageFull", "resourceMemoryFull"].includes(status)) throw new RequestError(status, 429);
+      if (["resourceSandboxInodesFull", "resourceSandboxStorageFull", "resourceMemoryFull"].includes(status)) throw new RequestError(status, 429);
       if (status !== "ready") throw new Error("Sandbox failed to start");
       ready = true;
       if (queued) await onQueue("active");
@@ -158,6 +167,10 @@ export function chatSandboxTools({ run, client, signal, onQueue, prepareWork, me
     await start();
     await authorize();
     const modifying = run.project_id && ["write", "edit", "import", "bash"].includes(operation);
+    const send = (payload) => {
+      const wait = operation === "bash" ? (run.limits.bashSeconds + 10) * 1000 : 25000;
+      return exchange(run.id, operation, payload, signal, Math.min(wait, Math.floor(timeLeft())));
+    };
     let result;
     try {
       result = modifying ? await transaction(client, async (connection) => {
@@ -166,9 +179,9 @@ export function chatSandboxTools({ run, client, signal, onQueue, prepareWork, me
         const storageAvailable = limit == null ? null : Math.max(0, limit - (await workspaceStorage(workspace)).bytes);
         signal.throwIfAborted();
         // Wait for the local supervisor to acknowledge promotion before releasing the storage lock.
-        return exchange(run.id, operation, { ...args, storageAvailable,
+        return send({ ...args, storageAvailable,
           writeDeadline: Date.now() + Math.floor(timeLeft()) });
-      }) : await exchange(run.id, operation, args, signal);
+      }) : await send(args);
     } catch (error) {
       // The host may already have executed the command when the response was lost.
       unusable = true;
@@ -179,7 +192,7 @@ export function chatSandboxTools({ run, client, signal, onQueue, prepareWork, me
       unusable = true;
       throw new RequestError(result.status, result.status === "workDirectoryChanged" ? 409 : 429);
     }
-    if (["resourceStorageFull", "resourceSandboxStorageFull", "resourcePidsFull"].includes(result.status)) {
+    if (["resourceStorageFull", "resourceSandboxInodesFull", "resourceSandboxStorageFull", "resourcePidsFull"].includes(result.status)) {
       throw new RequestError(result.status, 429);
     }
     if (result.status === "toolError") throw new Error(result.message);
@@ -223,7 +236,7 @@ export function chatSandboxTools({ run, client, signal, onQueue, prepareWork, me
       { name: path, content }, async (args) => { await action("write", { ...args, expected: review.expected }); return args.name; }),
     tool("edit", "Replace exactly one occurrence of text in this chat run's file.", { name: path, oldText: content, newText: content },
       async (args) => { await action("edit", { ...args, expected: review.expected }); return args.name; }),
-    tool("bash", "Execute Bash in this chat run's offline sandbox and return bounded output and an exit code.",
+    tool("bash", "Execute Bash offline. Available: Python 3 (standard library), Node.js, Git, jq, rg, file, tree, sqlite3, zip, unzip, xz and tar. Output is bounded.",
       { command: Type.String({ minLength: 1, maxLength: 8192 }) }, async (args) => {
         const { stdout, stderr, exitCode, timedOut } = await action("bash", { ...args, expected: review.expected });
         return JSON.stringify({ stdout, stderr, exitCode, timedOut });
