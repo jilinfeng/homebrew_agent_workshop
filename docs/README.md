@@ -12,7 +12,7 @@
 | 在项目里处理文件 | 左栏按项目浏览会话，另有最近会话。[项目文件与产物](working/p1-workbench.md#项目文件与产物版本)支持普通项目共享目录、Git 工作副本审阅、预览、下载和复用指定版本。 |
 | 离开网页后继续执行 | [定时任务](working/p2-automation.md)支持一次性、周期和立即运行。通过[飞书通知](working/p1-workbench.md#飞书通知)返回工作台，处理[人工确认](working/p1-workbench.md#聊天中的人工确认)或查看结果。 |
 | 复用技能、连接器和偏好 | [能力中心](working/p3-capabilities.md)管理技能版本和 Context7。[记忆](working/w6-memory.md)区分个人与项目，支持授权召回、自动整理、锁定、归档与遗忘。语义整理仍为试用功能。 |
-| 从资料中找依据 | [知识库](working/w7-knowledge.md)支持搜索原文、聊天引用、定时问答、全库盘点和可选的后台 Wiki。 |
+| 从资料中找依据 | [知识库](working/w7-knowledge.md)支持搜索原文、聊天引用、定时问答、全库盘点和可选的后台 Wiki。开发与排障见[召回与纠错实战手册](working/kb-recall/README.md)。 |
 
 ## 管理端
 
