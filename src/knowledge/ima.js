@@ -253,5 +253,13 @@ async function preview(w, { runId, id }) {
   if (!(await membership(api, b)(ref))) fail("imaStale");
   const body = await read(api, ref.media_id, signal);
   await guardIma(client, run);
-  return { body, changed: ref.hash !== digest(body), query: run.kb_scope.ima.query };
+  const changed = ref.hash !== digest(body);
+  const query = run.kb_scope.ima.query;
+  const located = !changed && ref.anchor >= 0 && ref.highlightLength > 0;
+  return {
+    body,
+    changed,
+    offset: located ? ref.anchor : body.indexOf(query),
+    length: located ? ref.highlightLength : query.length,
+  };
 }

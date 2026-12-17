@@ -46,7 +46,7 @@ globalThis.fetch = async (input, init) => {
 const originalGet = https.get;
 https.get = function (target, options, callback) {
   if (target.href !== url) return originalGet.call(this, target, options, callback);
-  const stream = Readable.from([Buffer.from("# 核验\n样例字段为绿色。")]);
+  const stream = Readable.from([Buffer.from("# 核验\n## 核验样例字段\n样例字段为绿色。")]);
   queueMicrotask(() =>
     callback(Object.assign(stream, { statusCode: 200, headers: { "content-type": "text/markdown" } })),
   );

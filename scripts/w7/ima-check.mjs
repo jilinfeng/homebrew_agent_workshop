@@ -40,6 +40,11 @@ const server = createServer(async (req, res) => {
   const { messages, model, tools } = JSON.parse(Buffer.concat(chunks));
   const content = JSON.stringify(messages);
   assert(!content.includes("never-echo"));
+  if (content.includes("样例字段为绿色")) {
+    assert.match(content, /A waived check never implies full approval/);
+    assert.match(content, /Separate current rules from historical proposals/);
+    assert(!content.includes("pageHint"));
+  }
   assert((tools ?? []).every((tool) => tool.function.name.startsWith("kb_")));
   requests++;
   const mixed = tools?.length > 0;
@@ -112,7 +117,11 @@ try {
   assert(result.knowledgeRefs[0].cited);
   assert(!JSON.stringify(result).includes("never-echo"));
   const ref = { id: "K1", runId: result.id };
-  assert.match((await ima("preview", ref)).body, /绿色/);
+  const preview = await ima("preview", ref);
+  assert.match(preview.body, /绿色/);
+  assert.equal(preview.offset, preview.body.lastIndexOf("核验"));
+  assert.equal(preview.length, 2);
+  assert.equal(preview.changed, false);
   const limited = await run({ externalKnowledge: { ...externalKnowledge, query: "限流" } });
   assert.equal(limited.knowledgeRefs[0].issue, "imaLimited");
   const { id } = await api("knowledge/create", { name: "对照库" });

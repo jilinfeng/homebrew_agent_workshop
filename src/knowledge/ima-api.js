@@ -46,19 +46,25 @@ export function transport({ clientId, apiKey }, signal = AbortSignal.timeout(100
         },
         body: JSON.stringify(input),
       });
+      if (response.status >= 500) fail("imaUpstream");
       if (!response.ok)
         fail(
           response.status === 429
             ? "imaLimited"
             : [401, 403].includes(response.status)
-              ? "imaDenied"
+              ? "imaHttpDenied"
               : "imaUnavailable",
         );
-      const { code, data } = JSON.parse((await bytes(response.body, 2097152)).toString());
-      if (code !== 0 || !data) fail(status.get(code) ?? "imaUnavailable");
+      if (!response.body) fail("imaInvalidResponse");
+      const payload = JSON.parse((await bytes(response.body, 2097152)).toString());
+      if (!Number.isInteger(payload?.code)) fail("imaInvalidResponse");
+      const { code, data } = payload;
+      if (code !== 0) fail(status.get(code) ?? "imaUnavailable");
+      if (!data || typeof data !== "object" || Array.isArray(data)) fail("imaInvalidResponse");
       return data;
     } catch (e) {
       if (e instanceof RequestError) throw e;
+      if (e instanceof SyntaxError) fail("imaInvalidResponse");
       fail(signal.aborted ? "imaTimeout" : "imaUnavailable");
     }
   };
@@ -126,27 +132,50 @@ export async function folderPage(api, library, folder, cursor = "") {
   return { path, items: page.knowledge_list ?? [], next: page.is_end === true ? null : page.next_cursor };
 }
 
+const validHint = (cursor) => typeof cursor === "string" && /^[!-~]{1,512}$/.test(cursor);
+
 // One bounded scan per parent, even when several hits share a directory.
-export function membership(api, binding) {
+export function membership(api, binding, hints = new Map()) {
   const folders = new Map();
   let remaining = 12;
   return async (hit) => {
     const parent = hit.parent_folder_id;
     if (!parent || !hit.media_id) fail("imaIncomplete");
-    if (!folders.has(parent)) folders.set(parent, { ids: new Map(), next: "", seen: new Set() });
+    if (!folders.has(parent)) folders.set(parent, { ids: new Map(), next: "", pages: new Map(), seen: new Set() });
     const cache = folders.get(parent);
-    while (!cache.ids.has(hit.media_id) && cache.next !== null) {
-      if (remaining-- <= 0 || cache.seen.has(cache.next)) fail("imaIncomplete");
-      cache.seen.add(cache.next);
-      const page = await folderPage(api, binding.library, parent, cache.next);
+    async function loadPage(cursor) {
+      if (cache.pages.has(cursor)) return;
+      if (remaining-- <= 0) fail("imaIncomplete");
+      const page = await folderPage(api, binding.library, parent, cursor);
       if (binding.folder && !page.path.some((p) => p.folder_id === binding.folder)) {
+        cache.ids.clear();
         cache.next = null;
-        return false;
+        return;
       }
       for (const item of page.items) {
-        if (item.parent_folder_id === parent && item.media_type !== 99) cache.ids.set(item.media_id, item);
+        if (item.parent_folder_id === parent && item.media_type !== 99) {
+          cache.ids.set(item.media_id, item);
+          if (validHint(cursor)) hints.set(item.media_id, cursor);
+        }
       }
-      cache.next = page.next;
+      cache.pages.set(cursor, page.next);
+    }
+    // A cursor only locates a page. Recheck ancestry and membership on every
+    // new operation, scanning from the start if pagination has shifted.
+    if (validHint(hit.pageHint) && !cache.ids.has(hit.media_id) && cache.next !== null) {
+      try {
+        await loadPage(hit.pageHint);
+      } catch (e) {
+        if (e.message !== "imaUnavailable") throw e;
+      }
+    }
+    while (!cache.ids.has(hit.media_id) && cache.next !== null) {
+      const cursor = cache.next;
+      if (cache.seen.has(cursor)) fail("imaIncomplete");
+      cache.seen.add(cursor);
+      await loadPage(cursor);
+      if (cache.next === null) return false;
+      cache.next = cache.pages.get(cursor);
       if (cache.next !== null && !cache.next) fail("imaIncomplete");
     }
     const found = cache.ids.get(hit.media_id);
@@ -154,7 +183,7 @@ export function membership(api, binding) {
   };
 }
 
-// Rank locally before spending the two reads. Never forward the private question to ima.
+// Rank locally before reading. Never forward the private question to ima.
 function titleScore(title, question) {
   const pairs = new Set();
   for (const word of title.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []) {
@@ -169,7 +198,8 @@ function titleScore(title, question) {
 export async function searchIma(api, binding, query, read, prompt = "") {
   const result = await api("search_knowledge", { knowledge_base_id: binding.library, query, cursor: "" });
   const hits = result.info_list ?? [];
-  const allowed = membership(api, binding);
+  const hints = new Map();
+  const allowed = membership(api, binding, hints);
   const docs = [],
     titles = [];
   let issue,
@@ -180,18 +210,47 @@ export async function searchIma(api, binding, query, read, prompt = "") {
     score: titleScore(String(hit.title ?? "").slice(0, 240), question),
   }));
   ranked.sort((a, b) => b.score - a.score);
-  for (const { hit } of ranked) {
+  const seen = new Set();
+  const ambiguous = ranked.length > 2 && ranked[0].score === ranked[2].score && question.length > query.length;
+  for (const { hit, score } of ranked) {
+    if (
+      attempts >= 5 ||
+      (docs.length >= 2 && (!ambiguous || docs.length >= 5 || docs.some((d) => d.score > ranked[0].score)))
+    )
+      break;
+    if (seen.has(hit.media_id)) continue;
+    seen.add(hit.media_id);
     if (!hit.media_id || hit.media_type === 99) continue;
     if (binding.folder && !(await allowed(hit))) continue;
     const title = String(hit.title ?? "").slice(0, 240);
     if (titles.length < 5) titles.push(title);
-    if (hit.media_type === 7 && attempts++ < 2) {
+    if (hit.media_type === 7) {
       try {
         if (!binding.folder && !(await allowed(hit))) continue;
+        attempts++;
         const body = await read(hit.media_id);
-        const at = Math.max(0, body.indexOf(query) - 1500);
-        docs.push({ hit, title, hash: digest(body), text: body.slice(at, at + 4000) });
-        if (docs.length === 2) break;
+        let anchor = body.indexOf(query),
+          best = score,
+          highlightLength = query.length;
+        for (const match of body.matchAll(/^#{1,6}[ \t]+(.{1,200})$/gm)) {
+          const relevance = titleScore(match[1], question);
+          if (relevance > best) {
+            best = relevance;
+            const keyword = match[0].indexOf(query);
+            anchor = match.index + Math.max(keyword, 0);
+            highlightLength = keyword < 0 ? match[0].length : query.length;
+          }
+        }
+        const at = Math.max(0, anchor - 1400);
+        docs.push({
+          hit,
+          title,
+          anchor,
+          highlightLength,
+          score: best,
+          hash: digest(body),
+          text: body.slice(at, at + 4000),
+        });
         continue;
       } catch (e) {
         if (e.message !== "imaRestricted") throw e;
@@ -201,11 +260,12 @@ export async function searchIma(api, binding, query, read, prompt = "") {
     }
     const snippet = hit.highlight_content?.replace(/<[^>]*>/g, "").trim();
     if (snippet && docs.length < 2 && (binding.folder || (await allowed(hit))))
-      docs.push({ hit, title, snippet: true, text: snippet.slice(0, 1000) });
-    if (docs.length === 2) break;
+      docs.push({ hit, title, score, snippet: true, text: snippet.slice(0, 1000) });
   }
+  if (docs.length > 2) docs.sort((a, b) => b.score - a.score);
   return {
-    docs,
+    attempts,
+    docs: docs.slice(0, 2).map((doc) => ({ ...doc, pageHint: hints.get(doc.hit.media_id) })),
     titles,
     issue:
       issue ??

@@ -7,6 +7,9 @@ export function imaMessage(code, t) {
   const messages = {
     imaDisabled: ["管理员尚未开启 ima。", "ima is disabled."],
     imaStale: ["授权或模型已变化，请重新选择。", "Access or model changed. Select again."],
+    imaUpstream: ["ima 服务异常，请稍后重试。", "ima server error. Try later."],
+    imaHttpDenied: ["ima 请求被拒绝，请稍后重试或检查授权。", "ima request refused. Retry or check access."],
+    imaInvalidResponse: ["ima 响应不完整。", "Incomplete ima response."],
     imaLimited: ["ima 已限流，请稍后重试。", "ima rate limit reached."],
     imaTimeout: ["ima 查询超时。", "ima request timed out."],
     imaIncomplete: ["未能完整核对所选目录。", "Could not verify the full folder scope."],
@@ -238,7 +241,7 @@ export function ImaPreview({ api, reference, t }) {
       active = false;
     };
   }, [reference]);
-  const i = result?.body?.indexOf(result.query) ?? -1;
+  const i = result?.offset ?? -1;
   return (
     <>
       <h2>{reference.path}</h2>
@@ -265,9 +268,9 @@ export function ImaPreview({ api, reference, t }) {
                     el?.scrollIntoView({ block: "center" });
                   }}
                 >
-                  {result.query}
+                  {result.body.slice(i, i + result.length)}
                 </mark>
-                {result.body.slice(i + result.query.length)}
+                {result.body.slice(i + result.length)}
               </>
             )}
           </pre>
