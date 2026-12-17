@@ -197,10 +197,16 @@ export async function retrieveIma(client, run, signal) {
   try {
     const details = await api("get_knowledge_base", { ids: [b.library] });
     if (!details.infos?.[b.library]) fail("imaDenied");
-    const result = await searchIma(api, b, run.kb_scope.ima.query, async (id) => {
-      await guardIma(client, run);
-      return read(api, id, deadline);
-    });
+    const result = await searchIma(
+      api,
+      b,
+      run.kb_scope.ima.query,
+      async (id) => {
+        await guardIma(client, run);
+        return read(api, id, deadline);
+      },
+      run.prompt,
+    );
     return { ...result, name: b.name };
   } catch (e) {
     signal.throwIfAborted();

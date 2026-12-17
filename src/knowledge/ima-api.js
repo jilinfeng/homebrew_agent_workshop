@@ -154,7 +154,19 @@ export function membership(api, binding) {
   };
 }
 
-export async function searchIma(api, binding, query, read) {
+// Rank locally before spending the two reads. Never forward the private question to ima.
+function titleScore(title, question) {
+  const pairs = new Set();
+  for (const word of title.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []) {
+    for (let i = 1; i < word.length; i++) {
+      const pair = word.slice(i - 1, i + 1);
+      if (question.includes(pair)) pairs.add(pair);
+    }
+  }
+  return pairs.size;
+}
+
+export async function searchIma(api, binding, query, read, prompt = "") {
   const result = await api("search_knowledge", { knowledge_base_id: binding.library, query, cursor: "" });
   const hits = result.info_list ?? [];
   const allowed = membership(api, binding);
@@ -162,7 +174,13 @@ export async function searchIma(api, binding, query, read) {
     titles = [];
   let issue,
     attempts = 0;
-  for (const hit of hits.slice(0, 30)) {
+  const question = prompt.toLowerCase();
+  const ranked = hits.slice(0, 30).map((hit) => ({
+    hit,
+    score: titleScore(String(hit.title ?? "").slice(0, 240), question),
+  }));
+  ranked.sort((a, b) => b.score - a.score);
+  for (const { hit } of ranked) {
     if (!hit.media_id || hit.media_type === 99) continue;
     if (binding.folder && !(await allowed(hit))) continue;
     const title = String(hit.title ?? "").slice(0, 240);

@@ -82,3 +82,30 @@ test("ima never treats titles as evidence or follows arbitrary media links", asy
     /imaUnavailable/,
   );
 });
+
+test("rank titles locally before two reads without sending the question to ima", async () => {
+  const items = ["订单导入", "订单纠错", "订单汇总规则", "订单汇总规则补充"].map((title, i) => ({
+    ...hit,
+    title,
+    media_id: String(i),
+  }));
+  const api = async (method, data) => {
+    if (method === "search_knowledge") {
+      assert.deepEqual(data, { query: "订单", cursor: "", knowledge_base_id: "lib" });
+      return { info_list: items };
+    }
+    return page("allowed", items);
+  };
+  const reads = [];
+  await searchIma(
+    api,
+    binding,
+    "订单",
+    async (id) => {
+      reads.push(id);
+      return "example";
+    },
+    "订单的汇总规则是什么？",
+  );
+  assert.deepEqual(reads, ["2", "3"]);
+});
