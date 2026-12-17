@@ -261,6 +261,7 @@ try {
       if (!applied.has("storage-cleanup.sql")) {
         await applyMigration(client, "storage-cleanup.sql", "./migrations/storage-cleanup.sql");
       }
+      if (!applied.has("ima.sql")) await applyMigration(client, "ima.sql", "./migrations/ima.sql");
       // PgBoss keeps queue metadata separate from tenant data. Only Worker consumes jobs.
       await client.query(`
         GRANT USAGE ON SCHEMA pgboss TO workbench_web, workbench_worker;

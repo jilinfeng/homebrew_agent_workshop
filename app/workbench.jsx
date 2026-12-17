@@ -11,6 +11,7 @@ import {
 import { brandName, defaultLocale, isLocale, translations } from "./i18n.js";
 import SidebarHistory, { recentTime } from "./sidebar-history.jsx";
 import { KnowledgePicker, KnowledgeRefs } from "./knowledge-picker.jsx";
+import { suggestIma } from "./ima.jsx";
 import Knowledge from "./knowledge.jsx";
 import AutomationPanel from "./automations.jsx";
 import Capabilities, { skillOptions } from "./capabilities.jsx";
@@ -147,7 +148,7 @@ function MemoryRefs({ refs, projectId, locale }) {
 
 function Composer({ draft, inputRef, generating, busy, model, models, modelReady, onModel, thinkingLevel, onThinkingLevel,
   approvalMode, onApprovalMode, onDraft, onSend, onStop, copy, skills, skillVersionId, onSkill, skillCopy,
-  knowledgeControl, locationControl, artifactControls,
+  imaControl, knowledgeControl, locationControl, artifactControls,
   images, onImages, onRemoveImage, imageModelReady, visionModel, hasHistoricalImages }) {
   const imagePicker = useRef(null);
   const options = skillOptions(skills, skillCopy);
@@ -172,6 +173,7 @@ function Composer({ draft, inputRef, generating, busy, model, models, modelReady
         </button>
       </div>}
       <AttachedArtifacts {...artifactControls} />
+      {imaControl}
       <textarea
         ref={inputRef} aria-label={copy.promptLabel} maxLength={12000} rows={2} value={draft}
         placeholder={copy.promptPlaceholder}
@@ -543,6 +545,10 @@ function PersonalWorkbench({ workspaceId, chatSandbox, locale, toggleLanguage, e
   const previousModel = current?.runs.at(-1)?.model;
   const preferred = manualModel?.[0] ?? (images.length ? visionModel?.[0] : null) ?? previousModel;
   const model = models.some(([id, , configured]) => id === preferred && configured) ? preferred : defaultModel;
+  const [ima,setIma]=useState(null);
+  useEffect(()=>{setIma(null)},[draftKey,model,temporary]);
+  const external=ima?.key===draftKey&&ima.model===model?ima:null;
+  const term=external?.term??suggestIma(draft);
   const modelReady = models.some(([id, , configured]) => id === model && configured);
   const imageModelReady = models.some(([id, , configured, imageInput]) => id === model && configured && imageInput);
 
@@ -555,7 +561,10 @@ function PersonalWorkbench({ workspaceId, chatSandbox, locale, toggleLanguage, e
       return next;
     });
   }
-  const setDraft = (text) => updateDraft({ text });
+  const setDraft = (text) => {
+    if (!text.trim() && external) setIma({...external,term:undefined});
+    updateDraft({ text });
+  };
   const [automationInput, setAutomationInput] = useState(null);
   const [notice, setNotice] = useState(null);
   const [revision, setRevision] = useState(0);
@@ -780,6 +789,7 @@ function PersonalWorkbench({ workspaceId, chatSandbox, locale, toggleLanguage, e
   async function send(event) {
     event.preventDefault();
     const prompt = draft.trim();
+    if (external && !term.trim()) return setNotice("imaKeyword");
     if ((!prompt && !images.length) || sending || activeRun || !modelReady || (activeId && !current)) return;
     if (images.length && !imageModelReady) {
       setNotice("imageModelRequired");
@@ -792,6 +802,8 @@ function PersonalWorkbench({ workspaceId, chatSandbox, locale, toggleLanguage, e
       const id = activeId ?? clientUUID();
       const runId = clientUUID();
       const data = {
+        externalKnowledge:external?{provider:"ima",query:term.trim(),bindingId:external.bindingId,
+          bindingVersion:external.bindingVersion,endpointVersion:external.endpointVersion}:undefined,
         id, runId, model, prompt, locale, knowledge: choice, skillVersionId: skillVersionId || null, thinkingLevel: thinkingByModel[model],
         temporary: !activeId ? temporary : undefined, projectId: !activeId ? newProject?.id : undefined,
         artifactIds: inputArtifacts.map(({ id }) => id), approvalMode,
@@ -805,6 +817,7 @@ function PersonalWorkbench({ workspaceId, chatSandbox, locale, toggleLanguage, e
       } else {
         await api("/api/chat", { data });
       }
+      setIma(null);
       updateDraft({ text: "", images: [], modelChoice: null, knowledge: undefined, temporary: false });
       if (selection.current === selectionAtSend) {
         if (!activeId) {
@@ -950,7 +963,14 @@ function PersonalWorkbench({ workspaceId, chatSandbox, locale, toggleLanguage, e
     if (drawer.open) closeArtifact();
   } : null;
   const composer = <Composer draft={draft} inputRef={inputRef} generating={Boolean(activeRun)}
-    knowledgeControl={<KnowledgePicker key={draftKey} {...{api,model,busy,locale,choice}} projectId={project?.id}
+    imaControl={external&&<div className="ima-term">
+      <b>ima · {external.name} / {external.path||(locale==="zh-CN"?"整库":"Entire library")}</b>
+      <button type="button" disabled={busy} aria-label="× ima" onClick={()=>setIma(null)}>×</button>
+      <label>{locale==="zh-CN"?"发给 ima":"Query to ima"} <input required maxLength={500} disabled={busy} value={term}
+        onChange={e=>setIma({...external,term:e.target.value})}/></label>
+      <small>{locale==="zh-CN"?"原文片段发给":"Excerpts to"} {model} · {external.origin}</small>
+    </div>}
+    knowledgeControl={<KnowledgePicker key={draftKey+model} external={external} onExternal={value=>setIma(value?{...value,key:draftKey}:null)} {...{api,model,busy,locale,choice}} projectId={project?.id}
       temporary={isTemporary} change={(knowledge) => updateDraft({ knowledge })}/>}
     locationControl={locationControl}
     busy={busy} model={model} models={models} modelReady={modelReady} onModel={(modelChoice) => updateDraft({ modelChoice })}
@@ -1095,7 +1115,7 @@ function PersonalWorkbench({ workspaceId, chatSandbox, locale, toggleLanguage, e
       </main>
       {searchOpen && <SearchDialog api={api} onClose={() => setSearchOpen(false)} onSelect={selectChat} locale={locale} copy={copy} />}
       {knowledge && <Knowledge api={api} projects={projectDirectory.items} locale={locale}
-        initial={knowledge.document_id ? knowledge : null} onClose={() => setKnowledge(null)} />}
+        initial={knowledge.document_id||knowledge.ima ? knowledge : null} onClose={() => setKnowledge(null)} />}
       {filesOpen && <FilesDialog locale={locale} api={api} copy={copy} disabled={busy} onUse={useImage} onClose={() => setFilesOpen(false)} />}
       {drawer.open && <ProjectFilesDrawer key={`${activeId ?? "new"}/${project?.id ?? ""}`}
         api={api} locale={locale} project={project} chat={current}

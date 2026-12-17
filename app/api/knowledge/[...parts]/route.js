@@ -1,3 +1,4 @@
+import { imaAction } from "../../../../src/knowledge/ima.js";
 import { LocalKnowledgeProvider } from "../../../../src/knowledge/providers.js";
 import { inspectSources, inspection } from "../../../../src/knowledge/inspection.js";
 import { wikiStatus, editWiki } from "../../../../src/knowledge/wiki.js";
@@ -41,6 +42,7 @@ export const POST = workbenchHandler(
     }
     const data = await requestJson(request);
     if (!data || typeof data !== "object") throw new RequestError("invalidKnowledge", 400);
+    if (parts.length === 2 && id === "ima") return json(await imaAction(workspace,action,data));
     if (parts.length === 1 && id === "scope") {
       if (!models.includes(data.model) || (data.projectId != null && !uuid.test(data.projectId)))
         throw new RequestError("invalidKnowledge", 400);
