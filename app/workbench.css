@@ -111,6 +111,8 @@ input[type="file"]:disabled::file-selector-button { opacity: .65; cursor: defaul
 .composer textarea::placeholder { color: #728073; }
 .composer-tools { min-height: 40px; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; padding-top: 4px; }
 .composer-context, .composer-actions { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.composer-context { container: context-tools / inline-size; }
+.composer-context .automation-button { flex: none; white-space: nowrap; }
 .composer-context .add-artifact { flex: none; }
 .composer-actions { justify-content: flex-end; }
 .workbench-picker {
@@ -434,8 +436,15 @@ input[type="file"]:disabled::file-selector-button { opacity: .65; cursor: defaul
   border-radius: 12px; background: var(--paper); color: var(--ink); box-shadow: 0 8px 32px #17291b26;
 }
 .artifact-picker, .location-panel { position-area: top span-right; justify-self: start; width: min(320px, calc(100vw - 32px)); }
+@media (max-width: 440px) {
+  .location-panel { position-area: top span-all; justify-self: center; }
+}
 .location-panel .artifact-picker-item > span { flex: 1; overflow-wrap: anywhere; }
 .location-panel .artifact-picker-item small { white-space: normal; margin-top: 2px; }
+.location-switch { flex: none; width: 30px; height: 18px; padding: 3px; border-radius: 10px; background: var(--muted); }
+.location-switch::before { content: ""; display: block; width: 12px; height: 12px; border-radius: 50%; background: var(--paper); }
+[aria-checked="true"] .location-switch { background: var(--accent); }
+[aria-checked="true"] .location-switch::before { transform: translateX(12px); }
 .location-heading { border-top: 1px solid var(--line); padding: 8px 8px 4px; margin-top: 4px; color: var(--muted); font-size: 12px; }
 .artifact-picker-item[aria-pressed="true"] { background: #edf4eb; color: var(--accent); font-weight: 600; }
 .artifact-picker-menu .artifact-picker-results span { overflow-wrap: anywhere; }
@@ -580,15 +589,21 @@ input[type="file"]:disabled::file-selector-button { opacity: .65; cursor: defaul
 @container chat-panel (max-width: 435px) {
   .crumb > span, .crumb > svg { display: none; }
 }
+.composer-context .kb-trigger {
+  min-height: 32px; padding: 3px 7px; border-color: #dce7da; background: #f4f7f0; gap: 4px; font-weight: 550;
+}
+.composer-context .kb-trigger:enabled:hover { background: var(--soft-green); }
+.composer-context .kb-trigger[data-mode="only"] { background: var(--soft-green); font-weight: 600; }
+@container context-tools (max-width: 260px) {
+  .composer-context .kb-name { display: none; }
+}
 @container compose (max-width: 550px) {
-  .composer-actions .workbench-picker[data-compact] > span { display: none; }
   .composer-actions .workbench-picker { gap: 3px; padding-inline: 5px; }
   .composer-actions .workbench-picker > span { max-width: 100px; }
 }
-@container compose (max-width: 455px) {
+@container compose (max-width: 610px) {
   .composer-tools { grid-template-columns: minmax(0, 1fr); }
   .composer-actions .send-button { margin-inline-start: auto; }
-  .composer-actions .workbench-picker[data-compact] > span { display: inline; }
 }
 @container compose (max-width: 395px) {
   .composer-actions .workbench-picker[data-compact] > span { display: none; }
