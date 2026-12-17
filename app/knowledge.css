@@ -60,7 +60,6 @@ dialog.kb {
 .kb-refs { margin: 10px 0; }
 .kb-refs summary { cursor: pointer; }
 .kb-refs button { display: block; margin-top: 5px; padding: 5px 10px; color: var(--accent); background: var(--side); border: none; border-radius: 8px; text-align: left; overflow-wrap: anywhere; font-size: 13px; }
-.composer .composer-context { flex-wrap: wrap; }
 .kb-trigger { white-space: nowrap; }
 .kb-page { width: 100%; height: auto; border-radius: 6px; }
 .kb-wiki details { margin-block: 12px; padding: 12px; border: 1px solid var(--line, #dadedd); border-radius: 10px; }
