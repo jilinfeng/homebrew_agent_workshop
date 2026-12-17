@@ -10,6 +10,7 @@ export function telegramCredential(token, chatId) {
     typeof token !== "string" ||
     !/^[1-9]\d{0,19}:[a-zA-Z0-9_-]{30,128}$/.test(token) ||
     typeof chatId !== "string" ||
+    chatId === token.split(":")[0] ||
     !/^-?[1-9]\d{0,15}$/.test(chatId) ||
     !Number.isSafeInteger(Number(chatId))
   ) {

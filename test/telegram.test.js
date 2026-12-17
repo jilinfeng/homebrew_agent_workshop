@@ -8,7 +8,7 @@ const target = telegramCredential(token, "-123456");
 test("Telegram only accepts bot tokens and explicit numeric recipients", () => {
   for (const value of [token + "/redirect", "https://example.test", "bad", null])
     assert.throws(() => telegramCredential(value, "1"), /invalidCredential/);
-  for (const id of ["@alias", "0", "1?x=1", "-01", "9999999999999999", 123])
+  for (const id of ["@alias", "123456", "0", "1?x=1", "-01", "9999999999999999", 123])
     assert.throws(() => telegramCredential(token, id), /invalidCredential/);
   assert.equal(telegramCredential(token, "12").chatId, "12");
 });

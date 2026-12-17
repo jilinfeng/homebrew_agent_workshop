@@ -354,9 +354,9 @@ function CredentialEditor({ workspace, kind, status }) {
       {needsSecret && <label>{kind === "feishu" ? "飞书 Webhook 地址" : kind === "telegram" ? "Bot Token" : "API Key"}
         <input key={action} type="password" name="credential" required maxLength={512} autoComplete="new-password" disabled={busy} /></label>}
       {needsSecret && kind === "telegram" && <label>Chat ID（私聊或群组）
-        <input name="chatId" required maxLength={17} autoComplete="off" placeholder="数字 ID，群组保留负号" disabled={busy} />
+        <input name="chatId" required maxLength={17} autoComplete="off" placeholder="收件人 ID，群组保留负号" disabled={busy} />
       </label>}
-      {kind === "telegram" && <p className="admin-scope-note">私聊请先向机器人发送 /start，群组请先添加机器人并允许发言。启用平台策略、绑定并成功发送测试消息后，用户可在通知页订阅。更换或停用凭据将清空此渠道订阅。</p>}
+      {kind === "telegram" && <p className="admin-scope-note">请勿填写 Token 冒号前的机器人 ID。私聊请先向机器人发送 /start，群组请先添加机器人并允许发言。启用平台策略、绑定并成功发送测试消息后，用户可在通知页订阅。更换或停用凭据将清空此渠道订阅。</p>}
       {needsSecret && kind === "feishu" && <label>签名密钥（可选）<input type="password" name="secret" maxLength={512} autoComplete="new-password" disabled={busy} /></label>}
       <label>变更原因<input name="reason" required maxLength={500} disabled={busy} /></label>
       <button className={action === "revoke" ? "admin-danger" : "admin-primary"} type="submit" disabled={busy}>{labels[action]}凭据</button>
