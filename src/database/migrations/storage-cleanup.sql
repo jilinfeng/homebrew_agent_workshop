@@ -50,10 +50,10 @@ BEGIN
     THEN RAISE invalid_parameter_value; END IF;
   cutoff := stamp - make_interval(days=>(cfg.days->>category)::int);
   busy := EXISTS (SELECT FROM public.p1_runs WHERE workspace_id=ws AND
-    (status NOT IN ('completed','failed','cancelled') OR resource_active OR artifact_delivery IS NOT NULL
+    (status NOT IN ('completed','failed','cancelled') OR artifact_delivery IS NOT NULL
       OR approval_resume IS NOT NULL OR approval_executing))
     OR EXISTS (SELECT FROM public.p2_runs WHERE workspace_id=ws AND
-      (status IN ('queued','running','publishing') OR resource_active OR artifact_delivery IS NOT NULL))
+      (status IN ('queued','running','publishing') OR artifact_delivery IS NOT NULL))
     OR EXISTS (SELECT FROM public.p5_chat_sandbox_slots WHERE workspace_id=ws AND active);
   IF NOT busy THEN
     IF category='images' THEN
