@@ -11,6 +11,15 @@ await withChrome(process.env.P5_TEST_URL, async ({ evaluate, signIn, wait, call 
     await evaluate(`document.querySelector('${selector}').click()`);
   };
   await signIn("a");
+  await click('button[aria-label="工作区文件"],button[aria-label="Workspace files"]');
+  await ready(".personal-storage details");
+  await click(".personal-storage summary");
+  await call("Emulation.setDeviceMetricsOverride", { width:390, height:780, deviceScaleFactor:1, mobile:true });
+  await wait(() => evaluate("document.querySelector('.personal-storage').scrollWidth <= document.querySelector('.personal-storage').clientWidth + 1"), "storage mobile width");
+  await call("Emulation.clearDeviceMetricsOverride");
+  await click(".personal-storage button");
+  await ready(".personal-storage details");
+  await click(".search-dialog .dialog-close");
   await click(".open-nav");
   await wait(() => evaluate(`[...document.querySelectorAll(".recent-item span")].some(s => s.textContent === "编写门店周报")`), "compacted chat title");
   await click(".knowledge-entry");

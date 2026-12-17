@@ -1,3 +1,4 @@
+import { processCleanup } from "../resources/cleanup.js";
 import { randomUUID } from "node:crypto";
 import { closeChatSandbox } from "../capabilities/chat-sandbox.js";
 import { database, transaction } from "../database/client.js";
@@ -24,18 +25,21 @@ export async function startWorkerOperations() {
   await heartbeat();
   let beat;
   let reclaiming;
+  let cleaning;
   const timer = setInterval(() => {
     beat ??= heartbeat().catch((error) => console.error("Worker heartbeat failed", error.code || error.name))
       .finally(() => { beat = undefined; });
   }, 10000);
   const reclaimer = setInterval(() => {
+    cleaning ??= processCleanup().catch(error => console.error("Storage cleanup failed", error.code || error.name))
+      .finally(() => { cleaning = undefined; });
     reclaiming ??= reclaimSandbox().catch((error) => console.error("Sandbox reclamation failed", error.code || error.name))
       .finally(() => { reclaiming = undefined; });
   }, 2000);
   return async () => {
     clearInterval(timer);
     clearInterval(reclaimer);
-    await Promise.all([beat, reclaiming]);
+    await Promise.all([beat, reclaiming, cleaning]);
     await heartbeat(true).catch((error) => console.error("Worker shutdown heartbeat failed", error.code || error.name));
   };
 }

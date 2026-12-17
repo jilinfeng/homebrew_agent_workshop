@@ -1,6 +1,6 @@
 import { database } from "../database/client.js";
 import { globalResource, resourceLimits } from "../resources/limits.js";
-import { workspaceStorage } from "../resources/storage.js";
+import { storageDetail } from "../resources/inventory.js";
 import { RequestError } from "../workbench/request.js";
 import { checkedReason, optionalVersion } from "./configuration.js";
 
@@ -8,7 +8,7 @@ export async function resourceQuotas({ token }, workspace) {
   const { rows: [{ policy }] } = await database().query("SELECT workbench_admin.resource_policy($1,$2) AS policy", [token, workspace]);
   if (!policy) throw new RequestError("notFound", 404);
   if (!workspace) return { ...policy, storage: null };
-  return { ...policy, storage: await workspaceStorage(workspace) };
+  return { ...policy, storage: await storageDetail(workspace, token) };
 }
 
 export async function saveResourceQuotas({ token }, workspace, input) {

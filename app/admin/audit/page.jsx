@@ -1,3 +1,4 @@
+import { retentionKinds } from "../../../src/resources/retention.js";
 import { trialLabels } from "../trial-labels.js";
 import { operationLabels } from "../../../src/admin/operations-center.js";
 import { headers } from "next/headers";
@@ -10,6 +11,7 @@ import { AdminShell, InvalidFilters, PageHeader, Pagination, Timestamp, pageFilt
 
 const actions = {
   ...operationLabels, reclaimSandboxResult: "沙箱回收完成",
+  storageRetention: "更新保留策略", storageCleanup: "请求清理", storageResult: "清理结果",
   usage_budget: "更新预算", resource_policy: "更新资源配额",
   cancelQueuedChat: "取消排队", tool_policy: "更新工具策略", publish_config: "发布配置", rollback_config: "回滚配置",
   credential_bind: "绑定凭据", credential_rotate: "轮换凭据", credential_enable: "启用凭据",
@@ -29,15 +31,19 @@ function AuditTable({ items }) {
         {entry.result === "requested" && <span className="admin-status admin-audit-result">已请求</span>}
         {entry.result === "failed" && <span className="admin-status admin-status-failed admin-audit-result">失败</span>}
         {entry.action === "memoryTrial" && <span className="admin-cell-note">空闲 / 账号 / 范围（秒） {entry.changeSummary.idle} / {entry.changeSummary.account} / {entry.changeSummary.scope} · {trialLabels[entry.changeSummary.outcome] ?? entry.changeSummary.outcome ?? "等待处理"}</span>}
+        {["storageCleanup","storageResult"].includes(entry.action) && <span className="admin-cell-note">
+          {retentionKinds[entry.changeSummary.kind]} · 批次 {entry.runId?.slice(0,8)}
+          {entry.changeSummary.status === "interrupted" ? " · 执行中断，实际删除量未知" : entry.action === "storageResult" && <> · 已处理 {entry.changeSummary.removed} 项{entry.changeSummary.status==="stale" && " · 预览失效"}</>}
+        </span>}
         {entry.changeSummary.tool && <span className="admin-cell-note">{entry.changeSummary.tool} · {entry.changeSummary.disabled ? "停用" : "启用"}</span>}
         {entry.changeSummary.afterVersion && <span className="admin-cell-note admin-id">{entry.changeSummary.provider && `${entry.changeSummary.provider} · `}{entry.changeSummary.afterVersion}</span>}
         {entry.changeSummary.before?.status === "queued" && entry.changeSummary.after?.status === "cancelled" &&
           <span className="admin-cell-note">排队中 → 已取消</span>}</td>
       <td>{entry.workspaceId ? <Link href={url("/admin", { workspace: entry.workspaceId })} className="admin-id">{entry.workspaceId}</Link>
         : entry.action === "usage_budget" ? <Link href="/admin/usage">平台默认预算</Link>
-        : entry.action === "resource_policy" ? <Link href="/admin/resources">平台资源配额</Link>
+        : ["resource_policy","storageRetention"].includes(entry.action) ? <Link href="/admin/resources">平台资源配额</Link>
         : <Link href="/admin/configuration">平台模型与能力</Link>}
-        {entry.action === "memoryTrial" ? <Link href="/admin/evaluations" className="admin-cell-note">查看评测</Link> : entry.runId && <Link href={url("/admin", { workspace: entry.workspaceId, run: entry.runId })} className="admin-id admin-cell-note">{entry.runId}</Link>}</td>
+        {entry.action === "memoryTrial" ? <Link href="/admin/evaluations" className="admin-cell-note">查看评测</Link> : entry.action.startsWith("storage") ? null : entry.runId && <Link href={url("/admin", { workspace: entry.workspaceId, run: entry.runId })} className="admin-id admin-cell-note">{entry.runId}</Link>}</td>
       <td className="admin-reason">{entry.reason}</td>
     </tr>)}</tbody>
   </table>;
