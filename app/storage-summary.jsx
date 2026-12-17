@@ -20,24 +20,46 @@ export function quotaLabel({quota, limit}, zh = true) {
   return size(quota) + " / " + size(limit) + " · " + percent;
 }
 
-export function StorageSummary({ data, zh = true, platform = false }) {
-  const t = (cn,en) => zh ? cn : en;
+export function StorageSummary({ data, zh = true, platform = false, count, full }) {
+  const t = (cn, en) => zh ? cn : en;
+  const rows = categories.filter(([key]) => data[key] > 0).sort(([a], [b]) => data[b] - data[a]);
+  const capped = data.limit != null && data.quota >= data.limit;
+  const ratio = data.limit > 0 ? data.quota / data.limit : null;
+  const total = t("预估总占用", "Estimated total");
+  const quota = t("计入配额", "Quota usage");
   return <div className={styles.summary}>
-    <strong title={data.total + " B"}>{t("统计合计约", "Estimated total")} {size(data.total)}</strong>
-    <div>{t("计入配额", "Quota usage")}　{platform ? size(data.quota) : quotaLabel(data, zh)}</div>
-    {data.limit > 0 && <progress aria-label={t("配额使用率","Quota usage")} value={Math.min(data.quota,data.limit)} max={data.limit}/>}
-    <div>{t("文件合计", "Files")} {size(data.bytes + data.pi)} · {t("数据库记录估算", "Estimated records")} {size(data.records)} · {t("知识库索引", "Knowledge index")} {size(data.indexed)}</div>
+    {platform ? <dl className={styles.metrics}>
+      {[[total, size(data.total)], [quota, size(data.quota)], ["工作区", count], ["已达上限", full]].map(([label,value]) =>
+        <div key={label}><dt>{label}</dt><dd className={label === "已达上限" && full ? styles.full : undefined}>{value}</dd></div>)}
+    </dl> : <>
+      <div className={styles.line}>
+        <span>{quota}</span>
+        <strong title={data.quota+" B"}>{size(data.quota)}{data.limit != null && " / "+size(data.limit)}</strong>
+        <b className={capped ? styles.full : undefined}>{ratio == null
+          ? (capped ? t("禁止新增","No growth") : t("未限额","Unlimited"))
+          : Number((ratio * 100).toFixed(1))+"%"}</b>
+      </div>
+      {ratio != null && <span className={styles.track} role="meter" aria-label={quota}
+        aria-valuemin={0} aria-valuemax={data.limit} aria-valuenow={Math.min(data.quota,data.limit)}>
+        <i className={capped ? styles.full : undefined} style={{width: Math.min(100, ratio * 100)+"%"}}/>
+      </span>}
+      <div className={styles.note}>{total} {size(data.total)} · <span className={styles.exempt}>{t("其中不计配额", "Exempt")} {size(data.total - data.quota)}</span></div>
+    </>}
     <details open={platform}>
-      <summary>{t("分类占比与统计口径", "Breakdown and scope")}</summary>
-      {categories.map(([key,cn,en]) => {
-        const pct = data.total ? 100 * data[key] / data.total : 0;
+      <summary>{t("存储构成", "Storage breakdown")}</summary>
+      {!rows.length && <div className={styles.note}>{t("暂无存储用量", "No usage yet")}</div>}
+      {rows.map(([key,cn,en]) => {
+        const pct = data[key] / data.total * 100;
         return <div className={styles.row} key={key}>
-          <span>{t(cn,en)}</span><span className={styles.track}><i style={{width:pct+"%"}}/></span>
-          <span title={data[key]+" B"}>{size(data[key])}</span><span>{Number(pct.toFixed(1))}%</span>
+          <span>{t(cn,en)}</span>
+          <span className={styles.track}><i style={{width:pct+"%"}}/></span>
+          <span title={data[key]+" B"}>{size(data[key])}</span>
+          <span>{pct < 0.1 ? "<0.1" : Number(pct.toFixed(1))}%</span>
         </div>;
       })}
-      <small>{t("配额包含工作区文件、项目、产物、聊天图片、个人记忆、知识库文件和索引。项目含项目记忆，跳过 .git。会话运行文件和数据库记录不计入配额。统计合计不代表磁盘实际占用。",
-        "Quota includes files, projects (including project memory), artifacts, images, personal memory and knowledge files and index. Excludes .git, session files and estimated records. Totals differ from disk usage.")}</small>
+      <div className={styles.note}>{t("占比按预估总占用计算。会话运行文件和数据库记录不计入配额。项目含项目记忆，不含 .git。",
+        "Shares use estimated total. Session files and database records are exempt. Projects include project memory and exclude .git.")}</div>
+      <div className={styles.note}>{t("文件", "Files")} {size(data.bytes + data.pi)} · {t("知识库索引", "Knowledge index")} {size(data.indexed)} · {t("数据库记录估算", "Estimated records")} {size(data.records)}</div>
     </details>
   </div>;
 }

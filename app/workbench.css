@@ -619,5 +619,6 @@ input[type="file"]:disabled::file-selector-button { opacity: .65; cursor: defaul
 .memory-management summary { cursor: pointer; overflow-wrap: anywhere; }
 .memory-management label { display: flex; align-items: center; gap: 6px; margin-block: 12px; }
 .memory-management .automation-controls { flex-wrap: wrap; }
-.personal-storage { padding: 14px 16px; border-bottom: 1px solid #8595a633; }
-.personal-storage > button { float: right; }
+.search-dialog:has(.personal-storage) { overflow:hidden; }
+.personal-storage { padding: 4px 7px 12px; margin-bottom: 8px; border-bottom: 1px solid var(--line); }
+.personal-storage .storage-heading { display: flex; align-items: center; justify-content: space-between; }

@@ -298,9 +298,11 @@ function FilesDialog({ locale, copy, onClose, api, onUse, disabled }) {
         </div>
         <div className="dialog-results">
           <div className="personal-storage">
-            <button className="artifact-action" type="button" disabled={storage === null || uploading}
-              onClick={() => setRefresh(n => n + 1)}>{zh ? "刷新统计" : "Refresh usage"}</button>
-            <strong>{zh ? "我的存储空间" : "My storage"}</strong>
+            <div className="storage-heading">
+              <strong>{zh ? "我的存储空间" : "My storage"}</strong>
+              <button className="artifact-action" type="button" disabled={storage === null || uploading}
+                onClick={() => setRefresh(n => n + 1)}>{zh ? "刷新统计" : "Refresh usage"}</button>
+            </div>
             {storage ? <StorageSummary data={storage} zh={zh}/> :
               <p role="status">{storage === null ? (zh ? "统计中…" : "Loading…") : (zh ? "统计暂不可用" : "Usage unavailable")}</p>}
           </div>
