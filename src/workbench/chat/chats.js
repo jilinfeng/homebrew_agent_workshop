@@ -19,11 +19,11 @@ export const activeStatuses = ["queued", "running"];
 
 export async function recentChats(workspaceId, query) {
   const { rows } = await database().query(`
-    SELECT s.id, s.title, s.updated_at AS "updatedAt", s.project_id AS "projectId" FROM p1_sessions s
+    SELECT s.id, coalesce(s.compact_title, s.title) AS title, s.updated_at AS "updatedAt", s.project_id AS "projectId" FROM p1_sessions s
     WHERE s.workspace_id = $1
       AND NOT EXISTS (SELECT FROM p1_runs agent JOIN p2_runs job ON job.execution_id=agent.id WHERE agent.session_id=s.id)
       AND (
-      $2 = '' OR strpos(lower(s.title), lower($2)) > 0 OR EXISTS (
+      $2 = '' OR strpos(lower(s.compact_title), lower($2)) > 0 OR strpos(lower(s.title), lower($2)) > 0 OR EXISTS (
         SELECT 1 FROM p1_runs r WHERE r.session_id = s.id AND (
           strpos(lower(r.prompt), lower($2)) > 0 OR strpos(lower(r.answer), lower($2)) > 0
           OR EXISTS (SELECT FROM p1_chat_images i WHERE i.run_id=r.id AND i.workspace_id=s.workspace_id
@@ -36,7 +36,7 @@ export async function recentChats(workspaceId, query) {
 
 export async function chatHistory(workspaceId, id) {
   const { rows: [chat] } = await database().query(`
-    SELECT s.id, s.title, s.updated_at AS "updatedAt", s.temporary, s.project_id AS "projectId",
+    SELECT s.id, coalesce(s.compact_title, s.title) AS title, s.updated_at AS "updatedAt", s.temporary, s.project_id AS "projectId",
       (SELECT job.id FROM p1_runs agent JOIN p2_runs job ON job.execution_id=agent.id WHERE agent.session_id=s.id LIMIT 1) AS "automationRunId",
       coalesce((
         SELECT jsonb_agg(jsonb_build_object(

@@ -10,11 +10,12 @@ const estimate = value => {
 export function payloadTrace(payload, injected = "", guidance = "") {
   const messages = payload.messages;
   if (!Array.isArray(messages)) return {};
+  const calls = new Map();
   const current = messages.findLastIndex(m => m.role === "user");
   const trace = { outline: "", messages: messages.length, tools: payload.tools?.length ?? 0, images: 0,
     systemTokens: 0, memoryTokens: 0, historyTokens: 0, userTokens: 0,
     definitionTokens: payload.tools?.length ? estimate(payload.tools) : 0,
-    resultTokens: 0, assistantTokens: 0, historyMessages: 0 };
+    resultTokens: 0, kbResultTokens: 0, memoryResultTokens: 0, assistantTokens: 0, historyMessages: 0 };
   for (const [i, message] of messages.entries()) {
     const system = ["system", "developer"].includes(message.role);
     if (i < 128) trace.outline += system ? "S" : message.role === "user" ? "U" :
@@ -22,6 +23,14 @@ export function payloadTrace(payload, injected = "", guidance = "") {
     const field = system ? "systemTokens" : i < current ? "historyTokens" :
       message.role === "user" ? "userTokens" : message.role === "tool" ? "resultTokens" : "assistantTokens";
     if (field === "historyTokens") trace.historyMessages++;
+    // Match only preceding calls in the same turn. Never persist identifiers.
+    if (i > current && message.role === "assistant" && Array.isArray(message.tool_calls)) {
+      for (const call of message.tool_calls) {
+        if (typeof call?.id === "string" && call.id)
+          calls.set(call.id, calls.has(call.id) ? null : call.function?.name);
+      }
+    }
+    const priorResults = trace.resultTokens;
     const parts = Array.isArray(message.content) ? message.content : [message.content];
     for (const part of parts) {
       if (part?.type === "image_url") { trace.images++; continue; }
@@ -35,6 +44,12 @@ export function payloadTrace(payload, injected = "", guidance = "") {
       trace[field] += estimate(text);
     }
     if (message.tool_calls) trace[field] += estimate(message.tool_calls);
+    if (field === "resultTokens") {
+      const name = calls.get(message.tool_call_id);
+      const size = trace.resultTokens - priorResults;
+      if (name === "kb_search" || name === "kb_read") trace.kbResultTokens += size;
+      if (["memory_search","memory_read","memory_edit"].includes(name)) trace.memoryResultTokens += size;
+    }
   }
   return trace;
 }

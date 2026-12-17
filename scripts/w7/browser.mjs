@@ -12,6 +12,7 @@ await withChrome(process.env.P5_TEST_URL, async ({ evaluate, signIn, wait, call 
   };
   await signIn("a");
   await click(".open-nav");
+  await wait(() => evaluate(`[...document.querySelectorAll(".recent-item span")].some(s => s.textContent === "编写门店周报")`), "compacted chat title");
   await click(".knowledge-entry");
   await click(".kb nav button:first-child");
   await ready(".kb-create input[name=name]");

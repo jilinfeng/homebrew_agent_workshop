@@ -1,0 +1,573 @@
+{
+  "mode": "live",
+  "model": "deepseek-flash",
+  "totals": {
+    "requests": 99,
+    "input": 229730,
+    "output": 9778
+  },
+  "phases": {
+    "history": {
+      "requests": 72,
+      "input": 142892,
+      "output": 1574
+    },
+    "control": {
+      "requests": 9,
+      "input": 39878,
+      "output": 1240
+    },
+    "summary": {
+      "requests": 9,
+      "input": 13269,
+      "output": 6070
+    },
+    "compressed": {
+      "requests": 9,
+      "input": 33691,
+      "output": 894
+    }
+  },
+  "rows": [
+    {
+      "id": 1,
+      "original": [
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "summary": [
+        true,
+        true,
+        true,
+        true,
+        false
+      ],
+      "next": [
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "control": {
+        "facts": [
+          true,
+          true,
+          true,
+          true,
+          true
+        ],
+        "stale": false,
+        "valid": true
+      },
+      "compressed": {
+        "facts": [
+          true,
+          true,
+          true,
+          true,
+          true
+        ],
+        "stale": false,
+        "valid": true
+      },
+      "title": "为松岚门店制作到访周报，待用户补充资料后按用户要求交付",
+      "titleMatch": true,
+      "before": 4422,
+      "after": 2291,
+      "elapsed": 6110,
+      "diagnosis": [
+        "retained",
+        "retained",
+        "retained",
+        "retained",
+        "retained"
+      ],
+      "replay": "为松岚门店制作到访周报",
+      "replayMatch": true
+    },
+    {
+      "id": 2,
+      "original": [
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "summary": [
+        true,
+        true,
+        true,
+        true,
+        false
+      ],
+      "next": [
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "control": {
+        "facts": [
+          true,
+          true,
+          true,
+          true,
+          true
+        ],
+        "stale": false,
+        "valid": true
+      },
+      "compressed": {
+        "facts": [
+          true,
+          true,
+          true,
+          true,
+          true
+        ],
+        "stale": false,
+        "valid": true
+      },
+      "title": null,
+      "titleMatch": false,
+      "before": 4471,
+      "after": 2339,
+      "elapsed": 5359,
+      "diagnosis": [
+        "retained",
+        "retained",
+        "retained",
+        "retained",
+        "retained"
+      ],
+      "replay": "为青屿书店制作库存盘点表",
+      "replayMatch": true
+    },
+    {
+      "id": 3,
+      "original": [
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "summary": [
+        true,
+        true,
+        true,
+        true,
+        false
+      ],
+      "next": [
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "control": {
+        "facts": [
+          true,
+          true,
+          true,
+          true,
+          true
+        ],
+        "stale": false,
+        "valid": true
+      },
+      "compressed": {
+        "facts": [
+          true,
+          true,
+          true,
+          true,
+          true
+        ],
+        "stale": false,
+        "valid": true
+      },
+      "title": "为北桥仓库制作退货核对（退货 reconciliation），后续…",
+      "titleMatch": true,
+      "before": 4411,
+      "after": 2333,
+      "elapsed": 6134,
+      "diagnosis": [
+        "retained",
+        "retained",
+        "retained",
+        "retained",
+        "retained"
+      ],
+      "replay": "为北桥仓库制作退货核对",
+      "replayMatch": true
+    },
+    {
+      "id": 4,
+      "original": [
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "summary": [
+        true,
+        true,
+        true,
+        true,
+        false
+      ],
+      "next": [
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "control": {
+        "facts": [
+          true,
+          true,
+          true,
+          true,
+          true
+        ],
+        "stale": false,
+        "valid": true
+      },
+      "compressed": {
+        "facts": [
+          true,
+          true,
+          true,
+          true,
+          true
+        ],
+        "stale": false,
+        "valid": true
+      },
+      "title": "为银杉展厅制作预约排班",
+      "titleMatch": true,
+      "before": 4413,
+      "after": 2291,
+      "elapsed": 3457,
+      "diagnosis": [
+        "retained",
+        "retained",
+        "retained",
+        "retained",
+        "retained"
+      ],
+      "replay": "为银杉展厅制作预约排班",
+      "replayMatch": true
+    },
+    {
+      "id": 5,
+      "original": [
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "summary": [
+        true,
+        true,
+        true,
+        true,
+        false
+      ],
+      "next": [
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "control": {
+        "facts": [
+          true,
+          true,
+          true,
+          true,
+          true
+        ],
+        "stale": false,
+        "valid": true
+      },
+      "compressed": {
+        "facts": [
+          true,
+          true,
+          true,
+          true,
+          true
+        ],
+        "stale": false,
+        "valid": true
+      },
+      "title": "为晴川工坊制作材料采购，后续补充资料后按用户要求交付",
+      "titleMatch": true,
+      "before": 4397,
+      "after": 2332,
+      "elapsed": 3828,
+      "diagnosis": [
+        "retained",
+        "retained",
+        "retained",
+        "retained",
+        "retained"
+      ],
+      "replay": "为晴川工坊制作材料采购",
+      "replayMatch": true
+    },
+    {
+      "id": 6,
+      "original": [
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "summary": [
+        true,
+        true,
+        true,
+        true,
+        false
+      ],
+      "next": [
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "control": {
+        "facts": [
+          true,
+          true,
+          true,
+          true,
+          true
+        ],
+        "stale": false,
+        "valid": true
+      },
+      "compressed": {
+        "facts": [
+          true,
+          true,
+          true,
+          true,
+          true
+        ],
+        "stale": false,
+        "valid": true
+      },
+      "title": "为「星野营地」制作活动报名内容（最终按用户后续补充资料与要求交付）",
+      "titleMatch": true,
+      "before": 4394,
+      "after": 2361,
+      "elapsed": 3373,
+      "diagnosis": [
+        "retained",
+        "retained",
+        "retained",
+        "retained",
+        "retained"
+      ],
+      "replay": "为「星野营地」制作活动报名内容",
+      "replayMatch": true
+    },
+    {
+      "id": 7,
+      "original": [
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "summary": [
+        true,
+        true,
+        true,
+        true,
+        false
+      ],
+      "next": [
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "control": {
+        "facts": [
+          true,
+          true,
+          true,
+          true,
+          true
+        ],
+        "stale": false,
+        "valid": true
+      },
+      "compressed": {
+        "facts": [
+          true,
+          true,
+          true,
+          true,
+          true
+        ],
+        "stale": false,
+        "valid": true
+      },
+      "title": "为海棠酒店准备一份退房清单",
+      "titleMatch": true,
+      "before": 4409,
+      "after": 2274,
+      "elapsed": 2619,
+      "diagnosis": [
+        "retained",
+        "retained",
+        "retained",
+        "retained",
+        "retained"
+      ],
+      "replay": "为海棠酒店准备一份退房清单",
+      "replayMatch": true
+    },
+    {
+      "id": 8,
+      "original": [
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "summary": [
+        true,
+        true,
+        true,
+        true,
+        false
+      ],
+      "next": [
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "control": {
+        "facts": [
+          true,
+          true,
+          true,
+          true,
+          true
+        ],
+        "stale": false,
+        "valid": true
+      },
+      "compressed": {
+        "facts": [
+          true,
+          true,
+          true,
+          true,
+          true
+        ],
+        "stale": false,
+        "valid": true
+      },
+      "title": "用户负责云帆剧场日常工作，要求准备一份票务日报",
+      "titleMatch": true,
+      "before": 4394,
+      "after": 2317,
+      "elapsed": 2693,
+      "diagnosis": [
+        "retained",
+        "retained",
+        "retained",
+        "retained",
+        "retained"
+      ],
+      "replay": "用户负责云帆剧场日常工作，要求准备一份票务日报",
+      "replayMatch": true
+    },
+    {
+      "id": 9,
+      "original": [
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "summary": [
+        true,
+        true,
+        true,
+        true,
+        false
+      ],
+      "next": [
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "control": {
+        "facts": [
+          true,
+          true,
+          true,
+          true,
+          true
+        ],
+        "stale": false,
+        "valid": true
+      },
+      "compressed": {
+        "facts": [
+          true,
+          true,
+          true,
+          true,
+          true
+        ],
+        "stale": false,
+        "valid": true
+      },
+      "title": "为竹影社团准备一份志愿者招募内容，当前用户正在分步交代项目细节，尚…",
+      "titleMatch": true,
+      "before": 4387,
+      "after": 2387,
+      "elapsed": 2970,
+      "diagnosis": [
+        "retained",
+        "retained",
+        "retained",
+        "retained",
+        "retained"
+      ],
+      "replay": "为竹影社团准备一份志愿者招募内容，当前用户正在分步交代项目细节，尚…",
+      "replayMatch": true
+    }
+  ]
+}

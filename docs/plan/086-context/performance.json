@@ -1,0 +1,1122 @@
+{
+  "diagnostic": [
+    {
+      "version": "v0.8.4",
+      "kind": "short",
+      "concurrency": 1,
+      "round": 1,
+      "bytes": 430,
+      "projection": [
+        0.0029,
+        0.0068
+      ],
+      "write": [
+        0.5504,
+        0.9806
+      ],
+      "read": [
+        0.4218,
+        0.832
+      ],
+      "total": [
+        0.98,
+        1.9386
+      ]
+    },
+    {
+      "version": "candidate",
+      "kind": "short",
+      "concurrency": 1,
+      "round": 1,
+      "bytes": 518,
+      "projection": [
+        0.003,
+        0.0055
+      ],
+      "write": [
+        0.5335,
+        0.7575
+      ],
+      "read": [
+        0.4347,
+        0.642
+      ],
+      "total": [
+        0.9665,
+        1.3526
+      ]
+    },
+    {
+      "version": "v0.8.4",
+      "kind": "tool",
+      "concurrency": 1,
+      "round": 1,
+      "bytes": 438,
+      "projection": [
+        0.2139,
+        0.2831
+      ],
+      "write": [
+        0.5883,
+        0.865
+      ],
+      "read": [
+        0.4827,
+        0.8207
+      ],
+      "total": [
+        1.2967,
+        1.7548
+      ]
+    },
+    {
+      "version": "candidate",
+      "kind": "tool",
+      "concurrency": 1,
+      "round": 1,
+      "bytes": 530,
+      "projection": [
+        0.2161,
+        0.2658
+      ],
+      "write": [
+        0.5756,
+        0.7562
+      ],
+      "read": [
+        0.5022,
+        0.6068
+      ],
+      "total": [
+        1.3212,
+        1.6115
+      ]
+    },
+    {
+      "version": "v0.8.4",
+      "kind": "reopen",
+      "concurrency": 1,
+      "round": 1,
+      "bytes": 574,
+      "projection": [
+        0.0868,
+        0.1315
+      ],
+      "write": [
+        0.5407,
+        0.793
+      ],
+      "read": [
+        0.5196,
+        1.0549
+      ],
+      "total": [
+        1.1818,
+        1.7541
+      ]
+    },
+    {
+      "version": "candidate",
+      "kind": "reopen",
+      "concurrency": 1,
+      "round": 1,
+      "bytes": 714,
+      "projection": [
+        0.0743,
+        0.1077
+      ],
+      "write": [
+        0.5746,
+        0.8285
+      ],
+      "read": [
+        0.7511,
+        0.8784
+      ],
+      "total": [
+        1.4097,
+        1.8943
+      ]
+    },
+    {
+      "version": "v0.8.4",
+      "kind": "short",
+      "concurrency": 4,
+      "round": 1,
+      "bytes": 430,
+      "projection": [
+        0.0014,
+        0.0037
+      ],
+      "write": [
+        0.5619,
+        0.8728
+      ],
+      "read": [
+        0.586,
+        1.0141
+      ],
+      "total": [
+        1.1626,
+        1.6277
+      ]
+    },
+    {
+      "version": "candidate",
+      "kind": "short",
+      "concurrency": 4,
+      "round": 1,
+      "bytes": 518,
+      "projection": [
+        0.0023,
+        0.0064
+      ],
+      "write": [
+        0.6835,
+        1.2417
+      ],
+      "read": [
+        0.6453,
+        1.1643
+      ],
+      "total": [
+        1.4148,
+        2.1215
+      ]
+    },
+    {
+      "version": "v0.8.4",
+      "kind": "tool",
+      "concurrency": 4,
+      "round": 1,
+      "bytes": 438,
+      "projection": [
+        0.0819,
+        0.1695
+      ],
+      "write": [
+        0.651,
+        1.2586
+      ],
+      "read": [
+        0.6915,
+        1.0827
+      ],
+      "total": [
+        1.512,
+        2.1146
+      ]
+    },
+    {
+      "version": "candidate",
+      "kind": "tool",
+      "concurrency": 4,
+      "round": 1,
+      "bytes": 530,
+      "projection": [
+        0.0823,
+        0.1134
+      ],
+      "write": [
+        0.9223,
+        1.4979
+      ],
+      "read": [
+        0.8682,
+        1.5328
+      ],
+      "total": [
+        1.9078,
+        2.8797
+      ]
+    },
+    {
+      "version": "v0.8.4",
+      "kind": "reopen",
+      "concurrency": 4,
+      "round": 1,
+      "bytes": 574,
+      "projection": [
+        0.0293,
+        0.0496
+      ],
+      "write": [
+        0.9524,
+        1.851
+      ],
+      "read": [
+        0.9279,
+        1.673
+      ],
+      "total": [
+        1.9783,
+        3.2685
+      ]
+    },
+    {
+      "version": "candidate",
+      "kind": "reopen",
+      "concurrency": 4,
+      "round": 1,
+      "bytes": 714,
+      "projection": [
+        0.0344,
+        0.0384
+      ],
+      "write": [
+        1.0789,
+        2.1548
+      ],
+      "read": [
+        1.5617,
+        2.9677
+      ],
+      "total": [
+        2.863,
+        4.4166
+      ]
+    },
+    {
+      "version": "candidate",
+      "kind": "short",
+      "concurrency": 1,
+      "round": 2,
+      "bytes": 518,
+      "projection": [
+        0.001,
+        0.0017
+      ],
+      "write": [
+        0.626,
+        0.8039
+      ],
+      "read": [
+        0.6734,
+        0.9287
+      ],
+      "total": [
+        1.312,
+        1.6175
+      ]
+    },
+    {
+      "version": "v0.8.4",
+      "kind": "short",
+      "concurrency": 1,
+      "round": 2,
+      "bytes": 430,
+      "projection": [
+        0.0015,
+        0.0036
+      ],
+      "write": [
+        0.4497,
+        0.5257
+      ],
+      "read": [
+        0.6426,
+        0.8044
+      ],
+      "total": [
+        1.0889,
+        1.2856
+      ]
+    },
+    {
+      "version": "candidate",
+      "kind": "tool",
+      "concurrency": 1,
+      "round": 2,
+      "bytes": 530,
+      "projection": [
+        0.1772,
+        0.296
+      ],
+      "write": [
+        0.6273,
+        1.1138
+      ],
+      "read": [
+        0.6801,
+        0.9033
+      ],
+      "total": [
+        1.5253,
+        2.351
+      ]
+    },
+    {
+      "version": "v0.8.4",
+      "kind": "tool",
+      "concurrency": 1,
+      "round": 2,
+      "bytes": 438,
+      "projection": [
+        0.1779,
+        0.245
+      ],
+      "write": [
+        0.4932,
+        0.692
+      ],
+      "read": [
+        0.7155,
+        0.9463
+      ],
+      "total": [
+        1.3896,
+        1.7714
+      ]
+    },
+    {
+      "version": "candidate",
+      "kind": "reopen",
+      "concurrency": 1,
+      "round": 2,
+      "bytes": 714,
+      "projection": [
+        0.0667,
+        0.0802
+      ],
+      "write": [
+        0.6982,
+        0.9031
+      ],
+      "read": [
+        1.401,
+        1.7638
+      ],
+      "total": [
+        2.2024,
+        2.572
+      ]
+    },
+    {
+      "version": "v0.8.4",
+      "kind": "reopen",
+      "concurrency": 1,
+      "round": 2,
+      "bytes": 574,
+      "projection": [
+        0.0643,
+        0.0833
+      ],
+      "write": [
+        0.4895,
+        0.5965
+      ],
+      "read": [
+        0.7667,
+        1.0528
+      ],
+      "total": [
+        1.3371,
+        1.705
+      ]
+    },
+    {
+      "version": "candidate",
+      "kind": "short",
+      "concurrency": 4,
+      "round": 2,
+      "bytes": 518,
+      "projection": [
+        0.001,
+        0.002
+      ],
+      "write": [
+        0.7211,
+        1.4403
+      ],
+      "read": [
+        0.9925,
+        1.7939
+      ],
+      "total": [
+        1.7543,
+        2.8948
+      ]
+    },
+    {
+      "version": "v0.8.4",
+      "kind": "short",
+      "concurrency": 4,
+      "round": 2,
+      "bytes": 430,
+      "projection": [
+        0.001,
+        0.0025
+      ],
+      "write": [
+        0.773,
+        1.5346
+      ],
+      "read": [
+        0.9051,
+        1.795
+      ],
+      "total": [
+        1.7403,
+        2.9633
+      ]
+    },
+    {
+      "version": "candidate",
+      "kind": "tool",
+      "concurrency": 4,
+      "round": 2,
+      "bytes": 530,
+      "projection": [
+        0.1708,
+        0.2445
+      ],
+      "write": [
+        0.8009,
+        1.3726
+      ],
+      "read": [
+        1.0052,
+        1.6547
+      ],
+      "total": [
+        2.0397,
+        2.8154
+      ]
+    },
+    {
+      "version": "v0.8.4",
+      "kind": "tool",
+      "concurrency": 4,
+      "round": 2,
+      "bytes": 438,
+      "projection": [
+        0.1795,
+        0.2284
+      ],
+      "write": [
+        0.7004,
+        1.3477
+      ],
+      "read": [
+        0.9911,
+        1.8992
+      ],
+      "total": [
+        1.9438,
+        2.9359
+      ]
+    },
+    {
+      "version": "candidate",
+      "kind": "reopen",
+      "concurrency": 4,
+      "round": 2,
+      "bytes": 714,
+      "projection": [
+        0.0765,
+        0.1208
+      ],
+      "write": [
+        0.932,
+        2.9578
+      ],
+      "read": [
+        2.6174,
+        5.4548
+      ],
+      "total": [
+        4.3098,
+        7.7464
+      ]
+    },
+    {
+      "version": "v0.8.4",
+      "kind": "reopen",
+      "concurrency": 4,
+      "round": 2,
+      "bytes": 574,
+      "projection": [
+        0.0636,
+        0.0928
+      ],
+      "write": [
+        0.8139,
+        1.9882
+      ],
+      "read": [
+        1.1413,
+        2.091
+      ],
+      "total": [
+        2.1238,
+        3.6763
+      ]
+    },
+    {
+      "version": "v0.8.4",
+      "kind": "short",
+      "concurrency": 1,
+      "round": 3,
+      "bytes": 430,
+      "projection": [
+        0.0018,
+        0.0036
+      ],
+      "write": [
+        0.4709,
+        0.6487
+      ],
+      "read": [
+        0.9032,
+        1.2935
+      ],
+      "total": [
+        1.3784,
+        1.813
+      ]
+    },
+    {
+      "version": "candidate",
+      "kind": "short",
+      "concurrency": 1,
+      "round": 3,
+      "bytes": 518,
+      "projection": [
+        0.0032,
+        0.0062
+      ],
+      "write": [
+        0.9957,
+        2.3607
+      ],
+      "read": [
+        1.2588,
+        2.6922
+      ],
+      "total": [
+        2.3667,
+        4.3635
+      ]
+    },
+    {
+      "version": "v0.8.4",
+      "kind": "tool",
+      "concurrency": 1,
+      "round": 3,
+      "bytes": 438,
+      "projection": [
+        0.181,
+        0.2262
+      ],
+      "write": [
+        0.547,
+        0.8156
+      ],
+      "read": [
+        1.087,
+        1.6125
+      ],
+      "total": [
+        1.8091,
+        2.6029
+      ]
+    },
+    {
+      "version": "candidate",
+      "kind": "tool",
+      "concurrency": 1,
+      "round": 3,
+      "bytes": 530,
+      "projection": [
+        0.1815,
+        0.2465
+      ],
+      "write": [
+        0.876,
+        1.7212
+      ],
+      "read": [
+        1.0673,
+        2.2744
+      ],
+      "total": [
+        2.1824,
+        4.5065
+      ]
+    },
+    {
+      "version": "v0.8.4",
+      "kind": "reopen",
+      "concurrency": 1,
+      "round": 3,
+      "bytes": 574,
+      "projection": [
+        0.0656,
+        0.0988
+      ],
+      "write": [
+        0.5018,
+        0.7689
+      ],
+      "read": [
+        0.9826,
+        1.4964
+      ],
+      "total": [
+        1.5587,
+        2.5811
+      ]
+    },
+    {
+      "version": "candidate",
+      "kind": "reopen",
+      "concurrency": 1,
+      "round": 3,
+      "bytes": 714,
+      "projection": [
+        0.0919,
+        0.1491
+      ],
+      "write": [
+        0.8615,
+        1.144
+      ],
+      "read": [
+        2.2447,
+        2.6505
+      ],
+      "total": [
+        3.2161,
+        3.7626
+      ]
+    },
+    {
+      "version": "v0.8.4",
+      "kind": "short",
+      "concurrency": 4,
+      "round": 3,
+      "bytes": 430,
+      "projection": [
+        0.0009,
+        0.0019
+      ],
+      "write": [
+        0.8495,
+        1.775
+      ],
+      "read": [
+        1.2603,
+        2.3178
+      ],
+      "total": [
+        2.1226,
+        3.679
+      ]
+    },
+    {
+      "version": "candidate",
+      "kind": "short",
+      "concurrency": 4,
+      "round": 3,
+      "bytes": 518,
+      "projection": [
+        0.0015,
+        0.0037
+      ],
+      "write": [
+        0.9821,
+        3.7215
+      ],
+      "read": [
+        1.5574,
+        3.1721
+      ],
+      "total": [
+        2.4295,
+        6.8917
+      ]
+    },
+    {
+      "version": "v0.8.4",
+      "kind": "tool",
+      "concurrency": 4,
+      "round": 3,
+      "bytes": 438,
+      "projection": [
+        0.1803,
+        0.2816
+      ],
+      "write": [
+        0.8939,
+        1.7939
+      ],
+      "read": [
+        1.4317,
+        3.7051
+      ],
+      "total": [
+        2.5366,
+        5.9312
+      ]
+    },
+    {
+      "version": "candidate",
+      "kind": "tool",
+      "concurrency": 4,
+      "round": 3,
+      "bytes": 530,
+      "projection": [
+        0.183,
+        0.2551
+      ],
+      "write": [
+        0.8048,
+        2.0642
+      ],
+      "read": [
+        1.31,
+        3.0206
+      ],
+      "total": [
+        2.3411,
+        4.2048
+      ]
+    },
+    {
+      "version": "v0.8.4",
+      "kind": "reopen",
+      "concurrency": 4,
+      "round": 3,
+      "bytes": 574,
+      "projection": [
+        0.0667,
+        0.1031
+      ],
+      "write": [
+        0.8867,
+        1.8481
+      ],
+      "read": [
+        1.2843,
+        2.7453
+      ],
+      "total": [
+        2.4092,
+        3.9305
+      ]
+    },
+    {
+      "version": "candidate",
+      "kind": "reopen",
+      "concurrency": 4,
+      "round": 3,
+      "bytes": 714,
+      "projection": [
+        0.0687,
+        0.1163
+      ],
+      "write": [
+        1.3015,
+        3.2106
+      ],
+      "read": [
+        4.7875,
+        9.306
+      ],
+      "total": [
+        6.7667,
+        11.6196
+      ]
+    }
+  ],
+  "meter": [
+    {
+      "kind": "short",
+      "concurrency": 1,
+      "round": 1,
+      "version": "candidate",
+      "p50": 3.231,
+      "p95": 4.674
+    },
+    {
+      "kind": "short",
+      "concurrency": 1,
+      "round": 1,
+      "version": "v0.8.4",
+      "p50": 2.482,
+      "p95": 3.808
+    },
+    {
+      "kind": "short",
+      "concurrency": 1,
+      "round": 2,
+      "version": "candidate",
+      "p50": 2.931,
+      "p95": 3.242
+    },
+    {
+      "kind": "short",
+      "concurrency": 1,
+      "round": 2,
+      "version": "v0.8.4",
+      "p50": 2.422,
+      "p95": 2.746
+    },
+    {
+      "kind": "short",
+      "concurrency": 1,
+      "round": 3,
+      "version": "candidate",
+      "p50": 3.139,
+      "p95": 4.714
+    },
+    {
+      "kind": "short",
+      "concurrency": 1,
+      "round": 3,
+      "version": "v0.8.4",
+      "p50": 2.55,
+      "p95": 3.49
+    },
+    {
+      "kind": "short",
+      "concurrency": 4,
+      "round": 1,
+      "version": "candidate",
+      "p50": 5.777,
+      "p95": 6.895
+    },
+    {
+      "kind": "short",
+      "concurrency": 4,
+      "round": 1,
+      "version": "v0.8.4",
+      "p50": 5.082,
+      "p95": 9.113
+    },
+    {
+      "kind": "short",
+      "concurrency": 4,
+      "round": 2,
+      "version": "candidate",
+      "p50": 6.651,
+      "p95": 10.087
+    },
+    {
+      "kind": "short",
+      "concurrency": 4,
+      "round": 2,
+      "version": "v0.8.4",
+      "p50": 5.154,
+      "p95": 7.489
+    },
+    {
+      "kind": "short",
+      "concurrency": 4,
+      "round": 3,
+      "version": "candidate",
+      "p50": 5.505,
+      "p95": 7.156
+    },
+    {
+      "kind": "short",
+      "concurrency": 4,
+      "round": 3,
+      "version": "v0.8.4",
+      "p50": 5.046,
+      "p95": 6.187
+    },
+    {
+      "kind": "tool",
+      "concurrency": 1,
+      "round": 1,
+      "version": "candidate",
+      "p50": 5.022,
+      "p95": 8.066
+    },
+    {
+      "kind": "tool",
+      "concurrency": 1,
+      "round": 1,
+      "version": "v0.8.4",
+      "p50": 4.248,
+      "p95": 6.379
+    },
+    {
+      "kind": "tool",
+      "concurrency": 1,
+      "round": 2,
+      "version": "candidate",
+      "p50": 5.18,
+      "p95": 7.376
+    },
+    {
+      "kind": "tool",
+      "concurrency": 1,
+      "round": 2,
+      "version": "v0.8.4",
+      "p50": 4.307,
+      "p95": 5.5
+    },
+    {
+      "kind": "tool",
+      "concurrency": 1,
+      "round": 3,
+      "version": "candidate",
+      "p50": 4.203,
+      "p95": 5.713
+    },
+    {
+      "kind": "tool",
+      "concurrency": 1,
+      "round": 3,
+      "version": "v0.8.4",
+      "p50": 3.327,
+      "p95": 4.357
+    },
+    {
+      "kind": "tool",
+      "concurrency": 4,
+      "round": 1,
+      "version": "candidate",
+      "p50": 7.216,
+      "p95": 9.842
+    },
+    {
+      "kind": "tool",
+      "concurrency": 4,
+      "round": 1,
+      "version": "v0.8.4",
+      "p50": 6.591,
+      "p95": 8.368
+    },
+    {
+      "kind": "tool",
+      "concurrency": 4,
+      "round": 2,
+      "version": "candidate",
+      "p50": 7.077,
+      "p95": 8.682
+    },
+    {
+      "kind": "tool",
+      "concurrency": 4,
+      "round": 2,
+      "version": "v0.8.4",
+      "p50": 6.239,
+      "p95": 11.123
+    },
+    {
+      "kind": "tool",
+      "concurrency": 4,
+      "round": 3,
+      "version": "candidate",
+      "p50": 6.835,
+      "p95": 8.614
+    },
+    {
+      "kind": "tool",
+      "concurrency": 4,
+      "round": 3,
+      "version": "v0.8.4",
+      "p50": 6.314,
+      "p95": 11.524
+    },
+    {
+      "kind": "reopen",
+      "concurrency": 1,
+      "round": 1,
+      "version": "candidate",
+      "p50": 4.245,
+      "p95": 5.326
+    },
+    {
+      "kind": "reopen",
+      "concurrency": 1,
+      "round": 1,
+      "version": "v0.8.4",
+      "p50": 3.483,
+      "p95": 4.328
+    },
+    {
+      "kind": "reopen",
+      "concurrency": 1,
+      "round": 2,
+      "version": "candidate",
+      "p50": 4.574,
+      "p95": 5.788
+    },
+    {
+      "kind": "reopen",
+      "concurrency": 1,
+      "round": 2,
+      "version": "v0.8.4",
+      "p50": 4.038,
+      "p95": 6.611
+    },
+    {
+      "kind": "reopen",
+      "concurrency": 1,
+      "round": 3,
+      "version": "candidate",
+      "p50": 4.716,
+      "p95": 6.785
+    },
+    {
+      "kind": "reopen",
+      "concurrency": 1,
+      "round": 3,
+      "version": "v0.8.4",
+      "p50": 3.652,
+      "p95": 4.254
+    },
+    {
+      "kind": "reopen",
+      "concurrency": 4,
+      "round": 1,
+      "version": "candidate",
+      "p50": 8.025,
+      "p95": 10.361
+    },
+    {
+      "kind": "reopen",
+      "concurrency": 4,
+      "round": 1,
+      "version": "v0.8.4",
+      "p50": 7.292,
+      "p95": 8.463
+    },
+    {
+      "kind": "reopen",
+      "concurrency": 4,
+      "round": 2,
+      "version": "candidate",
+      "p50": 8.351,
+      "p95": 11.053
+    },
+    {
+      "kind": "reopen",
+      "concurrency": 4,
+      "round": 2,
+      "version": "v0.8.4",
+      "p50": 7.487,
+      "p95": 9.703
+    },
+    {
+      "kind": "reopen",
+      "concurrency": 4,
+      "round": 3,
+      "version": "candidate",
+      "p50": 8.262,
+      "p95": 9.793
+    },
+    {
+      "kind": "reopen",
+      "concurrency": 4,
+      "round": 3,
+      "version": "v0.8.4",
+      "p50": 7.56,
+      "p95": 9.354
+    }
+  ]
+}
