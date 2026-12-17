@@ -132,26 +132,9 @@ Worker 在等待期间归还沙箱名额，保留本轮工作文件与已暂存�
 3. 在**工作区配置**的「通知 → Telegram 通知 → 管理凭据」填写 Bot Token 和数字 Chat ID，群组 ID 保留负号。核对收件人后绑定并点击「发送测试消息」。测试会向目标发送一条固定文本。不要把 Token 写入变更原因、聊天、日志或截图。
 4. 在目标聊天确认收到测试消息，再到工作台「通知」页勾选 Telegram 的待人工确认、运行失败或运行完成，点击该渠道的「保存」。三项默认全关，和飞书独立。更换、停用或撤销 Telegram 凭据会清空该渠道订阅，重新绑定或启用后需重新测试并订阅。
 
-**本地联验配置**。在项目根目录的交互终端执行 `bash scripts/w7/telegram-config.sh`，按提示输入 Bot Token 和 Chat ID。脚本只在本机 `~/.config/local-ai-agent/telegram/credentials` 保存两行明文，目录权限为 `700`，文件权限为 `600`。已存在的文件不会被覆盖。脚本不发送消息，生产工作台不会自动读取此文件。联验完成后如需移除，可删除该文件。
+**本地联验配置**。在项目根目录的交互终端执行 `bash scripts/w7/telegram-config.sh`，输入完整 Bot Token（含冒号）。新建的专用机器人可先在私聊中发送 `/start`，在 Chat ID 提示处直接回车，再按 `y` 查询近期聊天，核对收件人后输入序号。已有 Webhook 或轮询程序时请手动填写 Chat ID。脚本只在本机 `~/.config/local-ai-agent/telegram/credentials` 保存两行明文，目录权限为 `700`，文件权限为 `600`。已存在的文件不会被覆盖。脚本不发送消息，生产工作台不会自动读取此文件。联验完成后如需移除，可删除该文件。
 
-**查找 Chat ID**。如果已有机器人服务，从可信服务收到的更新中读取 `message.chat.id`。新建的专用机器人可在发出指令后，在可信电脑的交互终端运行下列脚本，按提示隐藏输入 Token。只列出近期消息的聊天类型和 ID。已使用 Webhook 或已有轮询程序的机器人不要运行此脚本，参见 [getUpdates](https://core.telegram.org/bots/api#getupdates)。
-
-```bash
-python3 - <<'PYTHON'
-import getpass, json, urllib.request
-token = getpass.getpass("Bot Token: ").strip()
-try:
-    with urllib.request.urlopen("https://api.telegram.org/bot" + token + "/getUpdates", timeout=8) as response:
-        updates = json.load(response)["result"]
-    chats = {u["message"]["chat"]["id"]: u["message"]["chat"]["type"] for u in updates if "message" in u}
-    for chat_id, kind in chats.items():
-        print(kind, chat_id)
-    if not chats:
-        print("没有近期消息，请先向机器人发送指令。")
-except Exception:
-    print("读取失败，请检查连接、Token 和机器人的更新接收方式。")
-PYTHON
-```
+**查找 Chat ID**。如果已有机器人服务，从可信服务收到的更新中读取 `message.chat.id`。查询使用 [getUpdates](https://core.telegram.org/bots/api#getupdates)，不会主动发送消息。
 
 ## 通知投递与回查
 
