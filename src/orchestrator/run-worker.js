@@ -181,6 +181,16 @@ async function runJob(lock, run, releaseSession) {
   const declined = declinedMemoryEdit(run) || Boolean(saved?.memoryDeclined);
   const runDir = join(root, "pi", run.workspace_id, run.session_id, run.id);
   async function finish(connection, event) {
+    // A provider error can beat the cancellation poll. Serialize the terminal
+    // event with cancellation before it triggers chat and automation notices.
+    if (event.status === "failed") {
+      const { rows: [state] } = await connection.query(
+        "SELECT cancel_requested FROM p1_runs WHERE id=$1 FOR UPDATE", [run.id]);
+      if (state?.cancel_requested) {
+        event = { ...event, status: "cancelled",
+          error: event.error === "approvalOutcomeUnknown" ? event.error : "stopped" };
+      }
+    }
     if (saved) await connection.query(`
       UPDATE p1_runs SET approval=NULL, approval_decision=NULL, approval_executing=false, approval_resume=NULL
       WHERE id=$1`, [run.id]);
@@ -199,10 +209,7 @@ async function runJob(lock, run, releaseSession) {
       approvalOutcomeUnknown: "unknown", approvalRejected: "rejected", approvalExpired: "expired", stopped: "cancelled", toolDisabled: "disabled",
     }[error];
     await transaction(client, async (connection) => {
-      // Cancellation is a run state. The record of a started tool can still require review.
-      const cancelledDuringEffect = error === "approvalOutcomeUnknown" && (await connection.query(
-        "SELECT cancel_requested FROM p1_runs WHERE id=$1 FOR UPDATE", [run.id])).rows[0]?.cancel_requested;
-      const status = cancelledDuringEffect || ["stopped", "approvalRejected", "approvalExpired"].includes(error)
+      const status = ["stopped", "approvalRejected", "approvalExpired"].includes(error)
         ? "cancelled" : "failed";
       await connection.query("DELETE FROM p5_chat_artifact_staging WHERE run_id=$1", [run.id]);
       await finish(connection, { status, error, usage,

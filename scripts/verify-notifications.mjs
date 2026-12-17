@@ -63,6 +63,11 @@ export async function testNotifications({ http, json, chat, chatRun, eventually,
       action === "credential_test" && result === "succeeded" && changeSummary.provider === "feishu"));
     await http(endpoint, { ...ownerA, data: { completions: true }, expect: 400 });
     await http(endpoint, { ...ownerA, data: {}, headers: { origin: "https://invalid.example" }, expect: 403 });
+    const cancelled = await chat(ownerA.account, "notification slow test");
+    await eventually(() => chatRun(cancelled, ownerA), (row) => row.status === "running");
+    await http(`/api/workbench/runs/${cancelled.runId}/cancel`, { ...ownerA, data: {} });
+    assert.equal((await finish(cancelled)).status, "cancelled");
+    assert.ok(!(await history()).some(row => row.run_id === cancelled.runId));
     const secret = "synthetic-private-workspace-content";
     const name = "w4-review.txt";
     const real = process.env.P5_CHAT_SANDBOX === "1";
