@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { constants, createReadStream } from "node:fs";
-import { lstat, mkdir, open, readdir, readlink, rename, unlink, writeFile } from "node:fs/promises";
+import { link, lstat, mkdir, open, readdir, readlink, rename, statfs, unlink, writeFile } from "node:fs/promises";
 import { createHash, randomUUID } from "node:crypto";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
@@ -58,10 +58,6 @@ async function write(name, content, createOnly = false) {
     throw new Error("Expected UTF-8 text up to 256 KiB");
   }
   const target = await pathFor(name, true);
-  if (createOnly) {
-    await writeFile(target, content, { flag: "wx", mode: 0o600 });
-    return;
-  }
   const current = await lstat(target).catch((error) => {
     if (error.code !== "ENOENT") throw error;
   });
@@ -69,7 +65,9 @@ async function write(name, content, createOnly = false) {
   const temporary = join(dirname(target), `.${randomUUID()}.tmp`);
   try {
     await writeFile(temporary, content, { flag: "wx", mode: 0o600 });
-    await rename(temporary, target);
+    // Publish only complete files. link also rejects a concurrently created target.
+    if (createOnly) await link(temporary, target);
+    else await rename(temporary, target);
   } finally {
     await unlink(temporary).catch((error) => {
       if (error.code !== "ENOENT") throw error;
@@ -77,13 +75,14 @@ async function write(name, content, createOnly = false) {
   }
 }
 
-async function bash(command) {
+async function bash(command, timeoutMs = 30000) {
+  if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 300000) throw new Error("Invalid command timeout");
   if (typeof command !== "string" || !command.trim() || Buffer.byteLength(command) > 8192 || command.includes("\0")) {
     throw new Error("Expected a Bash command up to 8 KiB");
   }
   const child = spawn("/bin/bash", ["--noprofile", "--norc", "-c", command], {
     cwd: directory,
-    env: { PATH: "/usr/bin:/bin", HOME: directory, LANG: "C.UTF-8" },
+    env: { PATH: "/usr/local/bin:/usr/bin:/bin", HOME: directory, LANG: "C.UTF-8" },
     detached: true,
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -105,7 +104,7 @@ async function bash(command) {
     const timer = setTimeout(() => {
       try { process.kill(-child.pid, "SIGKILL"); } catch {}
       resolve(result(null, true));
-    }, 8000);
+    }, timeoutMs);
     child.once("error", (error) => { clearTimeout(timer); reject(error); });
     child.once("close", (code) => { clearTimeout(timer); resolve(result(code, false)); });
   });
@@ -140,7 +139,7 @@ async function workFingerprint() {
   return hash.digest("hex");
 }
 
-async function execute({ operation, name, content, oldText, newText, command, expected }) {
+async function execute({ operation, name, content, oldText, newText, command, expected, timeoutMs }) {
   switch (operation) {
     case "inspect": return { content: await inspect(name) };
     case "fingerprint": return { version: await workFingerprint() };
@@ -161,7 +160,7 @@ async function execute({ operation, name, content, oldText, newText, command, ex
     }
     case "bash":
       if (expected !== undefined && expected !== await workFingerprint()) throw new Error("Approval target changed");
-      return bash(command);
+      return bash(command, timeoutMs);
     default: throw new Error("Unknown sandbox operation");
   }
 }
@@ -176,12 +175,20 @@ await reply({ status: "ready" });
 for await (const line of createInterface({ input: process.stdin, crlfDelay: Infinity })) {
   try {
     const result = await execute(JSON.parse(line));
+    if (!result.timedOut && result.exitCode && result.stderr?.text.includes("No space left on device")) {
+      // A block write may fail with ENOSPC even when a few blocks remain.
+      const { ffree } = await statfs("/tmp");
+      await reply({ status: ffree === 0 ? "resourceSandboxInodesFull" : "resourceSandboxStorageFull" });
+      continue;
+    }
     await reply({ status: "ok", ...result });
     // Ending the namespace also terminates children that left their original process group.
     if (result.timedOut) process.exit(0);
   } catch (error) {
     if (["ENOSPC", "EDQUOT", "EAGAIN"].includes(error.code)) {
-      await reply({ status: error.code === "EAGAIN" ? "resourcePidsFull" : "resourceSandboxStorageFull" });
+      const status = error.code === "EAGAIN" ? "resourcePidsFull" :
+        (await statfs("/tmp")).ffree === 0 ? "resourceSandboxInodesFull" : "resourceSandboxStorageFull";
+      await reply({ status });
       continue;
     }
     await reply({ status: "toolError", message: error.code === "ENOENT" ? "File does not exist" :

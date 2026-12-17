@@ -69,7 +69,13 @@ class ProjectStorage:
         self.close()
         size, self.before = inspect_tree(self.target)
         checked_directory(self.mount)
-        if limit is not None:
+        # Sparse files can exceed the backing image's capacity when copied.
+        # Check logical bytes before hashing or copying sandbox output.
+        self.max_bytes = size + 1024 * MiB if limit is None else max(size, limit)
+        if limit is not None or not (os.statvfs(self.mount).f_flag & os.ST_NOEXEC):
+            # A plain bind inherits exec on most hosts. Use the same noexec
+            # scratch mount even without a persistent workspace quota.
+            limit = self.max_bytes
             # The application quota counts logical bytes. Leave space for filesystem
             # metadata and atomic overwrites without using the host filesystem unboundedly.
             capacity = max(size, limit) + max(8 * MiB, size // 10, limit // 20)
@@ -77,9 +83,10 @@ class ProjectStorage:
                 stream.truncate(capacity)
             run_command("mke2fs", "-q", "-t", "ext2", "-F", "-m", "0", "-N", "25016",
                         "-E", f"root_owner={os.getuid()}:{os.getgid()}", str(self.image))
-            run_command("fuse2fs", "-o", "rw,allow_other,default_permissions,nodev,nosuid,noexec",
+            run_command("fuse2fs", "-o", "rw,allow_other,default_permissions,fakeroot,nodev,nosuid,noexec",
                         str(self.image), str(self.mount))
-            if not self.mount.is_mount() or self.mount.stat().st_uid != os.getuid():
+            if (not self.mount.is_mount() or self.mount.stat().st_uid != os.getuid()
+                    or not (os.statvfs(self.mount).f_flag & os.ST_NOEXEC)):
                 raise RuntimeError("Could not verify project scratch filesystem")
         shutil.copytree(self.target, self.path)
         self.sandbox = inspect_tree(self.path)[1]
@@ -89,7 +96,8 @@ class ProjectStorage:
         if previous != self.before:
             return "workDirectoryChanged"
         try:
-            _, modified = inspect_tree(self.path, None if available is None else previous_size + available)
+            ceiling = self.max_bytes if available is None else min(self.max_bytes, previous_size + available)
+            _, modified = inspect_tree(self.path, ceiling)
         except StorageFull:
             return "resourceStorageFull"
         if modified == self.sandbox:

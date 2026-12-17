@@ -26,7 +26,7 @@ def send(path, obj):
 def reply():
     with selectors.DefaultSelector() as sel:
         sel.register(proc.stdout, selectors.EVENT_READ)
-        if not sel.select(16):
+        if not sel.select(35):
             raise TimeoutError()
         return json.loads(proc.stdout.readline(1024 * 1024))
 
@@ -50,11 +50,11 @@ def handle(run, op, payload):
         # The model sees only a temporary project and the standard tool program.
         args = ['docker', 'run', '--rm', '--pull=never', '-i', '--name', os.environ['W8_CONTAINER'],
                 '--network=none', '--read-only', '--cap-drop=ALL', '--security-opt=no-new-privileges',
-                '--pids-limit=64', '--memory=256m', '--cpus=1', '--user=1000:1000',
-                '--tmpfs=/tmp:size=16m', '--tmpfs=/output:size=16m,mode=1777',
+                '--pids-limit=128', '--memory=512m', '--memory-swap=512m', '--cpus=1', '--user=1000:1000',
+                '--tmpfs=/tmp:size=128m,nr_inodes=4096,noexec', '--tmpfs=/output:size=16m,mode=1777,noexec',
                 '--mount', f'type=bind,src={work},dst=/work',
                 '--mount', f'type=bind,src={Path.cwd()}/sandbox/chat.mjs,dst=/chat.mjs,readonly',
-                'node:22.22.0-bookworm-slim', 'node', '/chat.mjs']
+                os.environ.get('P3_RUNNER_IMAGE', 'agent-workbench-sandbox:p3'), 'node', '/chat.mjs']
         proc = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
         active = run
         return reply()
@@ -67,13 +67,13 @@ def handle(run, op, payload):
 
 seen = set()
 while True:
-    send(spool / 'ready.json', dict(chatProtocol=6, protocol=3, at=int(time.time()*1000)))
+    send(spool / 'ready.json', dict(chatProtocol=7, protocol=3, at=int(time.time()*1000)))
     for f in requests.glob('*.json'):
         if f.name in seen:
             continue
         seen.add(f.name)
         x = json.loads(f.read_text())
-        if x['protocol'] != 6 or x['expiresAt'] <= time.time()*1000:
+        if x['protocol'] != 7 or x['expiresAt'] <= time.time()*1000:
             raise ValueError('Invalid request')
         result = handle(f.name.split('.')[0], x['operation'], x.get('payload'))
         print(x['operation'], result['status'], result.get('exitCode', ''), flush=True)

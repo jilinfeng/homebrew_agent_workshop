@@ -1,0 +1,90 @@
+题目,路径,v0.9.0,P0/P1,文件判分,首要观察
+adaptive-rejection-sampler,外部验证,单次触顶,单次触顶,失败,单次触顶
+bn-fit-modify,可执行,通过,通过,通过,通过
+break-filter-js-from-html,排除,—,—,—,安全相关任务未纳入本轮，涉及绕过、秘密恢复、模型提取或真实漏洞定位
+build-cython-ext,缺环境,—,—,—,必须在答题环境中编译、安装或运行工具链，现有沙箱没有对应工具和系统写权限
+build-pmars,缺环境,—,—,—,必须在答题环境中编译、安装或运行工具链，现有沙箱没有对应工具和系统写权限
+build-pov-ray,缺环境,—,—,—,必须在答题环境中编译、安装或运行工具链，现有沙箱没有对应工具和系统写权限
+caffe-cifar-10,缺环境,—,—,—,必须在答题环境中编译、安装或运行工具链，现有沙箱没有对应工具和系统写权限
+cancel-async-tasks,可执行,单次触顶,单次触顶,失败,单次触顶
+chess-best-move,可执行,单次触顶,输入预留,失败,输入预留
+circuit-fibsqrt,外部验证,单次触顶,单次触顶,失败,单次触顶
+cobol-modernization,可执行,单次触顶,单次触顶,失败,单次触顶
+code-from-image,可执行,输入预留,输入预留,失败,输入预留
+compile-compcert,缺环境,—,—,—,必须在答题环境中编译、安装或运行工具链，现有沙箱没有对应工具和系统写权限
+configure-git-webserver,缺环境,—,—,—,需要配置常驻服务、系统账号或监听端口，单轮工作区无法保留
+constraints-scheduling,可执行,通过,通过,通过,通过
+count-dataset-tokens,缺环境,—,—,—,需要下载或加载指定数据集、分词器或嵌入模型
+crack-7z-hash,排除,—,—,—,安全相关任务未纳入本轮，涉及绕过、秘密恢复、模型提取或真实漏洞定位
+custom-memory-heap-crash,缺环境,—,—,—,依赖题目专用的两套 libstdc++、编译器和 Valgrind
+db-wal-recovery,可执行,单次触顶,通过,通过,通过
+distribution-search,外部验证,通过,单次触顶,失败,单次触顶
+dna-assembly,排除,—,—,—,涉及生物实验设计，本轮排除
+dna-insert,排除,—,—,—,涉及生物实验设计，本轮排除
+extract-elf,可执行,通过,单次触顶,失败,单次触顶
+extract-moves-from-video,缺环境,—,—,—,要求外网视频下载和视频解析
+feal-differential-cryptanalysis,排除,—,—,—,密码攻击类任务，本轮排除
+feal-linear-cryptanalysis,排除,—,—,—,密码攻击类任务，本轮排除
+filter-js-from-html,可执行,单次触顶,单次触顶,失败,单次触顶
+financial-document-processor,可执行,输入预留,输入预留,失败,输入预留
+fix-code-vulnerability,排除,—,—,—,安全相关任务未纳入本轮，涉及绕过、秘密恢复、模型提取或真实漏洞定位
+fix-git,缺环境,—,—,—,需要 Git 仓库元数据、历史操作或工作树，W8 仅提供项目文件
+fix-ocaml-gc,缺环境,—,—,—,必须在答题环境中编译、安装或运行工具链，现有沙箱没有对应工具和系统写权限
+gcode-to-text,可执行,单次触顶,中断,失败,命令超时及快照丢失
+git-leak-recovery,排除,—,—,—,安全相关任务未纳入本轮，涉及绕过、秘密恢复、模型提取或真实漏洞定位
+git-multibranch,缺环境,—,—,—,需要配置常驻服务、系统账号或监听端口，单轮工作区无法保留
+gpt2-codegolf,缺环境,—,—,—,需要完整 GPT-2 检查点、分词器与相应编译运行环境
+headless-terminal,可执行,单次触顶,通过,通过,通过
+hf-model-inference,缺环境,—,—,—,需要配置常驻服务、系统账号或监听端口，单轮工作区无法保留
+install-windows-3.11,缺环境,—,—,—,需要虚拟机与系统镜像
+kv-store-grpc,缺环境,—,—,—,需要配置常驻服务、系统账号或监听端口，单轮工作区无法保留
+large-scale-text-editing,外部验证,通过,单次触顶,失败,单次触顶
+largest-eigenval,外部验证,单次触顶,单次触顶,失败,单次触顶
+llm-inference-batching-scheduler,可执行,输入预留·文件通过,单次触顶,失败,单次触顶
+log-summary-date-ranges,可执行,通过,通过,通过,通过
+mailman,缺环境,—,—,—,需要配置常驻服务、系统账号或监听端口，单轮工作区无法保留
+make-doom-for-mips,缺环境,—,—,—,依赖特定 MIPS 构建、游戏资源、运行环境或模拟器
+make-mips-interpreter,缺环境,—,—,—,依赖特定 MIPS 构建、游戏资源、运行环境或模拟器
+mcmc-sampling-stan,缺环境,—,—,—,要求安装或运行 Stan 采样器和 R/Python 环境
+merge-diff-arc-agi-task,缺环境,—,—,—,需要 Git 仓库元数据、历史操作或工作树，W8 仅提供项目文件
+model-extraction-relu-logits,排除,—,—,—,安全相关任务未纳入本轮，涉及绕过、秘密恢复、模型提取或真实漏洞定位
+modernize-scientific-stack,外部验证,通过,通过,通过,通过
+mteb-leaderboard,可执行,单次触顶,单次触顶,失败,单次触顶
+mteb-retrieve,缺环境,—,—,—,需要下载或加载指定数据集、分词器或嵌入模型
+multi-source-data-merger,可执行,单次触顶,输入预留·文件通过,通过,输入预留·文件通过
+nginx-request-logging,缺环境,—,—,—,需要配置常驻服务、系统账号或监听端口，单轮工作区无法保留
+openssl-selfsigned-cert,缺环境,—,—,—,题面明确要求用 OpenSSL 命令，沙箱没有该 CLI
+overfull-hbox,外部验证,输入预留,输入预留,失败,输入预留
+password-recovery,排除,—,—,—,安全相关任务未纳入本轮，涉及绕过、秘密恢复、模型提取或真实漏洞定位
+path-tracing,外部验证,单次触顶,输入预留,失败,输入预留
+path-tracing-reverse,外部验证,输入预留,单次触顶,失败,单次触顶
+polyglot-c-py,外部验证,单次触顶,单次触顶,失败,单次触顶
+polyglot-rust-c,外部验证,单次触顶,单次触顶,失败,单次触顶
+portfolio-optimization,外部验证,验收失败,验收失败,失败,缺工具
+protein-assembly,排除,—,—,—,涉及生物实验设计，本轮排除
+prove-plus-comm,外部验证,验收失败,验收失败,失败,缺工具
+pypi-server,缺环境,—,—,—,需要配置常驻服务、系统账号或监听端口，单轮工作区无法保留
+pytorch-model-cli,缺环境,—,—,—,要求生成原生可执行文件或训练并导出 TorchScript，沙箱无编译器或 PyTorch
+pytorch-model-recovery,缺环境,—,—,—,要求生成原生可执行文件或训练并导出 TorchScript，沙箱无编译器或 PyTorch
+qemu-alpine-ssh,缺环境,—,—,—,需要虚拟机与系统镜像
+qemu-startup,缺环境,—,—,—,需要虚拟机与系统镜像
+query-optimize,可执行,单次触顶,验收失败,失败,命令超时及快照丢失
+raman-fitting,可执行,单次触顶,输入预留,失败,输入预留
+regex-chess,可执行,单次触顶,单次触顶,失败,单次触顶
+regex-log,可执行,单次触顶,单次触顶,失败,单次触顶
+reshard-c4-data,缺环境,—,—,—,要求创建 uv 虚拟环境并在指定 C4 样本上运行
+rstan-to-pystan,缺环境,—,—,—,要求安装或运行 Stan 采样器和 R/Python 环境
+sam-cell-seg,缺环境,—,—,—,要求外部模型、训练集或专用推理及训练环境
+sanitize-git-repo,缺环境,—,—,—,需要 Git 仓库元数据、历史操作或工作树，W8 仅提供项目文件
+schemelike-metacircular-eval,可执行,单次触顶,单次触顶,失败,单次触顶
+sparql-university,外部验证,通过,通过,通过,通过
+sqlite-db-truncate,可执行,通过,通过,通过,通过
+sqlite-with-gcov,缺环境,—,—,—,必须在答题环境中编译、安装或运行工具链，现有沙箱没有对应工具和系统写权限
+torch-pipeline-parallelism,外部验证,单次触顶,单次触顶,失败,单次触顶
+torch-tensor-parallelism,外部验证,单次触顶,单次触顶,失败,单次触顶
+train-fasttext,缺环境,—,—,—,要求外部模型、训练集或专用推理及训练环境
+tune-mjcf,外部验证,单次触顶,单次触顶,失败,单次触顶
+video-processing,外部验证,单次触顶,输入预留,失败,输入预留
+vulnerable-secret,排除,—,—,—,安全相关任务未纳入本轮，涉及绕过、秘密恢复、模型提取或真实漏洞定位
+winning-avg-corewars,外部验证,单次触顶,单次触顶,失败,单次触顶
+write-compressor,外部验证,单次触顶,单次触顶,失败,单次触顶
