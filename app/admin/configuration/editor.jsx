@@ -7,7 +7,7 @@ import { models } from "../../../src/agent-runtime/model-options.js";
 import WorkbenchPicker, { WorkbenchPickerField } from "../../workbench-picker.jsx";
 
 const names = { qwen: "Qwen", deepseek: "DeepSeek", glm: "GLM", web: "网页搜索与读取", skills: "工作区 Skill",
-  context7: "Context7 MCP", feishu: "飞书通知" };
+  ima: "腾讯 ima 知识库", context7: "Context7 MCP", feishu: "飞书通知" };
 const tabs = [
   ["models", "模型"], ["skills", "Skill"], ["mcp", "MCP"], ["approvals", "工具与审批"],
   ["notifications", "通知"], ["versions", "版本记录"],
@@ -130,6 +130,9 @@ function SkillPanel({ draft, changeSetting, state, workspace, query, setQuery })
 
 function ApprovalPanel({ draft, changeSetting, state, workspace }) {
   return <div className="admin-resource-list">
+    <section className="admin-resource"><CapabilitySetting name="ima" {...{ draft, changeSetting, state, workspace }} />
+      <small>还需部署开启 W7_EXTERNAL。用户在知识库页面自行绑定账号。</small>
+    </section>
     <section className="admin-resource"><CapabilitySetting name="web" {...{ draft, changeSetting, state, workspace }} /></section>
     <section className="admin-resource" aria-label="工具审批规则">
       {controlledTools.map((name) => <div className="admin-policy-row" key={name}>

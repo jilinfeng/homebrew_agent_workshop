@@ -1,5 +1,6 @@
 "use client";
 
+import { ImaSettings, ImaPreview } from "./ima.jsx";
 import Inventory from "./knowledge-inventory.jsx";
 import KnowledgeWiki from "./knowledge-wiki.jsx";
 import { useEffect, useRef, useState } from "react";
@@ -579,6 +580,10 @@ export default function Knowledge({ api, locale, projects, onClose, initial }) {
   const [id, select] = useState(initial?.collection_id);
   const [error, setError] = useState(false);
   const [reference, setReference] = useState(initial);
+  const [ima,setIma]=useState(null);
+  useEffect(()=>{
+    api(base+"ima/connection",{data:{}}).then(setIma).catch(()=>{});
+  },[id]);
   const item = list.find((row) => row.id === id);
   async function reload() {
     try {
@@ -616,6 +621,7 @@ export default function Knowledge({ api, locale, projects, onClose, initial }) {
             <Plus size={16} />
             {t("新建库", "New library")}
           </button>
+          {(ima?.enabled||ima?.revision)&&<button aria-current={id==="ima"} onClick={()=>{select("ima");setReference(null)}}>腾讯 ima</button>}
           {list.map((c) => (
             <button
               aria-current={id === c.id}
@@ -630,7 +636,9 @@ export default function Knowledge({ api, locale, projects, onClose, initial }) {
           ))}
         </nav>
         <div className="kb-body" key={id}>
-          {error ? (
+          {reference?.ima ? <ImaPreview api={api} reference={reference} t={t}/> :
+          id==="ima" && ima ? <ImaSettings api={api} t={t} initial={ima}/> :
+          error ? (
             <p role="alert">{t("读取失败", "Load failed")}</p>
           ) : reference ? (
             <KnowledgeReader reference={reference} api={api} t={t} back={() => setReference(null)} />

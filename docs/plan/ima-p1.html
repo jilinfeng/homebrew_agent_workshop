@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>腾讯 ima · P1 离线原型</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f6f5;color:#19342f;font:15px/1.65 system-ui,sans-serif}main{width:min(640px,94%);margin:6vh auto}header,footer,.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}article{background:white;border:1px solid #d8e2de;border-radius:20px;padding:clamp(20px,5vw,38px);box-shadow:0 10px 36px #16493709;margin:18px 0}h1{font-size:24px;margin:8px 0}small,p,footer{color:#526961;font-size:14px}button,input,select{font:inherit;border:1px solid #c9d8d2;border-radius:9px;color:inherit;background:white;padding:9px 14px;max-width:100%}button{cursor:pointer;font-weight:550}button:hover{background:#eaf4ef}button:disabled{opacity:.45;cursor:default}.primary{background:#08694f;color:white;border-color:#08694f}.primary:hover{background:#07533f}.link{padding:4px;background:transparent;border:0;color:#08694f}label{display:block;margin:16px 0 5px}input:not([type=checkbox]),select{width:100%}input[readonly],aside{background:#f4f7f6}input[type=checkbox]{accent-color:#08694f;width:17px;height:17px;vertical-align:middle;margin-right:8px}aside{padding:15px;border-radius:10px;margin:16px 0}hr{border:0;border-top:1px solid #e3eae6;margin:22px 0}.tag{background:#e1f3ea;color:#096448;padding:4px 10px;border-radius:6px;font-size:13px}.actions{margin-top:24px}mark{background:#ffe89a}button:focus-visible{outline:3px solid #7bc9af}
+</style>
+<main>
+<header><b>工作台　/　知识库</b><span class="tag">P1　离线演示</span></header>
+<article id="view" aria-live="polite"></article>
+<footer>仅使用示例数据，不连接 ima。<button class="link" data-go="reset">重新体验 ↻</button></footer>
+</main>
+<script>
+const view=document.querySelector('#view')
+const names=['巧房','研报订阅库']
+let saved=[],draft=[],folder='',pending='',selected=-1
+function button(go,text,style='link'){return '<button class="'+style+'" data-go="'+go+'">'+text+'</button>'}
+function show(html){view.innerHTML=html}
+function start(){
+  saved=[];folder='';selected=-1
+  show('<small>腾讯 ima　·　1 / 2</small><h1>绑定你的 ima 账号</h1><p>从 ima 官方配置页复制以下两项。工作台只发起只读请求。</p><label for="cid">Client ID</label><input id="cid" readonly value="demo-client"><label for="key">API Key</label><input id="key" readonly value="••••••••••••"><div class="row actions"><small>演示凭据已填好，请勿输入真实密钥。</small>'+button('manage','绑定并选库','primary')+'</div>')
+}
+function libraries(){
+  show('<small>腾讯 ima　·　已连接</small><h1>选择常用知识库</h1><p>默认查询整个库，随时可以更改。</p>'+names.map((n,i)=>'<hr><div class="row"><label style="margin:0"><input type="checkbox" data-id="'+i+'" '+(draft.includes(i)?'checked':'')+'>'+n+'</label>'+(i===0&&draft.includes(i)?button('folder',pending||'整库 · 选目录 ›'):'')+'</div>').join('')+'<hr><div class="row">'+button('disconnect','解绑账号')+button('save','完成','primary')+'</div>')
+  view.querySelector('[data-go=save]').disabled=!draft.length
+}
+function chat(){
+  show('<div class="row"><small>普通聊天　·　示例模型</small>'+button('manage','管理 ima')+'</div><h1>试一次知识库问答</h1><p>点击下方库名，仅本轮使用。</p><div class="row" style="justify-content:start">'+saved.map(i=>button('pick'+i,'ima · '+names[i]+(selected===i?' ×':''),selected===i?'primary':'')).join('')+'</div><aside>'+(selected===1?'有哪些东方明珠研报？':'核验的首页统计规则是什么？')+'</aside>'+(selected<0?'<small>尚未选择 ima，不会向外部知识库发送问题。</small>':'<b>'+names[selected]+' / '+(selected===0&&folder||'整库')+'</b><label for="term">发给 ima 的关键词</label><input maxlength="500" id="term" value="'+(selected===1?'东方明珠':'核验')+'"><p>只发送上面的关键词。可读片段交给当前示例模型。</p>')+'<div class="row actions"><small>本地资料 · 自动</small>'+button('send','发送示例问题','primary')+'</div>')
+  view.querySelector('[data-go=send]').disabled=selected<0
+}
+function answer(){
+  const restricted=selected===1
+  const term=view.querySelector('#term').value.trim()
+  if(!term)return
+  const matched=term===(restricted?'东方明珠':'核验')
+  selected=-1
+  show('<small>模拟结果 · '+(restricted?names[1]:names[0])+'</small>'+(!matched?'<h1>没有匹配的示例资料</h1>':restricted?'<h1>找到文件，原文受限</h1><p>ima 未开放原文，无法依据标题回答。</p><aside>东方明珠研究报告.pdf</aside>':'<h1>已读取原文</h1><p>示例规则按提交日期统计核验任务。[K1]</p><aside>'+button('preview','K1　首页统计说明.md　›')+'<div hidden id="excerpt"><hr><b>工作台预览 · 示例段落</b><p>按提交日期统计<mark>核验</mark>任务。</p></div></aside>')+'<p>本轮授权已结束。</p>'+button('chat','返回聊天','primary'))
+}
+view.onchange=e=>{if(e.target.dataset.id!==undefined){const i=Number(e.target.dataset.id);draft=e.target.checked?[...draft,i]:draft.filter(x=>x!==i);libraries()}}
+view.oninput=e=>{if(e.target.id==='term')view.querySelector('[data-go=send]').disabled=!e.target.value.trim()}
+view.onclick=e=>{
+ const go=e.target.dataset.go
+ if(!go)return
+ if(go==='reset')start()
+ if(go==='manage'){draft=[...saved];pending=folder;selected=-1;libraries()}
+ if(go==='folder')show('<small>巧房 · 可选设置</small><h1>选择读取范围</h1><p>ima 在整库搜索，工作台只读取所选目录及其子目录内的结果。</p><label for="range">示例目录</label><select id="range"><option value="">整个知识库</option><option>产品文档</option><option>产品文档 / 政府核验</option></select><div class="row actions">'+button('cancel','取消')+button('apply','使用此范围','primary')+'</div>')
+ if(go==='folder')view.querySelector('select').value=pending
+ if(go==='apply'){pending=view.querySelector('select').value;libraries()}
+ if(go==='cancel')libraries()
+ if(go==='save'){saved=[...draft];folder=saved.includes(0)?pending:'';chat()}
+ if(go.startsWith('pick')){const i=Number(go.slice(4));selected=selected===i?-1:i;chat()}
+ if(go==='send')answer()
+ if(go==='preview')view.querySelector('#excerpt').hidden=false
+ if(go==='chat')chat()
+ if(go==='disconnect')show('<h1>解绑 ima 账号？</h1><p>清除本地凭据与授权，取消尚未执行的外部查询。ima 里的文件会保留。</p><div class="row">'+button('cancel','取消')+button('reset','确认解绑','primary')+'</div>')
+}
+start()
+</script>
+</html>
