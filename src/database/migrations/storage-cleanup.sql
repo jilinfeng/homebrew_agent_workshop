@@ -11,6 +11,7 @@ CREATE TABLE workbench_resource.cleanups (
   version uuid NOT NULL, kind text NOT NULL, previewed timestamptz NOT NULL,
   digest text NOT NULL, status text NOT NULL DEFAULT 'pending',
   created_at timestamptz NOT NULL DEFAULT clock_timestamp(), finished_at timestamptz,
+  claim_xid xid8,
   removed int NOT NULL DEFAULT 0, bytes bigint NOT NULL DEFAULT 0
 );
 CREATE UNIQUE INDEX cleanup_pending ON workbench_resource.cleanups(workspace_id) WHERE status='pending';
@@ -95,7 +96,8 @@ BEGIN
     END IF;
   END IF;
   RETURN jsonb_build_object('version',cfg.version,'busy',busy,'cutoff',floor(extract(epoch FROM cutoff)*1000),
-    'refs',coalesce(refs,'[]'),'items',coalesce(candidates,'[]'));
+    'refs',coalesce(refs,'[]'),'items',coalesce(candidates,'[]'),
+    'fingerprint',encode(sha256(convert_to(jsonb_build_array(ws,category,cfg.version,candidates)::text,'UTF8')),'hex'));
 END $$;
 
 CREATE FUNCTION workbench_admin.cleanup_preview(tok text,ws uuid,category text,stamp timestamptz) RETURNS jsonb
@@ -123,6 +125,19 @@ BEGIN
   RETURN batch;
 END $$;
 
+-- Commit the file intent separately before unlink. A rollback cannot erase it.
+-- Updating the request audit avoids touching the batch row locked by claim_cleanup.
+CREATE FUNCTION workbench_scope.begin_file_cleanup(batch uuid) RETURNS boolean
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+BEGIN
+  UPDATE workbench_admin.audit a SET change_summary=a.change_summary || jsonb_build_object('started',clock_timestamp())
+    FROM workbench_resource.cleanups c
+    WHERE a.run_id=batch AND a.action='storageCleanup' AND NOT a.change_summary ? 'started'
+      AND c.id=batch AND c.workspace_id=a.workspace_id AND c.status='pending'
+      AND c.kind IN ('runtime','images','artifacts') AND c.previewed>clock_timestamp()-interval '10 minutes';
+  RETURN FOUND;
+END $$;
+
 -- The worker holds the batch row, retention version and storage lock until commit.
 CREATE FUNCTION workbench_scope.claim_cleanup() RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
@@ -131,6 +146,10 @@ BEGIN
   SELECT * INTO job FROM workbench_resource.cleanups WHERE status='pending'
     ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 1;
   IF NOT FOUND THEN RETURN NULL; END IF;
+  UPDATE workbench_resource.cleanups SET claim_xid=pg_current_xact_id() WHERE id=job.id;
+  IF EXISTS (SELECT FROM workbench_admin.audit WHERE run_id=job.id AND action='storageCleanup' AND change_summary ? 'started') THEN
+    RETURN to_jsonb(job) || '{"interrupted":true}'::jsonb;
+  END IF;
   PERFORM FROM workbench_resource.retention FOR SHARE;
   IF job.previewed > now()-interval '10 minutes'
     AND pg_try_advisory_xact_lock_shared(421809)
@@ -138,6 +157,8 @@ BEGIN
     IF job.kind='temporary' THEN
       BEGIN
         PERFORM FROM public.p1_sessions WHERE workspace_id=job.workspace_id AND temporary FOR UPDATE NOWAIT;
+        PERFORM FROM public.p1_runs r JOIN public.p1_sessions s ON s.id=r.session_id
+          WHERE s.workspace_id=job.workspace_id AND s.temporary FOR UPDATE OF r NOWAIT;
       EXCEPTION WHEN lock_not_available THEN
         RETURN to_jsonb(job) || jsonb_build_object('snapshot',NULL);
       END;
@@ -152,11 +173,16 @@ RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE job workbench_resource.cleanups; current_plan jsonb; affected int;
 BEGIN
   SELECT * INTO STRICT job FROM workbench_resource.cleanups WHERE id=batch AND status='pending' FOR UPDATE;
-  IF outcome NOT IN ('completed','stale','failed') THEN RAISE invalid_parameter_value; END IF;
+  IF job.claim_xid IS DISTINCT FROM pg_current_xact_id() THEN RAISE insufficient_privilege; END IF;
+  IF outcome NOT IN ('completed','stale','failed','interrupted') OR n NOT BETWEEN 0 AND 100 OR amount<0
+    THEN RAISE invalid_parameter_value; END IF;
   IF outcome='completed' AND job.kind IN ('temporary','traces','staging') THEN
     current_plan := workbench_resource.cleanup_snapshot(job.workspace_id,job.kind,job.previewed);
-    IF current_plan->'items' IS DISTINCT FROM manifest OR (current_plan->>'version')::uuid<>job.version
-      OR job.previewed<now()-interval '10 minutes' OR n NOT BETWEEN 1 AND 100 THEN RAISE serialization_failure; END IF;
+    IF (current_plan->>'busy')::boolean OR (current_plan->>'fingerprint') IS DISTINCT FROM job.digest
+      OR current_plan->'items' IS DISTINCT FROM manifest OR (current_plan->>'version')::uuid<>job.version
+      OR job.previewed<clock_timestamp()-interval '10 minutes' OR n NOT BETWEEN 1 AND 100
+      OR n<>least(100,jsonb_array_length(manifest))
+      OR amount IS DISTINCT FROM (SELECT sum((e->>'bytes')::bigint) FROM (SELECT e FROM jsonb_array_elements(manifest) e LIMIT 100) d) THEN RAISE serialization_failure; END IF;
     IF job.kind='temporary' THEN
       DELETE FROM public.p1_sessions WHERE workspace_id=job.workspace_id AND temporary
         AND id IN (SELECT (e->>'id')::uuid FROM jsonb_array_elements(manifest) e LIMIT 100);
@@ -182,8 +208,8 @@ REVOKE ALL ON FUNCTION workbench_resource.cleanup_snapshot(uuid,text,timestamptz
   workbench_admin.retention_settings(text,uuid,uuid,jsonb,text),
   workbench_admin.cleanup_preview(text,uuid,text,timestamptz),
   workbench_admin.queue_cleanup(text,uuid,uuid,uuid,text,timestamptz,text,text),
-  workbench_scope.claim_cleanup(),workbench_scope.finish_cleanup(uuid,text,jsonb,int,bigint) FROM PUBLIC;
+  workbench_scope.begin_file_cleanup(uuid),workbench_scope.claim_cleanup(),workbench_scope.finish_cleanup(uuid,text,jsonb,int,bigint) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION workbench_admin.retention_settings(text,uuid,uuid,jsonb,text),
   workbench_admin.cleanup_preview(text,uuid,text,timestamptz),
   workbench_admin.queue_cleanup(text,uuid,uuid,uuid,text,timestamptz,text,text) TO workbench_web;
-GRANT EXECUTE ON FUNCTION workbench_scope.claim_cleanup(),workbench_scope.finish_cleanup(uuid,text,jsonb,int,bigint) TO workbench_worker;
+GRANT EXECUTE ON FUNCTION workbench_scope.begin_file_cleanup(uuid),workbench_scope.claim_cleanup(),workbench_scope.finish_cleanup(uuid,text,jsonb,int,bigint) TO workbench_worker;

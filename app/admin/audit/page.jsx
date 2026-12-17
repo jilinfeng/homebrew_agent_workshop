@@ -33,7 +33,7 @@ function AuditTable({ items }) {
         {entry.action === "memoryTrial" && <span className="admin-cell-note">空闲 / 账号 / 范围（秒） {entry.changeSummary.idle} / {entry.changeSummary.account} / {entry.changeSummary.scope} · {trialLabels[entry.changeSummary.outcome] ?? entry.changeSummary.outcome ?? "等待处理"}</span>}
         {["storageCleanup","storageResult"].includes(entry.action) && <span className="admin-cell-note">
           {retentionKinds[entry.changeSummary.kind]} · 批次 {entry.runId?.slice(0,8)}
-          {entry.action === "storageResult" && <> · 已处理 {entry.changeSummary.removed} 项{entry.changeSummary.status==="stale" && " · 预览失效"}</>}
+          {entry.changeSummary.status === "interrupted" ? " · 执行中断，实际删除量未知" : entry.action === "storageResult" && <> · 已处理 {entry.changeSummary.removed} 项{entry.changeSummary.status==="stale" && " · 预览失效"}</>}
         </span>}
         {entry.changeSummary.tool && <span className="admin-cell-note">{entry.changeSummary.tool} · {entry.changeSummary.disabled ? "停用" : "启用"}</span>}
         {entry.changeSummary.afterVersion && <span className="admin-cell-note admin-id">{entry.changeSummary.provider && `${entry.changeSummary.provider} · `}{entry.changeSummary.afterVersion}</span>}

@@ -47,7 +47,7 @@ for i in {1..60};do
   if curl --noproxy '*' -fs "$BETTER_AUTH_URL/" >/dev/null; then break; fi
   sleep 0.5
 done
-if [[ "${1:-}" == --storage ]]; then node scripts/verify-storage.mjs; exit 0; fi
+if [[ "${1:-}" == --storage ]]; then STORAGE_TEST_DB="$db" node scripts/verify-storage.mjs; exit 0; fi
 workspace=$(node --input-type=module -e 'import {testApi} from "./scripts/w7/local-http.mjs";const api=await testApi();console.log((await api("workspace")).id)')
 printf 'synthetic-w7\n' | node src/database/setup.js import-model-credential "$workspace" qwen
 node scripts/w7/wiki.mjs

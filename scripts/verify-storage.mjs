@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
-import { spawn } from "node:child_process";
+import { createHash, randomUUID } from "node:crypto";
+import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import { withChrome } from "./chrome-session.mjs";
-import { access, mkdir, writeFile, utimes, symlink } from "node:fs/promises";
+import { readFile, unlink, access, mkdir, writeFile, utimes, symlink } from "node:fs/promises";
 import { join, dirname } from "node:path";
 import pg from "pg";
 import { processCleanup } from "../src/resources/cleanup.js";
@@ -123,6 +123,25 @@ try {
   await sql("INSERT INTO p5_chat_artifact_staging(id,workspace_id,run_id,session_id,operation_id,name,content,size,sha256,position,staged_at) VALUES(gen_random_uuid(),$1,$2,$3,'test','test.md','test',4,$4,0,$5)",[workspace,run,s,"a".repeat(64),old]);
   await check("staging");
   const [{id:ledger}] = await sql("INSERT INTO workbench_usage.ledger(workspace_id,run_type,run_id,operation_id,cycle,metric,state,charged_tokens,settled_at,context_trace) VALUES($1,'chat',$2,gen_random_uuid(),current_date,'model','settled',331,$3,'{}') RETURNING id",[workspace,run,old]);
+  // A worker may only finish a claim in its original transaction, and cannot
+  // substitute the latest rows for the approved preview after a change.
+  const tracePlan = await preview("traces");
+  await submit(tracePlan);
+  const finish = "SELECT workbench_scope.finish_cleanup($1,'completed',$2,1,$3)";
+  await assert.rejects(worker.query(finish,[tracePlan.id,"[]",0]),{code:"42501"});
+  await sql("UPDATE workbench_usage.ledger SET context_trace='{\"messages\":2}' WHERE id=$1",[ledger]);
+  const changed = await worker.connect();
+  try {
+    await changed.query("BEGIN");
+    const {rows:[{job}]} = await changed.query("SELECT workbench_scope.claim_cleanup() AS job");
+    const items = job.snapshot.items;
+    await assert.rejects(changed.query(finish,[job.id,JSON.stringify(items),items[0].bytes]),{code:"40001"});
+  } finally {
+    await changed.query("ROLLBACK");
+    changed.release();
+  }
+  await processCleanup(worker);
+  assert.equal((await latest()).status,"stale");
   await check("traces");
   assert.deepEqual(await sql("SELECT charged_tokens,context_trace FROM workbench_usage.ledger WHERE id=$1",[ledger]),[{charged_tokens:"331",context_trace:null}]);
   const oldRun=randomUUID(), memoryRun=randomUUID();
@@ -131,12 +150,60 @@ try {
     await sql("INSERT INTO p1_events(workspace_id,run_id,seq,payload) VALUES($1,$2,1,'{}')",[workspace,id]);
   }
   await sql("INSERT INTO p3_memories(workspace_id,kind,hash,evidence) VALUES($1,'fact',$2,ARRAY[$3::uuid])",[workspace,'e'.repeat(64),memoryRun]);
+  // Rehearse restoring the same synthetic database and both file categories
+  // into fresh destinations. The test harness owns the ephemeral container.
+  const container = process.env.STORAGE_TEST_DB;
+  assert.match(container,/^[a-f0-9]{64}$/);
+  const docker = (...args) => execFileSync("docker",["exec",container,...args]);
+  const orphan = await file("artifacts",workspace,run,randomUUID());
+  const obsolete = await file("pi",workspace,s,randomUUID(),"sessions","retired.jsonl");
+  const targets = [orphan,obsolete,shared,foreign,pinned,live];
+  const digest = async path => createHash("sha256").update(await readFile(path)).digest("hex");
+  const hashes = await Promise.all(targets.map(digest));
+  const backup = join(dirname(P1_DATA_DIR),"before.tar");
+  const restored = join(dirname(P1_DATA_DIR),"restored");
+  execFileSync("tar",["-cf",backup,"-C",P1_DATA_DIR,"."]);
+  docker("pg_dump","-U","postgres","-Fc","-f","/tmp/before.dump","postgres");
+  await check("artifacts");
+  await check("runtime");
+  await assert.rejects(access(orphan),{code:"ENOENT"});
+  await assert.rejects(access(obsolete),{code:"ENOENT"});
   await check("temporary");
+  await mkdir(restored);
+  execFileSync("tar",["-xf",backup,"-C",restored]);
+  assert.deepEqual(await Promise.all(targets.map(path=>digest(path.replace(P1_DATA_DIR,restored)))),hashes);
+  docker("createdb","-U","postgres","restore_test");
+  docker("pg_restore","-e","-U","postgres","-d","restore_test","/tmp/before.dump");
+  const counts = docker("psql","-XqAt","-U","postgres","-d","restore_test","-c",
+    `SELECT (SELECT count(*) FROM p1_sessions WHERE id='${temp}'),
+      (SELECT count(*) FROM p1_runs WHERE id='${oldRun}'),
+      (SELECT count(*) FROM p1_events WHERE run_id='${oldRun}'),
+      (SELECT charged_tokens FROM workbench_usage.ledger WHERE id='${ledger}')`);
+  assert.equal(counts.toString().trim(),"1|1|1|331");
+  console.log("Restored session, run, event, ledger and six file digests verified");
   assert.deepEqual(await sql("SELECT count(*) FROM p1_sessions WHERE id=ANY($1)",[[s,protectedTemp]]),[{count:"2"}]);
   assert.equal((await preview("temporary")).items.length,0);
   assert.equal((await sql("SELECT * FROM p1_events WHERE run_id=$1",[oldRun])).length,0);
   assert.equal((await sql("SELECT * FROM p3_memories WHERE evidence @> ARRAY[$1::uuid]",[memoryRun])).length,1);
-  assert.equal((await sql("SELECT * FROM workbench_admin.audit WHERE action='storageResult'")).length,8);
+  assert.equal((await sql("SELECT * FROM workbench_admin.audit WHERE action='storageResult'")).length,11);
+  // Simulate process loss after the first unlink and before the DB commit.
+  const lost = await file("chat-images",workspace,"0".repeat(64));
+  const kept = await file("chat-images",workspace,"1".repeat(64));
+  const pending = await preview("images");
+  assert.equal(pending.items.length,2);
+  await submit(pending);
+  const interruptedClient = await worker.connect();
+  await interruptedClient.query("BEGIN");
+  await interruptedClient.query("SELECT workbench_scope.claim_cleanup()");
+  await worker.query("SELECT workbench_scope.begin_file_cleanup($1)",[pending.id]);
+  await unlink(lost);
+  await interruptedClient.query("ROLLBACK");
+  interruptedClient.release();
+  await processCleanup(worker);
+  assert.equal((await latest()).status,"interrupted");
+  await access(kept);
+  await check("images");
+  console.log("Changed manifest, unclaimed finish and post-unlink interruption verified");
   const expired = await file("chat-images",workspace,"d".repeat(64));
   await submit(await preview("images"));
   await sql("UPDATE workbench_resource.cleanups SET previewed=now()-interval '11 minutes' WHERE status='pending'");

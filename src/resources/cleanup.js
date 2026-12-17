@@ -64,7 +64,7 @@ export async function cleanupPlan(workspace, kind, snapshot) {
     }
   }
   const selected = items.slice(0,100);
-  const digest = hash([workspace,kind,version,cutoff,selected.map(({id,revision,bytes})=>[id,revision,bytes])]);
+  const digest = !fileKinds.includes(kind) ? snapshot.fingerprint : hash([workspace,kind,version,cutoff,selected.map(({id,revision,bytes})=>[id,revision,bytes])]);
   return { selected, digest, more:items.length > 100, bytes:selected.reduce((sum,item)=>sum+item.bytes,0) };
 }
 
@@ -76,14 +76,23 @@ export async function processCleanup(pool = database()) {
     let removed = 0, bytes = 0;
     const finish = (outcome, manifest = []) => client.query(
       "SELECT workbench_scope.finish_cleanup($1,$2,$3,$4,$5)", [id,outcome,JSON.stringify(manifest),removed,bytes]);
+    if (job.interrupted) return finish("interrupted");
     if (!snapshot || snapshot.busy || snapshot.version !== job.version) return finish("stale");
     let plan;
     try {
       plan = await cleanupPlan(workspace,kind,snapshot);
       if (plan.digest !== job.digest || !plan.selected.length) return finish("stale");
       if (fileKinds.includes(kind)) {
+        // The second connection commits before any filesystem side effect. After
+        // a crash, a future claim must report uncertainty, never repeat unlink.
+        const { rows:[{started}] } = await pool.query(
+          "SELECT workbench_scope.begin_file_cleanup($1) AS started", [id]);
+        if (!started) return finish("stale");
         for (const item of plan.selected) {
-          if ((await identity(item.path))?.revision !== item.revision) return finish("stale");
+          // Abort if the storage lock was lost or the confirmation expired.
+          const { rows:[{valid}] } = await client.query(
+            "SELECT clock_timestamp() < $1::timestamptz + interval '10 minutes' AS valid", [job.previewed]);
+          if (!valid || (await identity(item.path))?.revision !== item.revision) return finish("stale");
           await unlink(item.path);
           removed++;
           bytes += item.bytes;

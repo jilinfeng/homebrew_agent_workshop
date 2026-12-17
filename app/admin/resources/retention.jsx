@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { retentionKinds, fileKinds } from "../../../src/resources/retention.js";
 import { size } from "../../storage-summary.jsx";
 
-const status = { pending:"等待执行", completed:"已完成", failed:"执行失败，请重新预览", stale:"条件已变化，请重新预览" };
+const status = { interrupted:"执行中断，实际删除量未知，请核对备份和当前存储", pending:"等待执行", completed:"已完成", failed:"执行失败，请重新预览", stale:"条件已变化，请重新预览" };
 const errors = {
   staleCleanup:"策略已更新、预览过期或已有批次执行中。请刷新并重新预览。",
   workspaceBusy:"工作区有未结束的运行或待交付内容，请稍后重试。",
@@ -127,7 +127,7 @@ export function Retention({ workspace, initial }) {
         <strong>最近清理批次</strong>
         <a href={"/admin/audit?workspace="+workspace}>查看审计记录</a>
         {settings.history.map(item => <p key={item.id}>
-          <code>{item.id.slice(0,8)}</code> · {new Date(item.created).toLocaleString("zh-CN")} · {retentionKinds[item.kind]} · {status[item.status]} · 已处理 {item.removed} 项（{size(item.bytes)}）
+          <code>{item.id.slice(0,8)}</code> · {new Date(item.created).toLocaleString("zh-CN")} · {retentionKinds[item.kind]} · {status[item.status]}{item.status !== "interrupted" && <> · 已处理 {item.removed} 项（{size(item.bytes)}）</>}
         </p>)}
       </div>}
     </>}
