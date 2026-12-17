@@ -2,7 +2,7 @@
 
 自托管的个人 AI 助手。每个普通账号有一个私有工作区，可以跨设备继续聊天、处理项目文件、让定时任务交付结果。管理员用独立账号配置模型、控制用量和排查运行问题。
 
-**[v0.8.7 存储管理](archive/0.8.7数据治理.md)** · [本地启动](#本地启动) · [生产部署与恢复](working/gitflow-and-deploy.md) · [v0.9.0 计划](plan/README.md#下一阶段落地计划) · [历史归档](archive/README.md)
+**[v0.9.0 外部能力](plan/0.9.0外部能力.md)** · [本地启动](#本地启动) · [生产部署与恢复](working/gitflow-and-deploy.md) · [工作台计划](plan/README.md#下一阶段落地计划) · [历史归档](archive/README.md)
 
 ## 用户端
 
@@ -10,9 +10,9 @@
 | --- | --- |
 | 继续对话、切换模型、发送截图 | [工作台](working/p1-workbench.md)支持搜索会话、流式回答和断线恢复。[图片输入](working/p1-workbench.md#聊天图片)支持粘贴、拖放和从文件选图。 |
 | 在项目里处理文件 | 左栏按项目浏览会话，另有最近会话。[项目文件与产物](working/p1-workbench.md#项目文件与产物版本)支持普通项目共享目录、Git 工作副本审阅、预览、下载和复用指定版本。 |
-| 离开网页后继续执行 | [定时任务](working/p2-automation.md)支持一次性、周期和立即运行。通过[飞书通知](working/p1-workbench.md#飞书通知)返回工作台，处理[人工确认](working/p1-workbench.md#聊天中的人工确认)或查看结果。 |
+| 离开网页后继续执行 | [定时任务](working/p2-automation.md)支持一次性、周期和立即运行。通过[飞书](working/p1-workbench.md#飞书通知)或 [Telegram](working/p1-workbench.md#telegram-通知)返回工作台，处理[人工确认](working/p1-workbench.md#聊天中的人工确认)或查看结果。 |
 | 复用技能、连接器和偏好 | [能力中心](working/p3-capabilities.md)管理技能版本和 Context7。[记忆](working/w6-memory.md)区分个人与项目，支持授权召回、自动整理、锁定、归档与遗忘。语义整理仍为试用功能。 |
-| 从资料中找依据 | [知识库](working/w7-knowledge.md)支持搜索原文、聊天引用、定时问答、全库盘点和可选的后台 Wiki。 |
+| 从资料中找依据 | [知识库](working/w7-knowledge.md)支持搜索原文、聊天引用、定时问答、全库盘点和可选的后台 Wiki。普通聊天可[按需查询腾讯 ima](working/w7-knowledge.md#绑定-ima)。 |
 
 ## 管理端
 
@@ -34,6 +34,7 @@
 
 | 版本 | 主要变化与记录 |
 | --- | --- |
+| [v0.9.0](plan/0.9.0外部能力.md) | 绑定腾讯 ima 查询原文，独立订阅飞书和 Telegram 通知。 |
 | [v0.8.7](archive/0.8.7数据治理.md) | 查看占用排行和个人用量，预览并手动清理过期数据。 |
 | [v0.8.6](archive/0.8.6上下文诊断完善.md) | 区分摘要与对话请求，追踪工具调用和压缩标题。[长会话验收](archive/086-context/README.md) |
 | [v0.8.5](working/p1-workbench.md#聊天输入框) | 调整知识库入口和临时会话菜单。 |
