@@ -46,7 +46,7 @@ LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
 BEGIN
   PERFORM workbench_admin.require_operator(session_token);
   RETURN QUERY SELECT c.revision,c.enabled,c.ciphertext FROM workbench_admin.credential_rows(target) c WHERE c.kind=provider
-    AND (provider<>'telegram' OR (workbench_config.effective(target)->'capabilities'->>'telegram')::boolean);
+    AND (provider NOT IN ('telegram','feishu') OR (workbench_config.effective(target)->'capabilities'->>provider)::boolean);
 END $$;
 
 CREATE OR REPLACE FUNCTION workbench_admin.audit_credential_test(session_token text, target uuid, provider text, version uuid, connected boolean)
@@ -154,6 +154,32 @@ LANGUAGE sql SET search_path=pg_catalog AS $$
     AND (workbench_config.effective(target)->'capabilities'->>c.channel)::boolean
   ON CONFLICT (workspace_id,channel,event_id) DO NOTHING
 $$;
+
+-- Closing a subscription is final for queued events, even if it is reopened
+-- before the next retry. In-flight requests retain their own settlement.
+CREATE FUNCTION workbench_notifications.stop_unsubscribed() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+BEGIN
+  UPDATE public.p5_notifications SET status='skipped',result_code='unsubscribed',
+    next_attempt_at=NULL,finished_at=clock_timestamp()
+  WHERE workspace_id=NEW.workspace_id AND channel=NEW.channel AND status IN ('pending','retrying')
+    AND NOT CASE event_type WHEN 'approval' THEN NEW.approvals WHEN 'failed' THEN NEW.failures ELSE NEW.completions END;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER stop_unsubscribed AFTER INSERT OR UPDATE ON public.p5_notification_settings
+  FOR EACH ROW EXECUTE FUNCTION workbench_notifications.stop_unsubscribed();
+
+CREATE FUNCTION workbench_notifications.stop_disabled() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+BEGIN
+  UPDATE public.p5_notifications SET status='skipped',result_code='destinationUnavailable',
+    next_attempt_at=NULL,finished_at=clock_timestamp()
+  WHERE (NEW.workspace_id IS NULL OR workspace_id=NEW.workspace_id) AND status IN ('pending','retrying')
+    AND NOT coalesce((NEW.document->'capabilities'->>channel)::boolean,NEW.workspace_id IS NOT NULL);
+  RETURN NEW;
+END $$;
+CREATE TRIGGER stop_disabled AFTER INSERT ON workbench_config.revisions
+  FOR EACH ROW EXECUTE FUNCTION workbench_notifications.stop_disabled();
 
 CREATE OR REPLACE FUNCTION workbench_scope.claim_notification(provider text) RETURNS SETOF public.p5_notifications
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$

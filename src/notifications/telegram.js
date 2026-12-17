@@ -19,12 +19,23 @@ export function telegramCredential(token, chatId) {
   return { token, chatId };
 }
 
+// Next and the Worker may install different global dispatchers. Route only
+// Telegram through the operator-configured proxy and never fall back to direct.
+let proxy;
+async function postTelegram(url, options) {
+  const address = process.env.TELEGRAM_HTTPS_PROXY;
+  if (!address) return fetch(url, options);
+  const { ProxyAgent, fetch: send } = await import("undici");
+  proxy ??= new ProxyAgent(address);
+  return send(url, { ...options, dispatcher: proxy });
+}
+
 export async function sendTelegram(credential, text) {
   const { token, chatId } = telegramCredential(credential.token, credential.chatId);
   // The URL contains the token. Never propagate fetch errors or provider messages.
   let response;
   try {
-    response = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+    response = await postTelegram(`https://api.telegram.org/bot${token}/sendMessage`, {
       method: "POST",
       cache: "no-store",
       redirect: "error",

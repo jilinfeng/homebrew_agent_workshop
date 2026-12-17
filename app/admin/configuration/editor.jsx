@@ -335,7 +335,7 @@ function CredentialEditor({ workspace, kind, status }) {
   async function test() {
     setBusy(true);
     setNotice("");
-    try { await post(`${endpoint}/test`, {}); setNotice("连接测试成功。"); router.refresh(); }
+    try { await post(`${endpoint}/test`, { expectedVersion: status.revision }); setNotice("连接测试成功。"); router.refresh(); }
     catch (error) { setNotice(error.message); }
     finally { setBusy(false); }
   }

@@ -27,6 +27,12 @@ export async function changeCredential({ token }, workspace, kind, input) {
   if (!connectionKinds.includes(kind) || !["bind", "rotate", "enable", "disable", "revoke"].includes(action)) {
     throw new RequestError("invalidCredential", 400);
   }
+  const reason = checkedReason(input.reason);
+  if (["feishu", "telegram"].includes(kind) &&
+      (/open\.feishu\.cn\/open-apis\/bot|\d{4,}:[a-zA-Z0-9_-]{30,}/i.test(reason) ||
+        [credential, secret].some(value => typeof value === "string" && value.length >= 8 && reason.includes(value)))) {
+    throw new RequestError("invalidCredential", 400);
+  }
   let encrypted = null;
   if (action === "bind" || action === "rotate") {
     let value = credential;
@@ -38,15 +44,17 @@ export async function changeCredential({ token }, workspace, kind, input) {
     encrypted = encryptCredential(binding(workspace, kind), value);
   }
   const { rows: [{ result }] } = await database().query("SELECT workbench_admin.change_credential($1,$2,$3,$4,$5,$6,$7) AS result",
-    [token, workspace, kind, optionalVersion(input.expectedVersion), action, encrypted, checkedReason(input.reason)]);
+    [token, workspace, kind, optionalVersion(input.expectedVersion), action, encrypted, reason]);
   if (result.error) throw new RequestError(result.error, result.error === "staleConfiguration" ? 409 : result.error === "notFound" ? 404 : 400);
   return result;
 }
 
-export async function testCredential({ token }, workspace, kind) {
+export async function testCredential({ token }, workspace, kind, input) {
   if (!connectionKinds.includes(kind)) throw new RequestError("notFound", 404);
   const { rows: [row] } = await database().query("SELECT * FROM workbench_admin.credential_for_test($1,$2,$3)", [token, workspace, kind]);
   if (!row?.enabled || !row.ciphertext) throw new RequestError("connectionDisabled", 409);
+  if (["feishu", "telegram"].includes(kind) && input?.expectedVersion !== row.revision)
+    throw new RequestError("staleConfiguration", 409);
   let connected = false;
   try {
     const key = decryptCredential(binding(workspace, kind), row.ciphertext);

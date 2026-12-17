@@ -57,7 +57,7 @@ export async function testNotifications({ http, json, chat, chatRun, eventually,
     assert.deepEqual((await json(endpoint, ownerA)).preferences,
       { approvals: true, failures: true, completions: false, connected: true });
     assert.deepEqual(await history(ownerB), []);
-    assert.ok((await json(`${credentials}/feishu/test`, { ...admin, data: {} })).ok);
+    assert.ok((await json(`${credentials}/feishu/test`, { ...admin, data: { expectedVersion: binding.revision } })).ok);
     assert.ok((await records()).some(({ text, signed }) => signed && text.includes("连接测试")));
     assert.ok((await json(`/api/admin/audit?workspace=${a.workspaceId}`, admin)).items.some(({ action, result, changeSummary }) =>
       action === "credential_test" && result === "succeeded" && changeSummary.provider === "feishu"));

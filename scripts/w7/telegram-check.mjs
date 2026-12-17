@@ -41,9 +41,10 @@ const bind = {
   credential: token,
   chatId: "-100123456",
 };
-const config = async (enabled) => {
+const config = async (enabled, feishu = true) => {
   const state = await admin("configuration");
   state.document.capabilities.telegram = enabled;
+  state.document.capabilities.feishu = feishu;
   await admin("configuration", {
     reason: "Synthetic test",
     document: state.document,
@@ -66,6 +67,7 @@ const delivery = async (id, channel, status) =>
     if (row && ["sent", "failed", "unknown", "skipped"].includes(row.status)) assert.fail(JSON.stringify(row));
   });
 try {
+  await admin(tg, { ...bind, reason: token }, 400);
   const bound = await admin(tg, bind);
   assert(!JSON.stringify(await admin(credentials)).includes(token));
   assert(
@@ -76,10 +78,10 @@ try {
   assert.equal((await admin(credentials)).telegram.verified, false);
   const subscription = { ...preferences, channel: "telegram", revision: bound.revision };
   await api("notifications", subscription, 409);
-  await admin(tg + "/test", {}, 409);
+  await admin(tg + "/test", { expectedVersion: bound.revision }, 409);
   await config(true);
   await api("notifications", subscription, 409);
-  await admin(tg + "/test", {});
+  await admin(tg + "/test", { expectedVersion: bound.revision });
   assert.equal((await admin(credentials)).telegram.verified, true);
   assert.deepEqual((await get()).telegram, {
     revision: bound.revision,
@@ -89,10 +91,16 @@ try {
   });
   await enqueue("chat", "failed");
   assert.equal((await get()).notifications.length, 0);
-  await admin(credentials + "/feishu", {
+  const feishu = await admin(credentials + "/feishu", {
     ...bind,
     credential: "https://open.feishu.cn/open-apis/bot/v2/hook/" + randomUUID(),
   });
+  const feishuTest = credentials + "/feishu/test";
+  await admin(feishuTest, { expectedVersion: randomUUID() }, 409);
+  await config(true, false);
+  await admin(feishuTest, { expectedVersion: feishu.revision }, 409);
+  await config(true);
+  await admin(feishuTest, { expectedVersion: feishu.revision });
   await api("notifications", preferences);
   await api("notifications", subscription);
   const id = await enqueue("automation", "failed");
@@ -173,17 +181,30 @@ try {
   const solo = await enqueue("chat", "failed");
   await delivery(solo, "feishu", "sent");
   assert(!(await get()).notifications.some((x) => x.run_id === solo && x.channel === "telegram"));
+  async function hold(event) {
+    const run = randomUUID();
+    await sql(`INSERT INTO p5_notifications(workspace_id,channel,destination_revision,kind,run_id,event_id,event_type,next_attempt_at)
+      VALUES($1,'telegram',$2,'chat',$3,$4,'completed',now()+interval '1 day')`, [w, bound.revision, run, event]);
+    return run;
+  }
+  const unsubscribed = await hold("unsubscribe");
+  await api("notifications", { ...subscription, completions: false });
+  await api("notifications", subscription);
+  assert.equal((await delivery(unsubscribed, "telegram", "skipped")).result_code, "unsubscribed");
+  const disabled = await hold("disabled");
   await config(false);
   assert.equal((await get()).telegram.revision, null);
   await config(true);
+  assert.equal((await delivery(disabled, "telegram", "skipped")).result_code, "destinationUnavailable");
   const held = randomUUID();
   await sql(
     `INSERT INTO p5_notifications(workspace_id,channel,destination_revision,kind,run_id,event_id,event_type,next_attempt_at)
    VALUES($1,'telegram',$2,'chat',$3,'old-target','completed',now()+interval '1 day')`,
     [w, bound.revision, held],
   );
-  await admin(tg, { ...bind, action: "rotate", expectedVersion: bound.revision });
-  await admin(tg + "/test", {});
+  const rotated = await admin(tg, { ...bind, action: "rotate", expectedVersion: bound.revision });
+  await admin(tg + "/test", { expectedVersion: bound.revision }, 409);
+  await admin(tg + "/test", { expectedVersion: rotated.revision });
   await api("notifications", subscription, 409);
   await sql("UPDATE p5_notifications SET next_attempt_at=now() WHERE run_id=$1", [held]);
   assert.equal((await delivery(held, "telegram", "skipped")).result_code, "destinationUnavailable");

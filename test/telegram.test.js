@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { sendTelegram, telegramCredential } from "../src/notifications/telegram.js";
 
+delete process.env.TELEGRAM_HTTPS_PROXY;
 const token = "123456:" + "A".repeat(35);
 const target = telegramCredential(token, "-123456");
 
@@ -54,4 +55,26 @@ test("Telegram respects retry hints and never retries ambiguous POSTs or leaks t
       return true;
     });
   }
+});
+
+test("Telegram proxy is used without direct fallback or token disclosure to CONNECT", async (t) => {
+  const { createServer } = await import("node:http");
+  const { once } = await import("node:events");
+  const server = createServer();
+  const targets = [];
+  server.on("connect", (request, socket) => {
+    targets.push(request.url);
+    socket.end("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n");
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => {
+    delete process.env.TELEGRAM_HTTPS_PROXY;
+    server.close();
+  });
+  process.env.TELEGRAM_HTTPS_PROXY = "http://127.0.0.1:" + server.address().port;
+  const direct = t.mock.method(globalThis, "fetch", assert.fail);
+  await assert.rejects(sendTelegram(target, "example"), /connectionFailed/);
+  assert.equal(direct.mock.callCount(), 0);
+  assert.deepEqual(targets, ["api.telegram.org:443"]);
 });
