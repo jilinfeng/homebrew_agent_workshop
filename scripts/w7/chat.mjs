@@ -379,6 +379,27 @@ async function verifyTrace(runId) {
   assert.equal(login.status, 200);
   const cookie = login.headers.getSetCookie().map(s => s.split(";")[0]).join("; ");
   traceCookie = cookie;
+  const storage = await api("workbench/storage");
+  assert.ok(storage.indexed > 0 && storage.runs > 0 && storage.traces > 0);
+  assert.equal(storage.quota, storage.bytes + storage.indexed);
+  assert.equal(storage.total, storage.quota + storage.records + storage.pi);
+  assert.ok(Object.values(storage).every(n => n === null || Number.isSafeInteger(n)));
+  await api("workbench/storage?workspace=" + randomUUID(), undefined, 400);
+  assert.equal((await fetch(origin + "/api/workbench/storage")).status, 401);
+  const resource = await fetch(origin + "/api/admin/resources?workspace=" + workspace, { headers: { cookie } });
+  assert.equal(resource.status, 200);
+  assert.deepEqual((await resource.json()).storage, storage);
+  const ranking = origin + "/admin/resources?storage=1";
+  assert.equal((await fetch(ranking, { redirect:"manual", headers:{cookie:ordinary} })).status, 307);
+  const report = await (await fetch(ranking, { headers:{cookie} })).text();
+  assert.match(report, /工作区占用排行/);
+  assert.ok(report.includes("owner-a@example.test") && report.includes("知识库索引"));
+  assert.doesNotMatch(report, /冷链如何处理|service\.md/);
+  const inventory = "SELECT * FROM workbench_admin.storage_inventory($1,$2)";
+  for (const args of [[null,null], [null,workspace], ["invalid",null]]) {
+    await assert.rejects(owner.query(inventory,args), { code:"42501" });
+  }
+  console.log("Storage totals, personal scope, admin ranking and unauthenticated denial verified");
   const link = origin + "/admin/runs?workspace=" + workspace + "&kind=chat&run=" + runId;
   const page = await fetch(link, { headers: { cookie } });
   assert.equal(page.status, 200);

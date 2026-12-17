@@ -1,3 +1,4 @@
+import Storage from "./storage.jsx";
 import { headers } from "next/headers";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
@@ -27,7 +28,7 @@ function Occupancy({ workspace, policy }) {
   const entries = workspace ? [
     ["工作区并发", counts.active, effective.concurrency, "并发已满，新运行排队"],
     ["工作区排队", counts.waiting, effective.queue, "队列已满，新运行会被拒绝"],
-    ["工作区存储（字节）", storage.bytes, effective.storageBytes, "存储已满，暂停新增写入"],
+    ["工作区存储（字节）", storage.quota, effective.storageBytes, "存储已满，暂停新增写入"],
   ] : [];
   entries.push(
     ["全局并发", counts.globalActive, effective.globalConcurrency, "并发已满，新运行排队"],
@@ -63,6 +64,7 @@ export default async function ResourcesPage({ searchParams }) {
       </form>}
       <Occupancy workspace={workspace} policy={policy} />
     </section>
+    <Storage session={session} storage={policy.storage} scan={(await searchParams).storage === "1"} />
     <QuotaForm key={`${workspace}/${policy.version}/${policy.platformVersion}`} workspace={workspace} policy={policy} />
     <section className="admin-panel admin-usage-budget" aria-label="最近触顶">
       <h2>最近触顶</h2>

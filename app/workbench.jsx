@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { StorageSummary } from "./storage-summary.jsx";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
@@ -241,10 +242,21 @@ function statusLabel(copy, error) {
 
 const workspaceFileUrl = (name) => "/api/workbench/files?name=" + encodeURIComponent(name);
 
-function FilesDialog({ copy, onClose, api, onUse, disabled }) {
+function FilesDialog({ locale, copy, onClose, api, onUse, disabled }) {
   const [preview, setPreview] = useState(null);
   const dialog = useRef(null);
   const [files, setFiles] = useState([]);
+  const [storage, setStorage] = useState(null);
+  const [refresh, setRefresh] = useState(0);
+  const zh = locale === "zh-CN";
+  useEffect(() => {
+    const controller = new AbortController();
+    setStorage(null);
+    api("/api/workbench/storage", { signal: controller.signal })
+      .then(data => { if (!controller.signal.aborted) setStorage(data); })
+      .catch(() => { if (!controller.signal.aborted) setStorage(false); });
+    return () => controller.abort();
+  }, [refresh]);
   const [notice, setNotice] = useState(null);
   const [uploading, setUploading] = useState(false);
   useEffect(() => {
@@ -268,6 +280,7 @@ function FilesDialog({ copy, onClose, api, onUse, disabled }) {
       await api(workspaceFileUrl(file.name), {
         method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: file,
       });
+      setRefresh(n => n + 1);
       setFiles(await api("/api/workbench/files"));
     } catch (error) {
       setNotice(["http413", "tooLarge"].includes(error.message) ? "uploadTooLarge" : error.message);
@@ -284,6 +297,13 @@ function FilesDialog({ copy, onClose, api, onUse, disabled }) {
           <button type="button" className="icon-button dialog-close" aria-label={copy.closeFiles} onClick={onClose}><X size={19} /></button>
         </div>
         <div className="dialog-results">
+          <div className="personal-storage">
+            <button className="artifact-action" type="button" disabled={storage === null || uploading}
+              onClick={() => setRefresh(n => n + 1)}>{zh ? "刷新统计" : "Refresh usage"}</button>
+            <strong>{zh ? "我的存储空间" : "My storage"}</strong>
+            {storage ? <StorageSummary data={storage} zh={zh}/> :
+              <p role="status">{storage === null ? (zh ? "统计中…" : "Loading…") : (zh ? "统计暂不可用" : "Usage unavailable")}</p>}
+          </div>
           <label className="file-picker">{copy.uploadFile}
             <input aria-label={copy.uploadFile} type="file" onChange={upload} disabled={uploading} />
           </label>
@@ -1074,7 +1094,7 @@ function PersonalWorkbench({ workspaceId, chatSandbox, locale, toggleLanguage, e
       {searchOpen && <SearchDialog api={api} onClose={() => setSearchOpen(false)} onSelect={selectChat} locale={locale} copy={copy} />}
       {knowledge && <Knowledge api={api} projects={projectDirectory.items} locale={locale}
         initial={knowledge.document_id ? knowledge : null} onClose={() => setKnowledge(null)} />}
-      {filesOpen && <FilesDialog api={api} copy={copy} disabled={busy} onUse={useImage} onClose={() => setFilesOpen(false)} />}
+      {filesOpen && <FilesDialog locale={locale} api={api} copy={copy} disabled={busy} onUse={useImage} onClose={() => setFilesOpen(false)} />}
       {drawer.open && <ProjectFilesDrawer key={`${activeId ?? "new"}/${project?.id ?? ""}`}
         api={api} locale={locale} project={project} chat={current}
         busy={busy} onUseImage={useImage}
