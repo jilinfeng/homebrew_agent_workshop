@@ -72,6 +72,7 @@ def launch_args(token, input_dir, file, args, runtime, baseline=False, outside="
         env["P3_RUN_CPUS"] = f'{limit_value(limits, "cpuMillis", 1000, 100, 8000) / 1000:.3f}'
         env["P3_RUN_MEMORY"] = f'{limit_value(limits, "memoryMiB", 512 if output else 256, 64, 8192)}m'
         env["P3_RUN_PIDS"] = str(limit_value(limits, "pids", 128 if output else 64, 16, 1024))
+    inner = ["--", "/opt/workbench/launch", "/usr/local/bin/node", file]
     if output:
         env["P5_RUN_OUTPUT"] = str(output)
         if work:
@@ -84,10 +85,10 @@ def launch_args(token, input_dir, file, args, runtime, baseline=False, outside="
                         "--bind", "/run-output/tmp", "/tmp"]
         if (pathlib.Path(input_dir) / "memory").is_dir():
             sandbox_args += ["--ro-bind", "/input/memory", "/memory"]
-        sandbox_args += ["--bind", "/run-output/output", "/output", "--", "/usr/local/bin/node", file]
+        sandbox_args += ["--bind", "/run-output/output", "/output", *inner]
         service = "chat"
     else:
-        sandbox_args = [file] if baseline else ["--", "/usr/local/bin/node", file]
+        sandbox_args = [file] if baseline else inner
         service = "baseline" if baseline else "sandbox"
     cleanup = shlex.quote(f"exec {shlex.quote(DOCKER)} rm --force {token} >/dev/null")
     launch = [
@@ -233,6 +234,19 @@ def put(path, message):
         temporary.unlink(missing_ok=True)
 
 
+def respond(request, response, answer):
+    for delay in (0, .15):
+        if delay:
+            time.sleep(delay)
+        try:
+            if request.exists():
+                put(response, answer)
+            return
+        except OSError as error:
+            print(f"sandbox-response-error {response.name}: {error}", flush=True)
+    # The dispatcher can still report failure without repeating the operation.
+
+
 def read(path, limit=420000):
     descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     with os.fdopen(descriptor, "rb") as stream:
@@ -288,14 +302,66 @@ def handle(request, response):
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
         pass
     finally:
-        if request.exists():
-            put(response, answer)
+        respond(request, response, answer)
 
 
 def expired(path, max_age=90000):
     try:
         return now() - path.stat().st_mtime * 1000 > max_age
     except FileNotFoundError:
+        return False
+
+
+def finish_jobs(jobs):
+    for key, job in list(jobs.items()):
+        if job.done():
+            del jobs[key]
+            try:
+                job.result()
+            except Exception as error:  # noqa: BLE001 - isolate each failed future
+                print(f"sandbox-job-error {key}: {type(error).__name__}: {error}", flush=True)
+
+
+def pending_requests(spool, pattern, prefix=""):
+    max_age = 320000 if prefix == "chat-" else 90000
+    requests, responses = spool / (prefix + "requests"), spool / (prefix + "responses")
+    try:
+        for response in responses.iterdir():
+            if pattern.fullmatch(response.name) and expired(response):
+                response.unlink(missing_ok=True)
+        for request in sorted(requests.iterdir()):
+            source = request.with_suffix(".json" if request.suffix == ".cancel" else "")
+            if request.suffix in (".claimed", ".tmp", ".cancel") and pattern.fullmatch(source.name):
+                orphan = expired(request, max_age) if request.suffix == ".tmp" else not source.exists()
+                if orphan:
+                    request.unlink(missing_ok=True)
+                continue
+            token = pattern.fullmatch(request.name)
+            if not token:
+                continue
+            if expired(request, max_age):
+                request.unlink(missing_ok=True)
+            else:
+                yield token, request, responses / request.name
+    except OSError as error:
+        print(f"sandbox-spool-error {requests}: {error}", flush=True)
+
+
+def claim_request(request, response, failure):
+    # Only the dispatcher holding supervisor.lock calls this, with no active job
+    # for this token. Never run an effect again after a lost response or restart.
+    claim = request.with_suffix(".json.claimed")
+    try:
+        if response.exists():
+            return False
+        try:
+            claim.touch(mode=0o600, exist_ok=False)
+        except FileExistsError:
+            put(response, {"status": failure})
+            return False
+        return True
+    except OSError as error:
+        print(f"sandbox-claim-error {request.name}: {error}", flush=True)
         return False
 
 
@@ -322,6 +388,16 @@ def stop_chat(run, session):
             project.close()
 
 
+def retire_chat(run, sessions, closed):
+    # A failed stop leaves the session quarantined until close or a later sweep.
+    closed[run] = now()
+    try:
+        stop_chat(run, sessions.get(run))
+        sessions.pop(run, None)
+    except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+        print(f"sandbox-stop-error {run}: {error}", flush=True)
+
+
 def project_storage(staging, workspace, run, work=None):
     folder, _, _ = staging.locations(workspace, run)
     root = os.environ.get("P5_WORKSPACE_HOST_ROOT")
@@ -337,7 +413,7 @@ def send_chat(process, request, payload, deadline):
     os.set_blocking(fd, False)
     while pending:
         if not request.exists() or request.with_suffix(".cancel").exists():
-            raise RuntimeError("Sandbox request cancelled")
+            raise WriteStopped("cancelled")
         remaining = deadline - now()
         if remaining <= 0:
             raise TimeoutError("Sandbox input timed out")
@@ -349,10 +425,18 @@ def send_chat(process, request, payload, deadline):
             continue
 
 
-def chat_reply(process, request, seconds):
+class WriteStopped(RuntimeError):
+    pass
+
+
+def chat_reply(process, request, seconds, check_write=None):
     deadline = time.monotonic() + seconds
     received = bytearray()
-    while time.monotonic() < deadline and request.exists() and not request.with_suffix(".cancel").exists():
+    while time.monotonic() < deadline:
+        if check_write:
+            check_write()
+        elif not request.exists() or request.with_suffix(".cancel").exists():
+            break
         if not select.select([process.stdout], [], [], .15)[0]:
             continue
         block = os.read(process.stdout.fileno(), 65536)
@@ -366,6 +450,8 @@ def chat_reply(process, request, seconds):
             if isinstance(result, dict):
                 return result
             break
+    if check_write:
+        check_write()
     raise RuntimeError("Sandbox exchange did not complete")
 
 
@@ -445,7 +531,7 @@ def handle_chat(run, request, response, sessions, closed, staging):
             sessions.pop(run, None)
             answer = {"status": "closed"}
             return
-        if operation == "resume":
+        if operation == "resume" and run not in sessions:
             closed.pop(run, None)
         if run in closed:
             return
@@ -505,6 +591,17 @@ def handle_chat(run, request, response, sessions, closed, staging):
         available = storage_value(payload, "storageAvailable")
         payload.pop("storageAvailable", None)
         deadline = min(run_deadline, data["expiresAt"], payload.pop("writeDeadline", run_deadline))
+        cancellation = request.with_suffix(".cancel")
+
+        def check_write():
+            if now() >= deadline:
+                raise WriteStopped("timeout")
+            if cancellation.exists() or not request.exists():
+                raise WriteStopped("cancelled")
+            return True
+
+        if project_write:
+            check_write()
         remaining = deadline - now()
         if remaining <= 0:
             raise TimeoutError("Chat expired before tool execution")
@@ -514,8 +611,15 @@ def handle_chat(run, request, response, sessions, closed, staging):
             wait_ms = bash_ms + 5000
             oom, pids = pressure(group)
         reply_deadline = min(deadline, now() + wait_ms)
-        send_chat(process, request, payload, reply_deadline)
-        result = chat_reply(process, request, (reply_deadline - now()) / 1000)
+        try:
+            send_chat(process, request, payload, reply_deadline)
+        except TimeoutError:
+            if project_write:
+                check_write()
+            raise
+        result = chat_reply(process, request, (reply_deadline - now()) / 1000, check_write if project_write else None)
+        if project_write:
+            check_write()
         if operation == "bash" and not result.get("timedOut"):
             current_oom, current_pids = pressure(group)
             if current_oom > oom:
@@ -527,11 +631,17 @@ def handle_chat(run, request, response, sessions, closed, staging):
             if command([DOCKER, "pause", name]).returncode:
                 raise RuntimeError("Could not suspend project writes for promotion")
             try:
+                check_write()
                 if result["status"] == "ok":
-                    status = project.promote(available, lambda: request.exists() and not request.with_suffix(".cancel").exists() and now() < deadline)
+                    status = project.promote(available, check_write)
+                    if status == "ok":
+                        # The directory exchange may have committed. A later cancellation
+                        # or failure to resume the container cannot reverse that result.
+                        answer = result
                 else:
                     status = result["status"]
                 if status in RECOVERABLE_LIMITS:
+                    check_write()
                     project.restore()
             except ValueError:
                 status = "workDirectoryChanged"
@@ -541,57 +651,41 @@ def handle_chat(run, request, response, sessions, closed, staging):
             if status != "ok":
                 answer = {"status": status}
                 if status not in RECOVERABLE_LIMITS:
-                    closed[run] = now()
-                    stop_chat(run, sessions.get(run))
-                    sessions.pop(run, None)
+                    retire_chat(run, sessions, closed)
                 return
         answer = result
+    except WriteStopped as stopped:
+        # Promotion has unwound without exchanging directories. Quarantine this
+        # session before releasing the caller's storage lock. The run stays in
+        # jobs until teardown finishes, so even close/resume must wait for it.
+        closed[run] = now()
+        answer = None
+        try:
+            respond(request, response, {"status": str(stopped)})
+        finally:
+            retire_chat(run, sessions, closed)
     except StagingFull as error:
         answer = {"status": error.status}
     except (OSError, ValueError, KeyError, TypeError, RuntimeError, subprocess.SubprocessError) as error:
-        if run_deadline is not None and now() >= run_deadline:
+        if answer["status"] == "unavailable" and run_deadline is not None and now() >= run_deadline:
             answer = {"status": "timeout"}
-        elif started is not None and memory_exceeded(chat_name(run), started):
+        elif answer["status"] == "unavailable" and started is not None and memory_exceeded(chat_name(run), started):
             answer = {"status": "resourceMemoryFull"}
         print(f"chat-sandbox-error run={run} operation={operation}: {type(error).__name__}: {error}", flush=True)
-        closed[run] = now()
-        try:
-            stop_chat(run, sessions.get(run))
-            sessions.pop(run, None)
-        except (OSError, RuntimeError, subprocess.SubprocessError):
-            pass
+        retire_chat(run, sessions, closed)
     finally:
-        if request.exists():
-            put(response, answer)
+        if answer is not None:
+            respond(request, response, answer)
 
 
 def dispatch_chat(spool, executor, jobs, sessions, closed, staging):
-    for run, job in list(jobs.items()):
-        if job.done():
-            job.result()
-            del jobs[run]
+    finish_jobs(jobs)
     for run, stamp in list(closed.items()):
         if now() - stamp > 240000 and run not in jobs and run not in sessions:
             del closed[run]
-    for response in (spool / "chat-responses").iterdir():
-        if CHAT_TOKEN.fullmatch(response.name) and expired(response):
-            response.unlink(missing_ok=True)
-    for request in sorted((spool / "chat-requests").iterdir()):
-        if request.suffix in (".tmp", ".cancel") and CHAT_TOKEN.fullmatch(
-                request.name.removesuffix(".tmp") if request.suffix == ".tmp" else request.stem + ".json"):
-            if expired(request, 320000):
-                request.unlink(missing_ok=True)
-            continue
-        token = CHAT_TOKEN.fullmatch(request.name)
-        if not token:
-            continue
-        response = spool / "chat-responses" / request.name
+    for token, request, response in pending_requests(spool, CHAT_TOKEN, "chat-"):
         run = token[1]
-        if run in jobs or response.exists():
-            continue
-        if expired(request, 320000):
-            request.unlink(missing_ok=True)
-        elif len(jobs) < 4:
+        if run not in jobs and len(jobs) < 4 and claim_request(request, response, "unavailable"):
             jobs[run] = executor.submit(handle_chat, run, request, response, sessions, closed, staging)
     for run, (process, *_) in list(sessions.items()):
         if process.poll() is not None and run not in jobs and len(jobs) < 4:
@@ -659,6 +753,20 @@ def verify_chat(staging):
     print("chat-sandbox-ready network=none root=read-only pause-resume=ok read=ok write=ok edit=ok bash=ok", flush=True)
 
 
+def sweep_staging(staging, jobs, sessions):
+    for workspace, expired_run in staging.expired():
+        if not ID.fullmatch(expired_run):
+            continue
+        token = uuid.UUID(expired_run).hex
+        if token not in jobs and token not in sessions:
+            try:
+                stop_chat(token, None)
+                project_storage(staging, workspace, expired_run).close()
+                staging.discard(workspace, expired_run)
+            except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
+                print(f"sandbox-discard-error {token}: {error}", flush=True)
+
+
 def serve_locked(spool):
     for name in ("requests", "responses", "chat-requests", "chat-responses"):
         (spool / name).mkdir(mode=0o700, exist_ok=True)
@@ -683,46 +791,36 @@ def serve_locked(spool):
         try:
             while True:
                 if now() >= heartbeat:
-                    put(ready, {"protocol": PROTOCOL, "chatProtocol": CHAT_PROTOCOL if chat_ready else None, "at": now()})
+                    try:
+                        put(ready, {"protocol": PROTOCOL, "chatProtocol": CHAT_PROTOCOL if chat_ready else None, "at": now()})
+                    except OSError as error:
+                        print(f"sandbox-heartbeat-error: {error}", flush=True)
                     heartbeat = now() + 350
                 if staging:
                     dispatch_chat(spool, chat_worker, jobs, sessions, closed, staging)
                     if now() >= sweep:
-                        for workspace, expired_run in staging.expired():
-                            if not ID.fullmatch(expired_run):
-                                continue
-                            token = uuid.UUID(expired_run).hex
-                            if token not in jobs and token not in sessions:
-                                try:
-                                    stop_chat(token, None)
-                                    project_storage(staging, workspace, expired_run).close()
-                                    staging.discard(workspace, expired_run)
-                                except (OSError, RuntimeError, ValueError, subprocess.SubprocessError):
-                                    pass
+                        try:
+                            sweep_staging(staging, jobs, sessions)
+                        except OSError as error:
+                            print(f"sandbox-sweep-error: {error}", flush=True)
                         sweep = now() + 60000
-                for request, job in list(script_jobs.items()):
-                    if job.done():
-                        job.result()
-                        del script_jobs[request]
-                for response in (spool / "responses").iterdir():
-                    if TOKEN.fullmatch(response.name) and expired(response):
-                        response.unlink(missing_ok=True)
-                for request in sorted((spool / "requests").iterdir()):
-                    if not TOKEN.fullmatch(request.name) or request in script_jobs:
-                        continue
-                    response = spool / "responses" / request.name
-                    if response.exists():
-                        continue
-                    if expired(request):
-                        request.unlink(missing_ok=True)
-                    elif len(script_jobs) < MAX_SCRIPT_SLOTS:
+                finish_jobs(script_jobs)
+                for _, request, response in pending_requests(spool, TOKEN):
+                    if (request not in script_jobs and len(script_jobs) < MAX_SCRIPT_SLOTS
+                            and claim_request(request, response, "failed")):
                         script_jobs[request] = worker.submit(handle, request, response)
                 time.sleep(.08)
         finally:
-            ready.unlink(missing_ok=True)
+            try:
+                ready.unlink(missing_ok=True)
+            except OSError as error:
+                print(f"sandbox-heartbeat-cleanup-error: {error}", flush=True)
             chat_worker.shutdown(wait=True, cancel_futures=True)
             for run, session in list(sessions.items()):
-                stop_chat(run, session)
+                try:
+                    stop_chat(run, session)
+                except Exception as error:  # noqa: BLE001 - finish stopping the other sessions
+                    print(f"sandbox-stop-error {run}: {type(error).__name__}: {error}", flush=True)
 
 
 def serve(spool):

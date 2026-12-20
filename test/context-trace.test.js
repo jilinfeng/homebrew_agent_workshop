@@ -3,6 +3,71 @@ import assert from "node:assert/strict";
 import { failureReason, knowledgeTrace, memoryTrace, payloadTrace } from "../src/usage/context-trace.js";
 import { createUsageMeter } from "../src/usage/runtime.js";
 
+function failingSettlement({ recoveryOffline = false } = {}) {
+  const writes = [];
+  const attempts = [];
+  const recovered = [];
+  const meter = createUsageMeter({ async query(sql, params) {
+    if (sql.includes("reserve_usage")) return { rows: [{ reservation: { id: "ticket", maxTokens: 10 } }] };
+    if (sql.includes("start_usage")) return { rows: [{ started: true }] };
+    if (sql.includes("settle_")) {
+      attempts.push(params);
+      throw new Error("settlement interrupted");
+    }
+    if (sql.includes("recover_usage_ticket")) {
+      recovered.push(params);
+      if (recoveryOffline) throw new Error("database unavailable");
+    }
+    if (sql.includes("record_context")) writes.push(params[1]);
+  } }, "chat", { id: "run" });
+  return { meter, writes, attempts, recovered };
+}
+
+test("failed settlement retains the original tool exception, records diagnostics and blocks more usage", async () => {
+  const { meter, writes, attempts, recovered } = failingSettlement();
+  const original = new Error("original timeout");
+  await assert.rejects(meter.tool("read", "op", async () => { throw original; }), error => error === original);
+  assert.equal(attempts.length, 1);
+  assert.deepEqual(recovered, [["ticket", "chat", "run", null, null, null, null, null, null]]);
+  assert.deepEqual(writes.map(w => w.failure), ["timeout"]);
+  assert.throws(() => meter.check(), /usageUnavailable/);
+  await assert.rejects(meter.tool("read", "next", () => assert.fail()), /usageUnavailable/);
+  const success = failingSettlement();
+  await assert.rejects(success.meter.tool("read", "op", async () => 42), /usageUnavailable/);
+  assert.deepEqual(success.writes.map(w => w.failure), ["failed"]);
+  const offline = failingSettlement({ recoveryOffline: true });
+  await assert.rejects(offline.meter.tool("read", "op", async () => { throw original; }), error => error === original);
+  assert.deepEqual(offline.writes.map(w => w.failure), ["timeout"]);
+  assert.throws(() => offline.meter.check(), /usageUnavailable/);
+});
+
+test("model settlement is attempted once, including terminal error events, thrown errors and cancellation", async () => {
+  for (const type of ["throw", "abort", "error", "done"]) {
+    const { meter, writes, attempts, recovered } = failingSettlement();
+    const controller = new AbortController();
+    const source = async function* (_, context, options) {
+      await options.transformHeaders({});
+      if (type === "abort") controller.abort();
+      if (type === "abort" || type === "throw") throw new Error("original timeout");
+      if (type === "error") yield { type, error: { stopReason: "error", errorMessage: "original timeout" } };
+      if (type === "done") yield { type, message: { content: [], usage: { totalTokens: 4, input: 3, output: 1 } } };
+    };
+    const prepare = (context, model, observe) => { observe("memo", "tip"); return context; };
+    const stream = meter.modelStream(source, { input: ["text"], maxTokens: 10 }, { messages: [] },
+      { signal: controller.signal }, undefined, prepare);
+    const events = await Array.fromAsync(stream);
+    assert.equal(events.length, 1);
+    assert.equal(events[0].error.errorMessage, type === "done" ? "usageUnavailable" : "original timeout");
+    assert.equal(events[0].error.stopReason, type === "abort" ? "aborted" : "error");
+    assert.equal(attempts.length, 1);
+    assert.deepEqual(recovered, [["ticket", "chat", "run", ...attempts[0].slice(4)]]);
+    assert.equal(recovered[0][3], 4);
+    assert.equal(attempts[0][1], type === "done" ? 4 : null);
+    assert.deepEqual(writes.map(w => w.failure), [type === "abort" ? "aborted" : type === "done" ? "failed" : "timeout"]);
+    assert.throws(() => meter.check(), /usageUnavailable/);
+  }
+});
+
 test("wire roles are disjoint and images and secrets stay out of snapshots", () => {
   const trace = payloadTrace({ messages: [
     {role:"developer", content:"abcd私密规则"},

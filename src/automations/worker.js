@@ -18,6 +18,7 @@ import { commitArtifacts } from "../workbench/artifacts/artifacts.js";
 import { checkProjectRoot, getProject, initializeProjectChat } from "../workbench/projects/projects.js";
 
 const active = ["queued", "running", "publishing"];
+const deferredRetrySeconds = [2, 4, 8];
 
 async function withRunLock(id, operation) {
   const client = await database().connect();
@@ -50,6 +51,7 @@ async function withRunLock(id, operation) {
 function finish(client, id, status, error = null, scriptExitCode = null, preserveDelivery = false) {
   return client.query(`
     UPDATE p2_runs SET status = $2, error = $3, finished_at = clock_timestamp(),
+      deferred_failures = 0, deferred_retry_at = NULL,
       script_exit_code = coalesce($4, script_exit_code), artifact_delivery = CASE WHEN $5 THEN artifact_delivery END
     WHERE id = $1 AND status IN ('queued', 'running', 'publishing')
   `, [id, status, error, scriptExitCode, preserveDelivery]);
@@ -136,11 +138,39 @@ async function processRun(id, signal, recoverOnly = false, deferred = false) {
   if (!workspaceId) return;
   let result;
   const acquired = await withRunLock(id, async (lock, disconnected) => {
-    result = await withDatabaseScope({ workspaceId }, () =>
-      processScopedRun(scopedLockedConnection(lock), id, AbortSignal.any([signal, disconnected]), recoverOnly));
+    result = await withDatabaseScope({ workspaceId }, async () => {
+      const client = scopedLockedConnection(lock);
+      const attempt = AbortSignal.any([signal, disconnected]);
+      try {
+        return await processScopedRun(client, id, attempt, recoverOnly);
+      } catch (error) {
+        // Record the next attempt before releasing the run lock. A resource wait
+        // returns "deferred" normally and does not consume this retry budget.
+        if (deferred && !attempt.aborted) await deferFailure(client, id);
+        throw error;
+      }
+    });
   });
   if (!acquired && !recoverOnly && !deferred) throw new Error("Briefing already has an active worker");
   return acquired && result !== "deferred";
+}
+
+function deferFailure(client, id) {
+  return transaction(client, async (connection) => {
+    const { rows: [run] } = await connection.query(`
+      SELECT status, cancel_requested, deferred_failures FROM p2_runs
+      WHERE id=$1 AND resource_deferred AND execution_id IS NULL FOR UPDATE`, [id]);
+    if (!run || !active.includes(run.status)) return;
+    if (run.cancel_requested) return finish(connection, id, "cancelled", "stopped");
+    const delay = deferredRetrySeconds[run.deferred_failures];
+    if (delay === undefined) {
+      const publishing = run.status === "publishing";
+      return finish(connection, id, "failed", publishing ? "publishFailed" : "deliveryFailed", null, publishing);
+    }
+    await connection.query(`
+      UPDATE p2_runs SET deferred_failures=deferred_failures+1,
+        deferred_retry_at=clock_timestamp()+make_interval(secs => $2) WHERE id=$1`, [id, delay]);
+  });
 }
 
 async function claimResource(connection, run) {
@@ -153,8 +183,10 @@ async function claimResource(connection, run) {
 
 async function processScopedRun(client, id, signal, recoverOnly) {
   let { rows: [run] } = await client.query(`
-    SELECT * FROM p2_runs WHERE id = $1`, [id]);
+    SELECT *, deferred_retry_at > clock_timestamp() AS backing_off FROM p2_runs WHERE id = $1`, [id]);
   if (!run || !active.includes(run.status) || run.execution_id) return;
+  // Another worker may have processed a candidate since the poll.
+  if (run.backing_off && !run.cancel_requested) return "deferred";
   await recoverRunUsage(client, "automation", run.id);
   if (run.cancel_requested) return finish(client, id, "cancelled", "stopped");
   if (run.kb_scope || run.project_id || run.input_artifacts.length) {
@@ -276,9 +308,14 @@ export async function startAutomationWorker(signal) {
       deferredCycle = (async () => {
         const { rows } = await database().query("SELECT id FROM workbench_scope.deferred_automations()");
         for (const { id } of rows) {
-          if (signal.aborted || await processRun(id, signal, false, true)) break;
+          if (signal.aborted) break;
+          try {
+            if (await processRun(id, signal, false, true)) break;
+          } catch (error) {
+            console.error("Automation deferred run error", id, error.code || error.name);
+          }
         }
-      })().catch((error) => console.error("Automation deferred run error", error.code || error.name))
+      })().catch((error) => console.error("Automation deferred poll error", error.code || error.name))
         .finally(() => { deferredCycle = undefined; });
     }, 1000);
     const timer = setInterval(() => {

@@ -4,6 +4,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends libreoffice-imp
 COPY requirements.txt /opt/parser/
 RUN pip install --no-cache-dir -r /opt/parser/requirements.txt && python -c 'from rapidocr import RapidOCR; RapidOCR()' && install -d -o 1000 -g 1000 -m 0700 /run/parser
 WORKDIR /opt/parser
-COPY *.py ./
+COPY parse.py server.py ./
 USER 1000:1000
 ENTRYPOINT ["python", "-I", "server.py"]

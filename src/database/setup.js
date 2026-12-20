@@ -264,6 +264,12 @@ try {
       if (!applied.has("ima.sql")) await applyMigration(client, "ima.sql", "./migrations/ima.sql");
       if (!applied.has("chat-sandbox-limits.sql")) await applyMigration(client, "chat-sandbox-limits.sql", "./migrations/chat-sandbox-limits.sql");
       if (!applied.has("telegram.sql")) await applyMigration(client, "telegram.sql", "./migrations/telegram.sql");
+      if (!applied.has("automation-deferred-retries.sql")) {
+        await applyMigration(client, "automation-deferred-retries.sql", "./migrations/automation-deferred-retries.sql");
+      }
+      if (!applied.has("context-settlement-failure.sql")) {
+        await applyMigration(client, "context-settlement-failure.sql", "./migrations/context-settlement-failure.sql");
+      }
       // PgBoss keeps queue metadata separate from tenant data. Only Worker consumes jobs.
       await client.query(`
         GRANT USAGE ON SCHEMA pgboss TO workbench_web, workbench_worker;
