@@ -4,6 +4,7 @@ import concurrent.futures
 import hashlib
 import json
 import os
+import stat
 import sys
 import tempfile
 import time
@@ -182,8 +183,45 @@ def check_blocked_input():
         req.unlink()
 
 
+def check_project_isolation():
+    with Run(project=True) as run:
+        settings = host.command(
+            [host.DOCKER, "inspect", "-f", "{{.AppArmorProfile}} {{.Path}}", run.name]
+        )
+        assert settings.stdout.strip() == "bwrap /usr/bin/bwrap", settings.stdout
+        assert host.command(["systemctl", "--user", "is-active", run.name + ".service"]).returncode == 0
+        scratch = run.sessions[run.id.hex][2]
+        fs = os.statvfs(scratch.mount)
+        assert scratch.mount.is_mount() and fs.f_flag & os.ST_NOEXEC
+        assert 0 < fs.f_blocks * fs.f_frsize <= scratch.capacity and 0 < fs.f_files < 26000
+        assert scratch.max_bytes == 1024**3
+        run.ok("""python3 - <<'PYTHON'
+import errno, os, socket
+for operation in (lambda: socket.socket(socket.AF_NETLINK, socket.SOCK_RAW, 0),
+                  lambda: os.setresuid(os.getuid(), os.getuid(), os.getuid())):
+    try:
+        operation()
+    except OSError as error:
+        assert error.errno == errno.EPERM
+    else:
+        raise AssertionError("Inner seccomp filter missing")
+PYTHON""")
+        run.ok("set -e; chmod 0777 /work; mkdir -p sub/ro; echo content > sub/ro/f; "
+               "chmod 0777 sub; chmod 0444 sub/ro/f; chmod 0555 sub/ro")
+        for name in ("", "sub", "sub/ro"):
+            assert stat.S_IMODE((run.work / name).stat().st_mode) == 0o700
+        assert stat.S_IMODE((run.work / "sub/ro/f").stat().st_mode) == 0o600
+        result = run.bash("mkdir -p extra/ro; echo over > extra/ro/f; chmod 0555 extra/ro", available=0)
+        assert result["status"] == "resourceStorageFull", result
+        run.ok("test ! -e extra && echo restored > sub/ro/g")
+        assert (run.work / "sub/ro/g").read_text().strip() == "restored"
+    assert not scratch.mount.is_mount() and not scratch.image.exists()
+    print("systemd, AppArmor, inner seccomp, bounded FUSE and permission recovery OK")
+
+
 def exercise():
     check_blocked_input()
+    check_project_isolation()
     with Run() as a, Run(project=True) as b:
         a.ok("echo private > /tmp/private-a")
         b.ok("test ! -e /tmp/private-a && echo private > /tmp/private-b")
@@ -283,7 +321,9 @@ PYTHON""")
             result["status"] == "timeout" or result.get("timedOut")
         ), result
     with Run(project=True) as a:
-        a.bash("sleep 15; echo later > late", cancel=True)
+        start = time.monotonic()
+        result = a.bash("sleep 15; echo later > late", cancel=True)
+        assert result["status"] == "cancelled" and time.monotonic() - start < 10, result
         assert not (a.work / "late").exists() and not a.sessions
     with Run() as a:
         assert a.bash("exit 23")["exitCode"] == 23

@@ -72,6 +72,7 @@ def launch_args(token, input_dir, file, args, runtime, baseline=False, outside="
         env["P3_RUN_CPUS"] = f'{limit_value(limits, "cpuMillis", 1000, 100, 8000) / 1000:.3f}'
         env["P3_RUN_MEMORY"] = f'{limit_value(limits, "memoryMiB", 512 if output else 256, 64, 8192)}m'
         env["P3_RUN_PIDS"] = str(limit_value(limits, "pids", 128 if output else 64, 16, 1024))
+    inner = ["--", "/opt/workbench/launch", "/usr/local/bin/node", file]
     if output:
         env["P5_RUN_OUTPUT"] = str(output)
         if work:
@@ -84,10 +85,10 @@ def launch_args(token, input_dir, file, args, runtime, baseline=False, outside="
                         "--bind", "/run-output/tmp", "/tmp"]
         if (pathlib.Path(input_dir) / "memory").is_dir():
             sandbox_args += ["--ro-bind", "/input/memory", "/memory"]
-        sandbox_args += ["--bind", "/run-output/output", "/output", "--", "/usr/local/bin/node", file]
+        sandbox_args += ["--bind", "/run-output/output", "/output", *inner]
         service = "chat"
     else:
-        sandbox_args = [file] if baseline else ["--", "/usr/local/bin/node", file]
+        sandbox_args = [file] if baseline else inner
         service = "baseline" if baseline else "sandbox"
     cleanup = shlex.quote(f"exec {shlex.quote(DOCKER)} rm --force {token} >/dev/null")
     launch = [

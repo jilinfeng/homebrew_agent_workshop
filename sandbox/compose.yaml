@@ -33,8 +33,8 @@ services:
       - apparmor=bwrap
       - seccomp=${P3_SECCOMP:?Set the path to the Bubblewrap seccomp profile}
     entrypoint:
-      - /bin/sh
-      - /opt/launch.sh
+      # AppArmor requires bwrap to create namespaces before the first exec.
+      - /usr/bin/bwrap
       - --unshare-user
       - --unshare-pid
       - --clearenv
@@ -62,7 +62,7 @@ services:
       - --ro-bind
       - /opt/workbench
       - /opt/workbench
-    command: ["--", "/usr/local/bin/node", "/opt/workbench/text-summary.mjs"]
+    command: ["--", "/opt/workbench/launch", "/usr/local/bin/node", "/opt/workbench/text-summary.mjs"]
   chat:
     <<: *isolated
     volumes:
@@ -79,7 +79,7 @@ services:
         source: ${P5_RUN_WORK:-/dev/null}
         target: /run-work
         bind: {create_host_path: false}
-    command: ["--tmpfs", "/work", "--bind", "/run-output", "/output", "--", "/usr/local/bin/node", "/opt/workbench/chat.mjs"]
+    command: ["--tmpfs", "/work", "--bind", "/run-output", "/output", "--", "/opt/workbench/launch", "/usr/local/bin/node", "/opt/workbench/chat.mjs"]
   baseline:
     <<: *sandbox
     profiles: [benchmark]

@@ -110,7 +110,7 @@ PC 管理端的「平台设置 → 用量与默认预算」按工作区、月份
 
 - Linux x86_64 宿主机继续使用 UID 1000 的 systemd 用户服务、cgroup v2 和 Bubblewrap AppArmor 规则。安装 `fuse2fs`，确认 `mke2fs`、`fusermount3` 和 `/dev/fuse` 可用，在 `/etc/fuse.conf` 启用 `user_allow_other`。每轮聊天默认共享 128 MiB、4,096 inode 的独立临时文件系统。发布前按[沙箱验收记录](sandbox.md)检查镜像、配额和宿主机余量。
 - 项目 `/work` 始终使用独立的 ext2 镜像，最多发布 25,000 个目录项。工作区未设置存储上限时，允许在原大小基础上增加 1 GiB，镜像额外预留目录、数据块和文件系统开销。每次发布将目录权限收紧为 `0700`，普通文件为 `0600`，原本所有者可执行的文件为 `0700`。
-- 升级时一并更新宿主监督程序、Worker 和沙箱镜像。镜像构建阶段为目标架构生成内层 seccomp 过滤器，Bubblewrap 初始化后再加载。运行 `python3 sandbox/supervisor.py --verify` 检查隔离和子进程启动。项目写入取消通过独立的 `.cancel` 文件通知，Worker 在收到放弃发布或已提交的确认前保留存储锁。监督程序无响应时仍以请求期限兜底，Bash 按配置的超时加 10 秒，其他操作最多 25 秒。
+- 升级时一并更新宿主监督程序、Worker 和沙箱镜像。镜像构建阶段为目标架构生成内层 seccomp 过滤器，容器直接启动 Bubblewrap 以匹配宿主 AppArmor 规则，完成命名空间初始化后由只读启动器加载过滤器，再执行 Node。运行 `python3 sandbox/supervisor.py --verify` 检查隔离和子进程启动。项目写入取消通过独立的 `.cancel` 文件通知，Worker 在收到放弃发布或已提交的确认前保留存储锁。监督程序无响应时仍以请求期限兜底，Bash 按配置的超时加 10 秒，其他操作最多 25 秒。
 - 给宿主监督程序设置 `P3_RUNNER_IMAGE` 为本次发布的沙箱镜像，`P5_WORKSPACE_HOST_ROOT` 为此次部署实际挂载的 `workspace-data` 卷在 Docker 主机上的路径，`P5_ARTIFACT_STAGING_DIR` 为与 `spool/` 同级、由监督账号持有的 `0700` 暂存目录。命名卷路径用 `docker volume inspect` 获取。
 - 有多个 systemd drop-in 时，核对最终生效的镜像和卷路径。重载并启动用户服务后，确认 `spool/ready.json` 的心跳持续更新且包含本次发布对应的聊天协议版本（沙箱加强要求 `chatProtocol=7`，主管进程、Worker 和镜像需同步更新，登记脚本协议为 `protocol=3`）。开通原入口前，通过本机私有入口验证登录、真实模型聊天、项目文件逐层浏览和预览、产物下载和一次性登记脚本。 [P5 复验与生产记录](../archive/分阶段执行清单.md#v030-生产发布)
 
