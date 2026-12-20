@@ -407,6 +407,7 @@ async function runJob(lock, run, releaseSession) {
     const candidates = knowledge.strict ? [] : sandbox ? chatSandboxTools({
       run, client, signal, review, imported, memory, timeLeft: () => Math.max(1, timeLeft - (performance.now() - startedAt)),
       prepareWork: () => prepareProjectWork(client, run),
+      onStop: () => abort.abort("stopped"),
       onQueue: (sandboxState) => appendRunEvent(client, run.id, { sandboxState }, { unlessCancelled: true }),
     }) : [...workspaceTools(run.workspace_id, save), artifactTool(artifacts, signal)];
     async function withProjectToolLock(tool, operation) {
@@ -637,7 +638,10 @@ async function runJob(lock, run, releaseSession) {
   }
   if (writeError) throw writeError;
   if (!signal.aborted) await flush();
-  failure = signal.aborted ? signal.reason : usageMeter.failure?.message ?? failure;
+  if (signal.aborted) failure = signal.reason;
+  else if (usageMeter.failure?.message !== "usageUnavailable" || !failure || failure === "unavailable") {
+    failure = usageMeter.failure?.message ?? failure;
+  }
   if (!failure && !manager?.getSessionFile()) failure = "incomplete";
   const stats = turnUsage();
   if (failure) {

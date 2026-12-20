@@ -38,7 +38,7 @@ async function message(path, limit = maxMessage) {
   }
 }
 
-async function exchange(runId, operation, payload, signal, timeoutMs = 25000) {
+async function exchange(runId, operation, payload, signal, timeoutMs = 25000, checkWrite) {
   const spool = process.env.P3_SANDBOX_SPOOL;
   if (!spool || !uuid.test(runId)) throw new RequestError("chatSandboxUnavailable", 503);
   const token = `${runId.replaceAll("-", "")}.${randomUUID().replaceAll("-", "")}.json`;
@@ -46,27 +46,37 @@ async function exchange(runId, operation, payload, signal, timeoutMs = 25000) {
   const response = join(spool, "chat-responses", token);
   const temporary = request + ".tmp";
   const cancellation = request.replace(/\.json$/, ".cancel");
-  const projectWrite = payload?.writeDeadline !== undefined;
-  let cancelled = false;
   const expiresAt = Date.now() + timeoutMs;
   const envelope = JSON.stringify({ protocol, expiresAt, operation, payload });
   if (Buffer.byteLength(envelope) > maxMessage) throw new RequestError("fileTooLarge", 400);
   try {
     signal?.throwIfAborted();
     await writeFile(temporary, envelope, { flag: "wx", mode: 0o600 });
+    signal?.throwIfAborted();
     await rename(temporary, request);
+    let nextCheck = Date.now() + 200;
+    let cancelling = false;
+    let notified = false;
     while (Date.now() < expiresAt) {
-      // For project writes keep the quota lock until the host acknowledges cancellation.
-      if (projectWrite && signal?.aborted && !cancelled) {
-        await writeFile(cancellation, "", { mode: 0o600 });
-        cancelled = true;
-      }
-      if (!projectWrite) signal?.throwIfAborted();
+      if (!checkWrite) signal?.throwIfAborted();
       const data = await message(response).catch((error) => {
         if (error.code !== "ENOENT") throw error;
       });
       if (data) return data;
-      await delay(100, undefined, { signal: projectWrite ? undefined : signal });
+      if (checkWrite && !notified) {
+        // Keep the request and transaction alive until the supervisor has
+        // ruled out promotion or confirmed an already committed change.
+        cancelling ||= signal.aborted || Date.now() >= payload.writeDeadline;
+        if (!cancelling && Date.now() >= nextCheck) {
+          cancelling = !await checkWrite().catch(() => false);
+          nextCheck = Date.now() + 200;
+        }
+        if (cancelling) {
+          notified = await writeFile(cancellation, "", { flag: "wx", mode: 0o600 })
+            .then(() => true, (error) => error.code === "EEXIST");
+        }
+      }
+      await delay(100, undefined, { signal: checkWrite ? undefined : signal });
     }
     throw new Error("Sandbox response expired");
   } catch {
@@ -75,8 +85,10 @@ async function exchange(runId, operation, payload, signal, timeoutMs = 25000) {
     // A request still on disk with no response can be picked up by the supervisor.
     const removed = await unlink(request).then(() => true, ({ code }) => code === "ENOENT");
     await unlink(temporary).catch(() => {});
-    if (cancelled) await unlink(cancellation).catch(() => {});
-    if (removed) await unlink(response).catch(() => {});
+    if (removed) {
+      if (checkWrite) await unlink(cancellation).catch(() => {});
+      await unlink(response).catch(() => {});
+    }
   }
 }
 
@@ -96,18 +108,22 @@ export async function cleanupChatSandbox({ id, workspace_id: workspace }) {
   }
 }
 
-export function chatSandboxTools({ run, client, signal, onQueue, prepareWork, memory, imported = new Map(), review = {}, timeLeft }) {
+export function chatSandboxTools({ run, client, signal, onQueue, onStop, prepareWork, memory, imported = new Map(), review = {}, timeLeft }) {
   const workspace = run.workspace_id;
   let ready = false;
   let unusable = false;
   let tail = Promise.resolve();
 
-  async function authorize(connection = client) {
-    signal.throwIfAborted();
+  async function allowed(connection) {
     const { rows: [state] } = await connection.query(`
       SELECT status = 'running' AND NOT cancel_requested AS allowed
       FROM p1_runs WHERE id = $1`, [run.id]);
-    if (!state?.allowed) throw new RequestError("chatSandboxUnauthorized", 403);
+    return Boolean(state?.allowed);
+  }
+
+  async function authorize(connection = client) {
+    signal.throwIfAborted();
+    if (!await allowed(connection)) throw new RequestError("chatSandboxUnauthorized", 403);
   }
 
   async function start() {
@@ -167,9 +183,9 @@ export function chatSandboxTools({ run, client, signal, onQueue, prepareWork, me
     await start();
     await authorize();
     const modifying = run.project_id && ["write", "edit", "import", "bash"].includes(operation);
-    const send = (payload) => {
+    const send = (payload, checkWrite) => {
       const wait = operation === "bash" ? (run.limits.bashSeconds + 10) * 1000 : 25000;
-      return exchange(run.id, operation, payload, signal, Math.min(wait, Math.floor(timeLeft())));
+      return exchange(run.id, operation, payload, signal, Math.min(wait, Math.floor(timeLeft()) + (checkWrite ? 1000 : 0)), checkWrite);
     };
     let result;
     try {
@@ -177,16 +193,25 @@ export function chatSandboxTools({ run, client, signal, onQueue, prepareWork, me
         await authorize(connection);
         const limit = await lockStorage(connection, workspace);
         const storageAvailable = limit == null ? null : Math.max(0, limit - (await workspaceStorage(workspace)).bytes);
-        signal.throwIfAborted();
-        // Wait for the local supervisor to acknowledge promotion before releasing the storage lock.
+        await authorize(connection);
+        // The regular poll queues behind this transaction. READ COMMITTED lets
+        // us observe cancellation here without borrowing another pool connection.
         return send({ ...args, storageAvailable,
-          writeDeadline: Date.now() + Math.floor(timeLeft()) });
+          writeDeadline: Date.now() + Math.floor(timeLeft()) }, async () => {
+          if (await allowed(connection)) return true;
+          onStop?.();
+          return false;
+        });
       }) : await send(args);
     } catch (error) {
       // The host may already have executed the command when the response was lost.
       unusable = true;
       if (error instanceof RequestError) throw error;
       throw new RequestError("chatSandboxUnavailable", 503);
+    }
+    if (result.status === "cancelled") {
+      unusable = true;
+      throw new RequestError(signal.reason === "timeout" ? "timeout" : "stopped", 409);
     }
     if (["workDirectoryChanged", "timeout", "resourceMemoryFull"].includes(result.status)) {
       unusable = true;

@@ -63,7 +63,27 @@ async function testLedger({ json, report, setBudget, b }) {
     const start = () => invoke(0, "SELECT workbench_scope.start_usage($1,'chat',$2) AS result", [replacement.id, targets[0].run]);
     assert.equal(await start(), true);
     assert.equal(await start(), false);
-    await invoke(0, "SELECT workbench_scope.recover_usage('chat',$1)", [targets[0].run]);
+    // Recover one operation in a delegated automation, leaving its sibling untouched.
+    const sibling = await invoke(1, "SELECT workbench_scope.reserve_usage('chat',$1,$2,'tool','qwen','read',0,0) AS result",
+      [targets[0].run, randomUUID()]);
+    const recover = (id, run, scope) => invoke(0,
+      "SELECT workbench_scope.recover_usage_ticket($1,'chat',$2,10,20,0,0,false,9)", [id, run], scope);
+    const ledger = async id => (await owner.query(
+      "SELECT state,context_trace,memory_usage,charged_tokens FROM workbench_usage.ledger WHERE id=$1", [id])).rows[0];
+    await recover(replacement.id, targets[1].run);
+    await recover(replacement.id, targets[0].run, b.workspaceId);
+    assert.equal((await ledger(replacement.id)).state, "started");
+    await recover(replacement.id, targets[0].run);
+    assert.equal((await ledger(sibling.id)).state, "reserved");
+    await recover(sibling.id, targets[0].run);
+    assert.equal((await ledger(sibling.id)).state, "released");
+    const failure = { stage: "sent", failure: "network" };
+    await invoke(0, "SELECT workbench_scope.record_context($1,$2)", [replacement.id, failure]);
+    const recovered = await ledger(replacement.id);
+    assert.equal(recovered.state, "settled");
+    assert.deepEqual(recovered.context_trace, failure);
+    assert.equal(recovered.memory_usage.injectedBytes, 10);
+    assert.equal(recovered.memory_usage.estimatedTokens, 9);
     await invoke(1, "SELECT workbench_scope.settle_usage($1,1,NULL,'completed')", [replacement.id]);
     const { items, summary } = await report({ workspace, run: automation, kind: "automation" });
     assert.equal(summary.modelCalls, 1);
@@ -83,6 +103,10 @@ async function testLedger({ json, report, setBudget, b }) {
     const { rows: [{ month }] } = await owner.query(`UPDATE workbench_usage.ledger
       SET cycle=(workbench_usage.cycle(now())-interval '1 month')::date WHERE id=$1 RETURNING to_char(cycle,'YYYY-MM') AS month`, [boundary.id]);
     await invoke(1, "SELECT workbench_scope.settle_usage($1,17,NULL,'completed')", [boundary.id]);
+    await recover(boundary.id, targets[1].run);
+    const confirmed = await ledger(boundary.id);
+    assert.equal(Number(confirmed.charged_tokens), 17);
+    assert.equal(confirmed.memory_usage, null);
     assert.equal((await report({ workspace, month, run: targets[1].run })).summary.reportedTokens, 17);
     assert.equal((await report({ workspace })).summary.tokens, 150);
   } finally {
