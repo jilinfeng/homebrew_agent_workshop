@@ -118,7 +118,8 @@ export function createUsageMeter(client, kind, run) {
     if (!started) throw new RequestError("stopped", 409);
   }
 
-  async function settle(ticket, outcome, observed = null, estimated = null, memory) {
+  async function settleAndRecord(ticket, outcome, trace, began,
+    { observed = null, estimated = null, memory, preserveError = false } = {}) {
     try {
       if (memory) {
         await client.query("SELECT workbench_scope.settle_with_memory($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
@@ -127,8 +128,21 @@ export function createUsageMeter(client, kind, run) {
       }
       await client.query("SELECT workbench_scope.settle_usage($1,$2,$3,$4)", [ticket.id, observed, estimated, outcome]);
     } catch {
+      // Keep the original tool/provider error while blocking all further usage.
+      // The transaction may have committed. Recover only a still-pending ticket,
+      // leaving concurrent tool calls and confirmed charges alone.
       blocked ||= new RequestError("usageUnavailable", 503);
-      throw blocked;
+      trace.failure ??= "failed";
+      console.warn("Usage settlement unavailable", ticket.id, trace.failure);
+      try {
+        await client.query("SELECT workbench_scope.recover_usage_ticket($1,$2,$3,$4,$5,$6,$7,$8,$9)",
+          [ticket.id, kind, run.id, ...(memory ?? [null, null, null, null, null, null])]);
+      } catch {
+        console.warn("Usage ticket recovery unavailable", ticket.id);
+      }
+      if (!preserveError) throw blocked;
+    } finally {
+      await record(ticket, trace, began);
     }
   }
 
@@ -168,11 +182,12 @@ export function createUsageMeter(client, kind, run) {
       return result;
     } catch (error) {
       failure = failureReason(error, signal);
-      if (storageAndSandboxErrors.includes(error.message)) await recordResourceDenial(client, kind, run.id, error.message);
+      if (storageAndSandboxErrors.includes(error?.message)) await recordResourceDenial(client, kind, run.id, error.message);
       throw error;
     } finally {
-      await settle(ticket, outcome);
-      await record(ticket, { stage: "tool", repeatRead, failure: outcome === "failed" ? failure ?? "failed" : undefined }, began);
+      await settleAndRecord(ticket, outcome, {
+        stage: "tool", repeatRead, failure: outcome === "failed" ? failure ?? "failed" : undefined,
+      }, began, { preserveError: Boolean(failure) });
     }
   }
 
@@ -229,20 +244,20 @@ export function createUsageMeter(client, kind, run) {
             },
           });
           for await (const event of source) {
-            if (event.type === "done" || event.type === "error") {
+            if (!terminal && (event.type === "done" || event.type === "error")) {
               const message = event.type === "done" ? event.message : event.error;
               const count = message.usage?.totalTokens;
               const observed = Number.isSafeInteger(count) && count > 0 ? count : null;
               const estimated = observed === null && event.type === "done" ? inputEstimate + tokenEstimate(message.content, model) : null;
-              await settle(ticket, event.type === "done" ? "completed" : started ? "unknown" : "failed", observed, estimated, memory);
-              terminal = true;
               if (observed !== null) {
                 trace.input = message.usage.input;
                 trace.cached = (message.usage.cacheRead ?? 0) + (message.usage.cacheWrite ?? 0);
                 trace.output = message.usage.output;
               }
               if (event.type === "error") trace.failure = failureReason(message, signal);
-              await record(ticket, trace, began);
+              terminal = true;
+              const outcome = event.type === "done" ? "completed" : started ? "unknown" : "failed";
+              await settleAndRecord(ticket, outcome, trace, began, { observed, estimated, memory, preserveError: event.type === "error" });
               if (started && !signal?.aborted) await observeConnector(client, run.model, event.type === "done");
             }
             yield event;
@@ -252,9 +267,9 @@ export function createUsageMeter(client, kind, run) {
           throw error;
         } finally {
           if (!terminal) {
-            await settle(ticket, started ? "unknown" : "failed", null, null, memory);
+            const preserveError = Boolean(trace.failure || signal?.aborted);
             trace.failure ??= signal?.aborted ? "aborted" : "failed";
-            await record(ticket, trace, began);
+            await settleAndRecord(ticket, started ? "unknown" : "failed", trace, began, { memory, preserveError });
           }
         }
       })();

@@ -33,7 +33,8 @@ services:
       - apparmor=bwrap
       - seccomp=${P3_SECCOMP:?Set the path to the Bubblewrap seccomp profile}
     entrypoint:
-      - /usr/bin/bwrap
+      - /bin/sh
+      - /opt/launch.sh
       - --unshare-user
       - --unshare-pid
       - --clearenv

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { Resolver } from "node:dns/promises";
 import { readFileSync, writeFileSync } from "node:fs";
 import { networkInterfaces } from "node:os";
@@ -7,7 +7,16 @@ import { setTimeout as delay } from "node:timers/promises";
 
 assert.equal(process.getuid(), 1000);
 
-if (process.argv[2] === "timeout") {
+function verifyNetworkPolicy() {
+  // Linux libuv enumerates interfaces via AF_NETLINK, now denied after setup.
+  assert.throws(networkInterfaces, (error) =>
+    error.syscall === "uv_interface_addresses" && Math.abs(error.errno) === 1);
+}
+
+if (process.argv[2] === "policy") {
+  verifyNetworkPolicy();
+  assert.equal(execFileSync("/bin/bash", ["-c", "printf ok"], { encoding: "utf8" }), "ok");
+} else if (process.argv[2] === "timeout") {
   const child = spawn("/bin/sleep", ["120"], { detached: true, stdio: "ignore" });
   await new Promise((resolve, reject) => {
     child.once("spawn", resolve);
@@ -23,7 +32,7 @@ if (process.argv[2] === "timeout") {
   for (const path of ["/outside/marker.txt", "/input/escape"]) {
     assert.throws(() => readFileSync(path), { code: "ENOENT" });
   }
-  assert.deepEqual(Object.keys(networkInterfaces()).filter((name) => name !== "lo"), []);
+  verifyNetworkPolicy();
   await assert.rejects(new Resolver({ timeout: 500, tries: 1 }).resolve4("example.com"));
   process.stdout.write("isolation-ok\n");
 }

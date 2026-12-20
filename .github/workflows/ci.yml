@@ -22,6 +22,16 @@ jobs:
           cache: npm
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm test
+      - name: Check sandbox policy and storage
+        run: |
+          python3 -B -m unittest discover -s sandbox
+          docker build --target policy-test -t workbench-policy-test sandbox
+          docker run --rm --network none --cap-drop ALL --read-only workbench-policy-test
+      - name: Check document preflight
+        run: |
+          python3 -m venv "$RUNNER_TEMP/parser-tests"
+          grep -E '^(defusedxml|pillow)==' parser/requirements.txt | "$RUNNER_TEMP/parser-tests/bin/pip" install -r /dev/stdin
+          "$RUNNER_TEMP/parser-tests/bin/python" -B -m unittest discover -s parser
       - run: npm run build:web
       - run: docker compose --profile smoke --profile web config --quiet
       - name: Validate release Compose configuration
