@@ -206,7 +206,8 @@ async function stubs(spool, port, mode) {
       const memoryOk = (!scenario.requireMemory || results.length > 0 || messages.some((m) =>
         ["system", "developer"].includes(m.role) && text(m)?.includes(marker))) &&
         (!scenario.noMemory || !JSON.stringify(messages).includes(marker));
-      if (!passed || !authorized || mismatch >= 0 || !hasTools || !lacksTools || !memoryOk) {
+      if (!passed || !authorized || mismatch >= 0 || !hasTools || !lacksTools || !memoryOk ||
+          (scenario.finalWithoutTools && results.length === steps.length && tools?.length)) {
         const detail = mismatch < 0 ? "" : " " + steps[mismatch].name + " returned " + text(results[mismatch])?.slice(0, 240);
         steps = [];
         final = `P5 fixture failed: auth=${authorized}, tools=${hasTools && lacksTools}${detail}`;

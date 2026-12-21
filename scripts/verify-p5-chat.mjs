@@ -212,8 +212,7 @@ export async function testChatSandbox({ http, json, chat, chatRun, eventually, o
   ]), ownerB);
   const timed = await scenario(ownerB, "b", [
     step("bash", { command: "sleep 60" }, '"timedOut":true'),
-    step("read", { name: "probe.txt" }, "chatSandboxUnavailable"),
-  ]);
+  ], { finalWithoutTools: true });
   const timeoutPid = await eventually(() => childPid(timed), Boolean);
   await finish(timed, ownerB);
   await eventually(() => stat("/proc/" + timeoutPid).catch(() => null), (entry) => !entry);

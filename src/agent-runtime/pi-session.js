@@ -11,6 +11,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { lazyStream } from "@earendil-works/pi-ai";
 import { memoryStream, recoveryContext } from "./memory-stream.js";
+import { sandboxFinalStream, sandboxToolGuard } from "./sandbox-final.js";
 import { defaultThinkingLevels } from "./model-options.js";
 
 const glmEndpoints = {
@@ -64,7 +65,7 @@ export function modelProfile(name, env = process.env, thinkingLevel) {
 
 export async function createWorker({
   profile, runDir, tools = [], extensionFactories = [], extensionTools = [], observeRequest, observeUsage,
-  smokeContext = true, workspaceSkill, usageMeter, onDiscardedUsage,
+  smokeContext = true, workspaceSkill, usageMeter, onDiscardedUsage, sandboxState,
   systemPrompt = "You are a smoke-test assistant. Follow the user's exact tool and response instructions.",
 }) {
   if (!profile.apiKey) {
@@ -108,7 +109,7 @@ export async function createWorker({
     }],
   });
   await runtime.setRuntimeApiKey(profile.provider, profile.apiKey);
-  if (usageMeter || profile.authorize) {
+  if (usageMeter || profile.authorize || sandboxState) {
     for (const name of ["stream", "streamSimple"]) {
       const stream = runtime[name].bind(runtime);
       const dispatch = usageMeter ? (model, context, options) => usageMeter.modelStream(stream, model, context, options, profile.authorize, profile.prepareContext)
@@ -116,7 +117,7 @@ export async function createWorker({
         ...options,
         async transformHeaders(headers) {
           const transformed = await options?.transformHeaders?.(headers) ?? headers;
-          await profile.authorize();
+          await profile.authorize?.();
           return transformed;
         },
       });
@@ -131,6 +132,9 @@ export async function createWorker({
             }));
           }, undefined, options?.signal)
         : dispatch;
+      if (sandboxState && name === "streamSimple") {
+        runtime[name] = sandboxFinalStream(sandboxState, runtime[name], dispatch);
+      }
     }
   }
   const model = runtime.getModel(profile.provider, profile.id);
@@ -152,6 +156,7 @@ export async function createWorker({
   }
 
   let activeManager;
+  if (sandboxState) extensionFactories = [sandboxToolGuard(sandboxState), ...extensionFactories];
   const factories = usageMeter ? extensionFactories.map((factory) => (pi) => factory(new Proxy(pi, {
     get(target, property, receiver) {
       if (property !== "registerTool") return Reflect.get(target, property, receiver);
