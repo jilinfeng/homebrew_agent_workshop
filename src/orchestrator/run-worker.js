@@ -11,6 +11,7 @@ import { startWorkerOperations } from "../admin/worker-operations.js";
 import { copyFile, mkdir, rm, stat } from "node:fs/promises";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { runProgress } from "../agent-runtime/run-progress.js";
 import { createWorker } from "../agent-runtime/pi-session.js";
 import { workspaceModel } from "../agent-runtime/model-credentials.js";
 import { recordRunConfig, runtimeConfig } from "../config/runtime.js";
@@ -291,6 +292,9 @@ async function runJob(lock, run, releaseSession) {
   let io = Promise.resolve();
   const abort = new AbortController();
   const signal = AbortSignal.any([abort.signal, stopping.signal]);
+  // Pi may otherwise spend the final request on an automatic summary.
+  const sandboxState = { signal, locale: run.locale, onRetire: () => session?.setAutoCompactionEnabled(false) };
+  const progress = runProgress(run.id, sandboxState);
   const artifacts = new Map();
   const fetched = new Map();
   const usage = collectTurnUsage();
@@ -405,7 +409,8 @@ async function runJob(lock, run, releaseSession) {
       },
     });
     const candidates = knowledge.strict ? [] : sandbox ? chatSandboxTools({
-      run, client, signal, review, imported, memory, timeLeft: () => Math.max(1, timeLeft - (performance.now() - startedAt)),
+      run, client, signal, review, imported, memory, sandboxState, progress,
+      timeLeft: () => Math.max(1, timeLeft - (performance.now() - startedAt)),
       prepareWork: () => prepareProjectWork(client, run),
       onStop: () => abort.abort("stopped"),
       onQueue: (sandboxState) => appendRunEvent(client, run.id, { sandboxState }, { unlessCancelled: true }),
@@ -503,6 +508,7 @@ async function runJob(lock, run, releaseSession) {
       profile: model.profile,
       runDir,
       usageMeter,
+      sandboxState: sandbox ? sandboxState : undefined,
       observeUsage: usage.observe,
       onDiscardedUsage: usage.add,
       workspaceSkill: capabilities.skill,
@@ -530,6 +536,7 @@ async function runJob(lock, run, releaseSession) {
     }
     if (signal.aborted) throw new Error("Run was interrupted before prompting");
     unsubscribe = session.subscribe((event) => {
+      progress.observe(event);
       usageMeter.compaction(event, session);
       // Withhold knowledge output until the final version and citation checks.
       if (event.type === "message_update" && !knowledge.used) {
@@ -586,6 +593,8 @@ async function runJob(lock, run, releaseSession) {
           paused = true;
           return;
         }
+        const resumed = { toolName: tool, toolCallId: callId };
+        progress.observe({ type: "tool_execution_start", ...resumed, args });
         const result = await usageMeter.tool(tool, operation, async () => {
           executing = true;
           if (tool === "save_workspace_file") {
@@ -595,6 +604,7 @@ async function runJob(lock, run, releaseSession) {
         }, { signal, beforeStart: async (connection) => {
           if (!await consumeApproval(connection, run)) throw new RequestError("approvalUnavailable", 409);
         } });
+        progress.observe({ type: "tool_execution_end", ...resumed, result });
         completeToolBatch(session, manager, checkpoint, batch, result);
         await checkpointApprovalResult({ client, run, runDir, manager, saved: saveProgress() });
         executing = false;
@@ -621,6 +631,7 @@ async function runJob(lock, run, releaseSession) {
     if (!budgetLimitErrors.includes(error.message)) console.error("Worker could not complete run", run.id, error.code || error.name);
     failure = error instanceof RequestError ? error.message : "unavailable";
   } finally {
+    progress.finish(paused ? "paused" : signal.aborted ? "aborted" : failure ? "failed" : "answered");
     clearInterval(tick);
     clearTimeout(timer);
     unsubscribe?.();

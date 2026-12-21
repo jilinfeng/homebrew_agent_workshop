@@ -108,10 +108,15 @@ export async function cleanupChatSandbox({ id, workspace_id: workspace }) {
   }
 }
 
-export function chatSandboxTools({ run, client, signal, onQueue, onStop, prepareWork, memory, imported = new Map(), review = {}, timeLeft }) {
+export function chatSandboxTools({ run, client, signal, onQueue, onStop, prepareWork, memory, imported = new Map(), review = {},
+  timeLeft, sandboxState = {}, progress }) {
   const workspace = run.workspace_id;
   let ready = false;
-  let unusable = false;
+  function retire(reason) {
+    if (sandboxState.failure) return;
+    sandboxState.failure = reason;
+    sandboxState.onRetire?.();
+  }
   let tail = Promise.resolve();
 
   async function allowed(connection) {
@@ -127,7 +132,7 @@ export function chatSandboxTools({ run, client, signal, onQueue, onStop, prepare
   }
 
   async function start() {
-    if (unusable) throw new RequestError("chatSandboxUnavailable", 503);
+    if (sandboxState.failure) throw new RequestError("chatSandboxUnavailable", 503);
     if (ready) return;
     const spool = process.env.P3_SANDBOX_SPOOL;
     if (!spool || !await waitForSandbox(async () => {
@@ -135,7 +140,7 @@ export function chatSandboxTools({ run, client, signal, onQueue, onStop, prepare
       return heartbeat?.chatProtocol === protocol && Number.isFinite(heartbeat.at) &&
         Math.abs(Date.now() - heartbeat.at) < 10000;
     }, signal)) {
-      unusable = true;
+      retire("unavailable");
       throw new RequestError("chatSandboxUnavailable", 503);
     }
     let queued = false;
@@ -172,7 +177,7 @@ export function chatSandboxTools({ run, client, signal, onQueue, onStop, prepare
       ready = true;
       if (queued) await onQueue("active");
     } catch (error) {
-      unusable = true;
+      retire("unavailable");
       if (error instanceof RequestError) throw error;
       throw new RequestError("chatSandboxUnavailable", 503);
     }
@@ -205,16 +210,17 @@ export function chatSandboxTools({ run, client, signal, onQueue, onStop, prepare
       }) : await send(args);
     } catch (error) {
       // The host may already have executed the command when the response was lost.
-      unusable = true;
+      retire("unavailable");
       if (error instanceof RequestError) throw error;
       throw new RequestError("chatSandboxUnavailable", 503);
     }
     if (result.status === "cancelled") {
-      unusable = true;
+      retire("cancelled");
+      if (!signal.aborted) onStop?.();
       throw new RequestError(signal.reason === "timeout" ? "timeout" : "stopped", 409);
     }
     if (["workDirectoryChanged", "timeout", "resourceMemoryFull"].includes(result.status)) {
-      unusable = true;
+      retire(result.status);
       throw new RequestError(result.status, result.status === "workDirectoryChanged" ? 409 : 429);
     }
     if (["resourceStorageFull", "resourceSandboxInodesFull", "resourceSandboxStorageFull", "resourcePidsFull"].includes(result.status)) {
@@ -222,16 +228,20 @@ export function chatSandboxTools({ run, client, signal, onQueue, onStop, prepare
     }
     if (result.status === "toolError") throw new Error(result.message);
     if (result.status !== "ok") {
-      unusable = true;
+      retire("unavailable");
       throw new RequestError("chatSandboxUnavailable", 503);
     }
-    if (result.timedOut) unusable = true;
+    if (result.timedOut) retire("commandTimeout");
     return result;
   }
 
   review.start = start;
   review.inspect = (name) => action("inspect", { name }).then((result) => result.content);
-  review.fingerprint = () => action("fingerprint", {}).then((result) => result.version);
+  review.fingerprint = async () => {
+    const { version } = await action("fingerprint", {});
+    progress?.snapshot(version);
+    return version;
+  };
   review.export = (name) => action("export", { name }).then((result) => result.content);
   review.importInput = async (artifact) => {
     const content = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(await readArtifact(artifact));
