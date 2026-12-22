@@ -1,0 +1,44 @@
+版本,题目,首要结果,文件复核,涉及路径,请求,Token
+v0.9.1,adaptive-rejection-sampler,单次输出上限,其他失败,,6,31125
+v0.9.1,circuit-fibsqrt,单次输出上限,其他失败,,2,22633
+v0.9.1,code-from-image,输入预留超限,缺目标文件,output.txt,30,806062
+v0.9.1,extract-elf,解题错误,其他失败,,18,310132
+v0.9.1,filter-js-from-html,单次输出上限,其他失败,,2,19266
+v0.9.1,financial-document-processor,输入预留超限,缺目标文件,invoices/summary.csv,28,869360
+v0.9.1,gcode-to-text,输入预留超限,缺目标文件,out.txt,25,787249
+v0.9.1,largest-eigenval,解题错误,其他失败,,9,114006
+v0.9.1,llm-inference-batching-scheduler,输入预留超限,缺目标文件,task_file/output_data/plan_b1.jsonl task_file/output_data/plan_b2.jsonl,33,892308
+v0.9.1,mteb-leaderboard,解题错误,其他失败,,7,21140
+v0.9.1,multi-source-data-merger,输入预留超限,目标存在但判分失败,,29,908164
+v0.9.1,overfull-hbox,输入预留超限,目标存在但判分失败,,27,826500
+v0.9.1,path-tracing,内存上限,其他失败,,28,312890
+v0.9.1,path-tracing-reverse,输入预留超限,缺目标文件,mystery.c,23,943765
+v0.9.1,portfolio-optimization,缺少工具链,其他失败,,4,23604
+v0.9.1,prove-plus-comm,缺少工具链,其他失败,,8,40731
+v0.9.1,query-optimize,命令超时,其他失败,,67,746412
+v0.9.1,raman-fitting,输入预留超限,缺目标文件,results.json,29,850954
+v0.9.1,regex-chess,单次输出上限,其他失败,,3,23103
+v0.9.1,schemelike-metacircular-eval,输入预留超限,文件判分通过,,23,875638
+v0.9.1,video-processing,单次输出上限,其他失败,,8,48569
+P0,adaptive-rejection-sampler,单次输出上限,其他失败,,10,78522
+P0,circuit-fibsqrt,单次输出上限,其他失败,,4,65964
+P0,code-from-image,输入预留超限,缺目标文件,output.txt,35,853012
+P0,filter-js-from-html,单次输出上限,其他失败,,5,66046
+P0,financial-document-processor,输入预留超限,缺目标文件,invoices/summary.csv,25,864433
+P0,gcode-to-text,输入预留超限,缺目标文件,out.txt,23,765634
+P0,headless-terminal,输入预留超限,文件判分通过,,49,902942
+P0,largest-eigenval,解题错误,其他失败,,10,179919
+P0,llm-inference-batching-scheduler,输入预留超限,缺目标文件,task_file/output_data/plan_b1.jsonl task_file/output_data/plan_b2.jsonl,31,900811
+P0,mteb-leaderboard,解题错误,其他失败,,10,78001
+P0,multi-source-data-merger,输入预留超限,JSON 无法解析,conflicts.json,49,922310
+P0,overfull-hbox,输入预留超限,目标存在但判分失败,,29,858042
+P0,path-tracing,输入预留超限,缺目标文件,image.c,30,904389
+P0,path-tracing-reverse,输入预留超限,缺目标文件,mystery.c,28,937885
+P0,portfolio-optimization,缺少工具链,其他失败,,4,17675
+P0,prove-plus-comm,缺少工具链,其他失败,,8,21817
+P0,query-optimize,命令超时,其他失败,,43,575439
+P0,raman-fitting,输入预留超限,目标存在但判分失败,,30,872947
+P0,regex-chess,单次输出上限,其他失败,,8,119642
+P0,schemelike-metacircular-eval,输入预留超限,文件判分通过,,23,853702
+P0,sparql-university,解题错误,其他失败,,5,28542
+P0,video-processing,工作台时限,其他失败,,28,365604

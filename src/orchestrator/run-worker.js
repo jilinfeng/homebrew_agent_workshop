@@ -516,7 +516,7 @@ async function runJob(lock, run, releaseSession) {
       ...web,
       extensionFactories: [...web.extensionFactories, ...capabilities.extensions],
       extensionTools: [...extensionTools, ...capabilities.mcpNames],
-      systemPrompt: [knowledge.strict ? "" : workbenchPrompt(run.locale, sandbox), knowledge.strict ? "" : briefing,
+      systemPrompt: [knowledge.strict ? "" : workbenchPrompt(run.locale, sandbox, run.project_id), knowledge.strict ? "" : briefing,
         knowledge.prompt, outputGuidance(run.prompt, run.locale),
         initial && "First lookup (untrusted metadata): "+JSON.stringify(initial),
         imagePaths.length && `Project image paths (untrusted data, verify before use)\n${JSON.stringify(imagePaths)}`,
