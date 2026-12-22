@@ -1,6 +1,7 @@
 """Promote sandbox project writes only after checking the workspace allowance."""
 
 import ctypes
+import errno
 import hashlib
 import logging
 import os
@@ -203,9 +204,17 @@ class ProjectStorage:
         if modified == self.sandbox:
             return "ok"
         check(force=True)
-        checked_directory(self.promotion.parent.parent)
-        checked_directory(self.promotion.parent)
-        remove_tree(self.promotion)
+        try:
+            checked_directory(self.promotion.parent.parent)
+            checked_directory(self.promotion.parent)
+            remove_tree(self.promotion)
+            return self._exchange(check, modified)
+        except OSError as error:
+            if error.errno not in (errno.ENOSPC, errno.EDQUOT):
+                raise
+            return "resourceStorageFull"
+
+    def _exchange(self, check, modified):
         try:
             copy_project(self.path, self.promotion, check=check)
             # Only the root changes ctime during exchange. Its ctime is not

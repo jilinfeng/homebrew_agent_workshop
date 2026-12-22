@@ -169,7 +169,10 @@ export function chatSandboxTools({ run, client, signal, onQueue, onStop, prepare
         return (await exchange(run.id, operation, scope, signal, Math.min(25000, scope.limits.durationMs))).status;
       };
       const status = run.project_id
-        ? await transaction(client, async (connection) => launch(await lockStorage(connection, workspace)))
+        ? await transaction(client, async (connection) => {
+          const limit = await lockStorage(connection, workspace);
+          return launch(limit == null ? null : Math.max(0, limit));
+        })
         : await launch();
       if (status === "invalidWorkDirectory") throw new RequestError("workDirectoryMissing", 409);
       if (["resourceSandboxInodesFull", "resourceSandboxStorageFull", "resourceMemoryFull"].includes(status)) throw new RequestError(status, 429);

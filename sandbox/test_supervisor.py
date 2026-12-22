@@ -22,6 +22,35 @@ class SupervisorTests(unittest.TestCase):
         self.request = self.spool / "chat-requests" / token
         self.response = self.spool / "chat-responses" / token
 
+    def test_stop_timeout_preserves_original_error_and_reaps_launcher(self):
+        with patch.object(host, "launch_args", return_value=["launch"]), \
+                patch.object(host.subprocess, "Popen") as launch, \
+                patch.object(host, "command", side_effect=host.subprocess.TimeoutExpired("stop", 8)):
+            process = launch.return_value.__enter__.return_value
+            process.poll.return_value = None
+            with self.assertRaisesRegex(RuntimeError, "original"):
+                host.sandbox(self.spool, "script", observe=Mock(side_effect=RuntimeError("original")))
+            process.kill.assert_called_once()
+            process.communicate.assert_called_once()
+
+    def test_failed_probe_attempts_both_cleanups(self):
+        staging = Mock()
+        with patch.object(host, "launch_args"), patch.object(host.subprocess, "Popen"), \
+                patch.object(host, "chat_reply", side_effect=RuntimeError("startup")), \
+                patch.object(host, "stop_chat", side_effect=RuntimeError("docker unavailable")):
+            staging.discard.side_effect = OSError("busy")
+            with self.assertRaisesRegex(RuntimeError, "did not initialize"):
+                host.verify_chat(staging)
+        staging.discard.assert_called_once()
+
+    def test_missing_response_directory_keeps_existing_claim(self):
+        self.request.touch()
+        self.assertTrue(host.claim_request(self.request, self.response, "unavailable"))
+        self.response.parent.rmdir()
+        self.assertEqual(len(list(host.pending_requests(self.spool, host.CHAT_TOKEN, "chat-"))), 1)
+        self.assertFalse(host.claim_request(self.request, self.response, "unavailable"))
+        self.assertEqual(json.loads(self.response.read_text())["status"], "unavailable")
+
     def test_transient_script_response_error_retries_only_delivery(self):
         request = self.spool / "requests" / f"{uuid.uuid4()}.json"
         response = self.spool / "responses" / request.name
