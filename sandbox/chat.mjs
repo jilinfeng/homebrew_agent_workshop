@@ -1,3 +1,4 @@
+import { deliveryChecker } from "./delivery-check.mjs";
 import { spawn } from "node:child_process";
 import { constants, createReadStream } from "node:fs";
 import { link, lstat, mkdir, open, readdir, readlink, rename, statfs, unlink, writeFile } from "node:fs/promises";
@@ -139,11 +140,15 @@ async function workFingerprint() {
   return hash.digest("hex");
 }
 
-async function execute({ operation, name, content, oldText, newText, command, expected, timeoutMs }) {
+const checkDelivery = deliveryChecker();
+
+async function execute({ operation, check, name, content, oldText, newText, command, expected, timeoutMs }) {
   switch (operation) {
     case "inspect": return { content: await inspect(name) };
     case "fingerprint": return { version: await workFingerprint() };
-    case "read": return { content: await read(name, maxRead, true) };
+    case "read":
+      if (check === true) return { check: await checkDelivery(() => pathFor(name)) };
+      return { content: await read(name, maxRead, true) };
     case "export": return { content: await read(name, maxFile) };
     case "import": await write(name, content, true); return {};
     case "write":

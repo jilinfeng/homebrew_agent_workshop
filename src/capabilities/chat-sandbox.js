@@ -267,9 +267,18 @@ export function chatSandboxTools({ run, client, signal, onQueue, onStop, prepare
     };
   }
 
+  const checks = run.project_id && process.env.AGENT_DELIVERY_CHECK === "1";
+  const description = "Read UTF-8 text from a relative workspace path, /tmp, /output or read-only /memory when mounted.";
   return [
-    tool("read", "Read UTF-8 text from a relative workspace path, /tmp, /output or read-only /memory when mounted.", { name: path },
-      async (args) => (await action("read", args)).content),
+    tool("read", description + (checks
+      ? " For output files use check=true to get presence, byte changes since last check and JSON/JSONL syntax up to 256 KiB without contents. Verify behavior separately."
+      : ""), checks ? { name: path, check: Type.Optional(Type.Boolean()) } : { name: path },
+      async ({ name, check }) => {
+        if (!checks || check !== true) return (await action("read", { name })).content;
+        const result = await action("read", { name, check: true });
+        if (!result.check) throw new Error("Delivery checks unavailable on this runner");
+        return JSON.stringify(result.check);
+      }),
     tool("write", "Write UTF-8 text in /work, /tmp or /output. Project working files in /work persist across turns.",
       { name: path, content }, async (args) => { await action("write", { ...args, expected: review.expected }); return args.name; }),
     tool("edit", "Replace exactly one occurrence of text in this chat run's file.", { name: path, oldText: content, newText: content },

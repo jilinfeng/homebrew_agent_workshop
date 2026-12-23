@@ -257,3 +257,46 @@ test("a timed-out approved command can still finish via Pi continue", async t =>
   assert.match(JSON.stringify(requests[0].messages), /timedOut/);
   assert.equal(session.messages.at(-1).content[0].text, "命令超时，无法继续验证。");
 });
+
+test("project read checks are opt-in and diagnostics keep metadata separate from contents", async t => {
+  const old = process.env.AGENT_DELIVERY_CHECK;
+  t.after(() => {
+    if (old === undefined) delete process.env.AGENT_DELIVERY_CHECK;
+    else process.env.AGENT_DELIVERY_CHECK = old;
+  });
+  process.env.AGENT_DELIVERY_CHECK = "1";
+  const check = { status: "invalid", changed: true, bytes: 20 };
+  const { tools, envelopes, progress, logs } = await fixture(t, [
+    { status: "ok", check }, { status: "ok", content: "private-content" },
+  ], { project_id: randomUUID(), workspace_id: randomUUID() });
+  const read = tools.find(tool => tool.name === "read");
+  assert.ok(read.parameters.properties.check);
+  const args = { name: "private-data.json", check: true };
+  const result = await read.execute("test", args);
+  assert.deepEqual(JSON.parse(result.content[0].text), check);
+  assert.equal(envelopes.at(-1).payload.check, true);
+  const call = { toolName: "read", toolCallId: "test" };
+  progress.observe({ ...call, args, type: "tool_execution_start" });
+  progress.observe({ ...call, result, type: "tool_execution_end" });
+  assert.equal(logs.at(-1).delivery, "invalid");
+  assert.equal(logs.at(-1).changed, true);
+  assert.equal(logs.at(-1).version, undefined);
+  assert.doesNotMatch(JSON.stringify(logs), /private-/);
+  await assert.rejects(read.execute("test2", args), /unavailable/);
+});
+
+test("delivery check schema requires both an enabled experiment and a project", t => {
+  const old = process.env.AGENT_DELIVERY_CHECK;
+  t.after(() => {
+    if (old === undefined) delete process.env.AGENT_DELIVERY_CHECK;
+    else process.env.AGENT_DELIVERY_CHECK = old;
+  });
+  function schema(run) {
+    return chatSandboxTools({ run, signal: new AbortController().signal })
+      .find(tool => tool.name === "read").parameters.properties;
+  }
+  delete process.env.AGENT_DELIVERY_CHECK;
+  assert.deepEqual(Object.keys(schema({ project_id: randomUUID() })), ["name"]);
+  process.env.AGENT_DELIVERY_CHECK = "1";
+  assert.deepEqual(Object.keys(schema({})), ["name"]);
+});

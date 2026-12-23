@@ -37,6 +37,7 @@ export function runProgress(runId, state, sink = console.info) {
         skipped: Boolean(state.failure) };
       if (["read", "write", "edit"].includes(name) && typeof args?.name === "string") {
         info.target = id(["target", args.name.replace(/^\/work\//, "")]);
+        if (name === "read" && args.check === true) info.check = true;
         if (name === "write") info.version = id(["file", args.content]);
         if (name === "edit") info.replaced = args.oldText !== args.newText;
       }
@@ -51,7 +52,18 @@ export function runProgress(runId, state, sink = console.info) {
       state.failure ? "unavailable" : event.isError ? "error" : "ok";
     const result = { ...info, outcome, result: id(["result", Boolean(event.isError), content]),
       bytes: Buffer.byteLength(JSON.stringify(content)), ms: Number.isFinite(event.durationMs) ? Math.round(event.durationMs) : undefined };
-    if (name === "read" && outcome === "ok") result.version = id(["file", content[0]?.text]);
+    if (name === "read" && outcome === "ok") {
+      if (!info.check) result.version = id(["file", content[0]?.text]);
+      else {
+        // A check returns metadata. Never use it as a version of the file.
+        let check;
+        try { check = JSON.parse(content[0]?.text); } catch { /* older worker */ }
+        if (["missing", "empty", "present", "parsed", "invalid", "unchecked"].includes(check?.status)) {
+          result.delivery = check.status;
+          if (typeof check.changed === "boolean") result.changed = check.changed;
+        }
+      }
+    }
     if (outcome === "ok" && info.target && result.version) {
       const previous = versions.get(info.target);
       if (previous) result.changed = previous !== result.version;
