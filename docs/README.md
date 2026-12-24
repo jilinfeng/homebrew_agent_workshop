@@ -2,7 +2,7 @@
 
 自托管的个人 AI 助手。每个普通账号有一个私有工作区，可以跨设备继续聊天、处理项目文件、让定时任务交付结果。管理员用独立账号配置模型、控制用量和排查运行问题。
 
-**[v0.9.3 沙箱失效收尾与进展日志](working/sandbox.md#沙箱失效后的最终回复)** · [本地启动](#本地启动) · [生产部署与恢复](working/gitflow-and-deploy.md) · [工作台计划](plan/README.md#下一阶段落地计划) · [历史归档](archive/README.md)
+**[v0.10.0 项目交付验证与沙箱可靠性](plan/0.10-agent.md)** · [本地启动](#本地启动) · [生产部署与恢复](working/gitflow-and-deploy.md) · [工作台计划](plan/README.md#下一阶段落地计划) · [历史归档](archive/README.md)
 
 ## 用户端
 
@@ -34,6 +34,7 @@
 
 | 版本 | 主要变化与记录 |
 | --- | --- |
+| [v0.10.0](plan/0.10-agent.md) | 修复沙箱清理和存储耗尽处理。项目交付检查与最小案例验证共用 AGENT_PROJECT_DELIVERY 开关，默认关闭。 |
 | [v0.9.3](working/sandbox.md#沙箱失效后的最终回复) | 沙箱失效后停止工具重试，保留一次最终回复，记录脱敏的工具结果、文件变化和收尾状态。 |
 | [v0.9.2](working/gitflow-and-deploy.md) | 限制延迟任务重试，保留结算失败时的原始诊断，加强沙箱隔离、项目回写和取消处理，限制文档解压与解析资源。 |
 | [v0.9.1](working/sandbox.md) | 增加 Python、Git、SQLite 等离线工具，支持临时空间、inode 和命令超时配额。 |
