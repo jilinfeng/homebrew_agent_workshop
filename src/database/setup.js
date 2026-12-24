@@ -270,6 +270,8 @@ try {
       if (!applied.has("context-settlement-failure.sql")) {
         await applyMigration(client, "context-settlement-failure.sql", "./migrations/context-settlement-failure.sql");
       }
+      if (!applied.has("excel-artifacts.sql")) await applyMigration(client, "excel-artifacts.sql", "./migrations/excel-artifacts.sql");
+      if (!applied.has("document-artifacts.sql")) await applyMigration(client, "document-artifacts.sql", "./migrations/document-artifacts.sql");
       // PgBoss keeps queue metadata separate from tenant data. Only Worker consumes jobs.
       await client.query(`
         GRANT USAGE ON SCHEMA pgboss TO workbench_web, workbench_worker;

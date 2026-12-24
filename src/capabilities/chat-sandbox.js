@@ -3,13 +3,15 @@ import { lockStorage, workspaceStorage } from "../resources/storage.js";
 import { constants } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { open, rename, unlink, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import Type from "typebox";
 import { RequestError, uuid } from "../workbench/request.js";
 import { artifactInputPath, findArtifactByName, getArtifact, readArtifact } from "../workbench/artifacts/artifacts.js";
 import { stageChatFile, stagedChatFile } from "../workbench/artifacts/chat-staging.js";
-import { listFiles, saveWorkspaceFile, workspaceFileSnapshot } from "../workbench/workspaces/files.js";
+import { documentIndex, inspectDocument, textParts } from "./document-text.js";
+import { isDocument, isOffice, officeFormat } from "../workbench/office.js";
+import { workspaceOffice, listFiles, saveWorkspaceFile, workspaceFileSnapshot } from "../workbench/workspaces/files.js";
 import { waitForSandbox } from "./sandbox-readiness.js";
 
 const protocol = 7;
@@ -246,10 +248,25 @@ export function chatSandboxTools({ run, client, signal, onQueue, onStop, prepare
     return version;
   };
   review.export = (name) => action("export", { name }).then((result) => result.content);
-  review.importInput = async (artifact) => {
-    const content = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(await readArtifact(artifact));
-    await action("import", { name: artifact.path, content });
-  };
+  async function importFile({ path, format }, bytes) {
+    const index = documentIndex({ path, format });
+    const parsed = index && await inspectDocument(bytes, format, signal);
+    const parts = parsed && textParts(parsed.blocks);
+    const content = isOffice(format) ? bytes.toString("base64")
+      : new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+    await action("import", { name: path, content, format });
+    if (!index) return path;
+    const files = [];
+    for (const part of parts) {
+      const name = join(dirname(index), String(files.length + 1) + ".jsonl");
+      await action("import", { name, content: part });
+      files.push(name);
+    }
+    const { coverage, issue } = parsed;
+    await action("import", { name: index, content: JSON.stringify({ files, coverage, issue }) });
+    return JSON.stringify({ path, index, coverage, issue });
+  }
+  review.importInput = async artifact => importFile(artifact, await readArtifact(artifact));
 
   function tool(toolName, description, properties, execute) {
     return {
@@ -288,22 +305,26 @@ export function chatSandboxTools({ run, client, signal, onQueue, onStop, prepare
         const { stdout, stderr, exitCode, timedOut } = await action("bash", { ...args, expected: review.expected });
         return JSON.stringify({ stdout, stderr, exitCode, timedOut });
       }),
-    tool("list_workspace_files", "List text files available for explicit import.", {}, async () => JSON.stringify(await listFiles(workspace))),
-    tool("import_workspace_file", "Copy a workspace file into this run by exact name.", { name }, async (args) => {
+    tool("list_workspace_files", "List text, XLSX, DOCX and PDF files available for explicit import.", {}, async () => JSON.stringify(await listFiles(workspace, { office: true }))),
+    tool("import_workspace_file", "Copy a workspace file by exact name. Office limit 1 MiB. For DOCX/PDF read the returned index and its JSONL files. For XLSX, use the returned path with bash and Python openpyxl. Reopen and verify totals before publishing. Never assume missing formula values are zero.", { name }, async (args) => {
+      if (officeFormat(args.name)) {
+        const bytes = await workspaceOffice(workspace, args.name);
+        const name = "/tmp/workspace-inputs/" + args.name;
+        return importFile({ path: name, format: officeFormat(args.name) }, bytes);
+      }
       const { content, version } = await workspaceFileSnapshot(workspace, args.name);
       await action("import", { name: args.name, content });
       imported.set(args.name, version);
       return args.name;
     }),
-    tool("import_artifact", "Open an earlier published artifact by its exact filename (name). Uses the newest match in the current project, then the newest unassigned workspace match. Returns the local path to read. If id is known, selects that specific artifact and name is an optional destination for the copy.",
+    tool("import_artifact", "Open an earlier published artifact by its exact filename (name). For DOCX/PDF, read the returned index and its JSONL files. For XLSX use bash with Python openpyxl on the returned path. Uses the newest match in the current project, then the newest unassigned workspace match. Returns the local path to read. If id is known, selects that specific artifact and name is an optional destination for the copy.",
       { id: Type.Optional(Type.String({ pattern: uuid.source })), name: Type.Optional(name) }, async ({ id, name }) => {
         const artifact = id ? await getArtifact(workspace, id, client) : await findArtifactByName(workspace, run.project_id, name, client);
         if (artifact.project_id && artifact.project_id !== run.project_id) {
           throw new RequestError("notFound", 404);
         }
         const destination = (id && name) || artifactInputPath(artifact);
-        await review.importInput({ ...artifact, path: destination });
-        return destination;
+        return review.importInput({ ...artifact, path: destination });
       }),
     tool("save_workspace_file", "Request approval to save a run file in the workspace. Use only when the user explicitly asks to save it there. Import an existing workspace file before updating it.",
       { path, name }, async ({ path, name }) => {
@@ -315,14 +336,20 @@ export function chatSandboxTools({ run, client, signal, onQueue, onStop, prepare
         imported.set(name, version);
         return name;
       }),
-    tool("publish_artifact", "Attach a snapshot of a complete sandbox file by path and download name.",
+    tool("publish_artifact", "Attach a complete sandbox file by path and download name. Office files (.xlsx, .docx, .pdf) up to 1 MiB. Word and PDF require readable text.",
       { path, name }, async ({ path, name }, callId) => {
         const previous = await stagedChatFile(client, run.id, callId);
         if (previous) return `${previous.name} is staged for download. Artifact ID: ${previous.id}.`;
-        const { content } = await action("export", { name: path });
+        const format = officeFormat(name);
+        const { content } = await action("export", { name: path, format });
+        let summary = "";
+        if (isDocument(format)) {
+          const { coverage, issue } = await inspectDocument(Buffer.from(content, "base64"), format, signal);
+          summary = " Read-back: " + JSON.stringify({ coverage, issue });
+        }
         const sourcePath = path.startsWith("/work/") ? path.slice(6) : path;
         const { id } = await stageChatFile(client, run, callId, { name, content, sourcePath }, authorize);
-        return `${name} is staged for download. Artifact ID: ${id}.`;
+        return `${name} is staged for download. Artifact ID: ${id}.` + summary;
       }),
   ];
 }

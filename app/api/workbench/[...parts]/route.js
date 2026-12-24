@@ -53,7 +53,7 @@ export const GET = workbenchHandler(async (request, workspaceId, { parts }) => {
   if (resource === "files" && parts.length === 1) {
     const params = new URL(request.url).searchParams;
     const name = params.get("name");
-    if (name === null) return json(await listFiles(workspaceId, { uploads: !params.has("text") }));
+    if (name === null) return json(await listFiles(workspaceId, { uploads: !params.has("text"), sizes: params.has("sizes") }));
     const bytes = await downloadWorkspaceFile(workspaceId, name);
     return new Response(bytes, {
       headers: {
