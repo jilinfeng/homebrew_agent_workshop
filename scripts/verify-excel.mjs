@@ -30,8 +30,8 @@ w.save(sys.stdout.buffer)`);
   assert.ok(list.some(f => f.name === "订单.xlsx" && f.size === source.length));
   assert.ok(!(await json(api + "/files", ownerB)).includes("订单.xlsx"));
   const bash = command => ({ name: "bash", args: { command }, expect: '"exitCode":0' });
-  async function scenario(steps, projectId, artifactIds = []) {
-    const prompt = "P5 sandbox fixture " + JSON.stringify({ account: "a", steps });
+  async function scenario(steps, projectId, artifactIds = [], checkReadBack = false) {
+    const prompt = "P5 sandbox fixture " + JSON.stringify({ account: "a", steps, checkReadBack });
     const run = await chat(ownerA.account, prompt, undefined, projectId, { approvalMode: "auto", artifactIds });
     const result = await eventually(async () => {
       const { runs } = await json(api + "/chats/" + run.id, ownerA);

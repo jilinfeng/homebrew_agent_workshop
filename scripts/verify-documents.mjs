@@ -5,7 +5,7 @@ import { officeMime } from "../src/workbench/office.js";
 
 const font = "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc";
 const tool = (name, args, expect) => ({ name, args, expect });
-const publish = name => tool("publish_artifact", { path: "/output/" + name, name }, "Read-back:");
+const publish = (name, expect = "Read-back:") => tool("publish_artifact", { path: "/output/" + name, name }, expect);
 const input = name => "/tmp/workspace-inputs/" + name;
 const index = path => documentIndex({ path, format: path.split(".").at(-1) });
 
@@ -49,8 +49,8 @@ c.showPage()
 c.setFont('Chinese', 16)
 c.drawString(60,780,'已排除取消订单')
 c.save()`),
-    publish("月报.docx"), publish("月报.pdf"),
-  ], project.id, [artifact.id]);
+    publish("月报.docx", "120.50"), publish("月报.pdf", "120.50"),
+  ], project.id, [artifact.id], true);
   const original = await download(word);
   const report = await download(pdf);
   const parsed = await parseFile(report, pdf.name, AbortSignal.timeout(70000));
@@ -60,6 +60,18 @@ c.save()`),
   assert.match(parsed.blocks[1].body, /已排除取消订单/);
   assert.equal(parsed.blocks[1].locator.page, 2);
   console.log("XLSX to DOCX and two-page searchable Chinese PDF verified");
+  // A readable file with a wrong amount must expose the actual value to the model.
+  const [wrong] = await scenario([
+    run(`from docx import Document
+d = Document()
+d.add_paragraph("总计 188.50")
+d.save('/output/control.docx')`),
+    publish("control.docx", "188.50"),
+  ], project.id, [], true);
+  const control = await parseFile(await download(wrong), wrong.name, AbortSignal.timeout(70000));
+  assert.equal(control.blocks[0].body.trim(), "总计 188.50");
+  assert.ok(!control.blocks.some(block => block.body.includes("120.50")));
+  console.log("Publish read-back surfaced the incorrect total in the DOCX control");
   const attached = "/tmp/artifact-inputs/" + pdf.id + "/" + pdf.name;
   await scenario([
     tool("read", { name: index(attached) }, '"pages":2'),

@@ -5,6 +5,7 @@ import { ChevronRight } from "lucide-react";
 
 function approvalAction(tool, zh) {
   const labels = {
+    mcp_call: zh ? "调用外部 MCP 工具" : "Call external MCP tool",
     memory_edit: zh ? "保存记忆" : "Save memory",
     bash: zh ? "运行 Bash" : "Run Bash",
     write: zh ? "覆盖项目文件" : "Overwrite project file",
@@ -82,6 +83,10 @@ export function ToolApproval({ approval, decision, locale, workspaceName, decide
       : "The target, proposed contents, or project files changed after your last decision. Review the updated request."}</p>}
     <p>{approvalAction(approval.tool, zh)} {args.name && <code>{args.name}</code>}</p>
     <small>{target} · {projectTarget ? approval.projectId : workspaceName}</small>
+    {approval.tool === "mcp_call" && <>
+      <p>{zh ? "以下数据将发送到外部服务，可能产生写入操作。" : "This sends data to an external service and may change remote records."}</p>
+      <code>{approval.destination}</code><pre>{JSON.stringify(args.input, null, 2)}</pre>
+    </>}
     {args.path && <p>{zh ? "来源文件" : "Source file"} <code>{args.path}</code></p>}
     {args.command && <pre>{args.command}</pre>}
     {approval.before != null && <details><summary>{zh ? "当前文件内容" : "Current contents"}</summary><pre>{approval.before}</pre></details>}

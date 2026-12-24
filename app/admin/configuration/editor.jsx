@@ -275,7 +275,14 @@ export function ConfigurationEditor({ state, workspace, workspaceEmail, credenti
         {id === "models" && <ModelPanel {...{ draft, change, state, workspace, credentials }} {...searchProps} />}
         {id === "skills" && <SkillPanel {...{ draft, changeSetting, state, workspace }} {...searchProps} />}
         {id === "mcp" && <>
-          <div className="admin-resource-filters"><SearchField label="搜索 MCP" value={query} onChange={searchProps.setQuery} /></div>
+          <div className="admin-resource-filters">
+            <SearchField label="搜索 MCP" value={query} onChange={searchProps.setQuery} />
+            <button type="button" className="admin-secondary" onClick={() => {
+              selectTab("skills");
+              document.getElementById("config-tab-skills")?.focus();
+            }}>管理 SkillHub 技能权限</button>
+          </div>
+          <p className="admin-scope-note">安装 SkillHub 技能和添加通用 MCP 连接，请在个人工作台打开「能力中心 → 连接器」。</p>
           {matchingConnectors.length
             ? <ConnectorPanel kinds={matchingConnectors} {...{ draft, changeSetting, state, workspace, credentials }} />
             : <p className="admin-config-empty">没有匹配的 MCP 连接器。</p>}
