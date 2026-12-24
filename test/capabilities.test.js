@@ -19,8 +19,8 @@ test("skills match Chinese phrases and normalized names at word boundaries", () 
 });
 
 test("skill auto-selection reads metadata first and only loads the matched enabled version", async (t) => {
-  const automatic = { id: "automatic", name: "garden-helper", keywords: ["阳台园艺"], manual_only: false };
-  const manual = { id: "manual", name: "editor", keywords: ["阳台园艺"], manual_only: true };
+  const automatic = { id: "automatic", name: "garden-helper", keywords: ["阳台园艺"], manualOnly: false };
+  const manual = { id: "manual", name: "editor", keywords: ["阳台园艺"], manualOnly: true };
   const body = { id: automatic.id, instructions: "Use the garden checklist.", attachments: ["references/checklist.md"] };
   const fullReads = [];
   let metadataReads = 0;

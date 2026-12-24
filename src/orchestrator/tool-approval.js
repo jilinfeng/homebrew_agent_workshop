@@ -15,6 +15,7 @@ async function workspaceTarget(workspace, name) {
 }
 
 export async function reviewAction(run, tool, args, review, forced = false) {
+  if (tool === "mcp_call") return review.remote(args);
   if (tool === "memory_edit") return review.memory(args);
   if (tool === "bash") return { baseline: await review.fingerprint() };
   if (tool === "write_workspace_file" || tool === "save_workspace_file") {
@@ -75,6 +76,7 @@ export async function storeApproval({ client, run, runDir, manager, tool, args, 
   const id = randomUUID();
   const approval = { id, tool, args, callId, projectId: run.project_id, workspaceId: run.workspace_id,
     expiresAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+    ...(tool === "mcp_call" && { destination: target.destination }),
     ...(replaces && { replaces: replaces.id }),
     ...(Object.hasOwn(target, "before") && { before: target.before }),
     ...(["memory_edit", "save_workspace_file"].includes(tool) && { content: target.content }),
@@ -108,7 +110,7 @@ export function declinedMemoryEdit(run) {
   return run.approval?.tool === "memory_edit" && run.approval_decision === "reject";
 }
 
-export async function checkpointApprovalResult({ client, run, runDir, manager, saved }) {
+export async function checkpointApprovalResult({ client, run, runDir, manager, saved, result }) {
   const id = run.approval.id;
   const rejected = declinedMemoryEdit(run);
   await saveTranscript(manager, runDir, id + ".result.jsonl");
@@ -124,7 +126,9 @@ export async function checkpointApprovalResult({ client, run, runDir, manager, s
           AND NOT approval_executing AND NOT cancel_requested AND NOT approval_revoked)
       )`, [run.id, id, { id, saved }, rejected]);
     if (!rowCount) throw new Error("Approval result unavailable");
-    await appendRunEvent(connection, run.id, approvalOutcome(run.approval, rejected ? "rejected" : "executed"));
+    const remoteFailure = run.approval.tool === "mcp_call" && result?.isError;
+    const outcome = remoteFailure ? (result.details?.uncertain ? "unknown" : "failed") : rejected ? "rejected" : "executed";
+    await appendRunEvent(connection, run.id, approvalOutcome(run.approval, outcome));
   });
 }
 

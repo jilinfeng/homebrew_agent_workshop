@@ -15,6 +15,7 @@ import { KnowledgePicker, KnowledgeRefs } from "./knowledge-picker.jsx";
 import { suggestIma } from "./ima.jsx";
 import Knowledge from "./knowledge.jsx";
 import AutomationPanel from "./automations.jsx";
+import { matchSkills } from "../src/skill-match.js";
 import Capabilities, { skillOptions } from "./capabilities.jsx";
 import ComposerLocation from "./composer-location.jsx";
 import WorkbenchPicker from "./workbench-picker.jsx";
@@ -157,6 +158,7 @@ function Composer({ draft, inputRef, generating, busy, model, models, modelReady
     label: skillCopy.chooseSkill, options, value: skillVersionId, onChange: onSkill,
   } : null;
   const selectedSkill = skillVersionId && options.find((item) => item.value === skillVersionId);
+  const matches = !selectedSkill && draft && !busy ? matchSkills(draft, skills) : [];
   const needsVisionModel = images.length > 0 && !imageModelReady;
   const historicalImageNotice = !imageModelReady && modelReady && hasHistoricalImages;
   return (
@@ -167,6 +169,13 @@ function Composer({ draft, inputRef, generating, busy, model, models, modelReady
           event.currentTarget.value = "";
         }} />
       <ChatImages images={images} copy={copy} onRemove={onRemoveImage} disabled={busy} />
+      {matches.length > 0 && <div className="attached-artifacts skill-matches">
+        <small>{matches.length === 1 ? skillCopy.matched : skillCopy.ambiguous}</small>
+        {matches.slice(0, 3).map(skill => <button key={skill.id} className="artifact-chip" type="button"
+          title={skillCopy.chooseSkill} onClick={() => onSkill(skill.id)}>
+          <Sparkles size={14} /><span>{skill.name} · {skill.version}</span>
+        </button>)}
+      </div>}
       {selectedSkill && <div className="attached-artifacts">
         <button type="button" className="artifact-chip" aria-label={skillCopy.automatic} title={skillCopy.automatic}
           onClick={() => onSkill("")} disabled={busy}>

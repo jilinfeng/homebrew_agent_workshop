@@ -1,5 +1,6 @@
 "use client";
 
+import RemoteConnections from "./remote-connections.jsx";
 import { useEffect, useRef, useState } from "react";
 import {
   ArrowLeft, ArrowUpRight, BookOpen, ChevronRight, CodeXml, Info, MessageCirclePlus, Search, ShieldCheck,
@@ -83,7 +84,7 @@ function ConnectorDetails({ copy, connection, status, onBack, onTest, onUse, fai
   </div>;
 }
 
-export default function Connectors({ api, copy, onUse }) {
+export default function Connectors({ api, copy, onUse, onSkills, locale }) {
   const [connection, setConnection] = useState(null);
   const [detail, setDetail] = useState(false);
   const [test, setTest] = useState(null);
@@ -160,6 +161,13 @@ export default function Connectors({ api, copy, onUse }) {
             onClick={() => setDetail(true)}>{copy.details}<ChevronRight size={16} /></button>
         </footer>
       </article>
+      <article className="connector-surface connector-card">
+        <header className="connector-identity"><span className="connector-mark">S</span>
+          <div><h2>SkillHub</h2><span>{copy.market}</span></div></header>
+        <p>{copy.hubSearch} · {copy.mine}</p>
+        <footer><button type="button" className="automation-button manage-skills" onClick={onSkills}>{copy.manageSkills}<ChevronRight size={16} /></button></footer>
+      </article>
     </div>
+    <RemoteConnections {...{ api, copy, onUse, locale }} />
   </>;
 }
