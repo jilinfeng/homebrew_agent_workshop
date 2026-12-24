@@ -81,11 +81,11 @@ export async function verifySkillHub({ http, json, ownerA, ownerB, chat, chatRun
   assert.equal((await list()).length, 2);
   assert.equal(await binding(), one.id);
   await http(skill, { ...ownerA, method: "DELETE" });
-  if (process.env.P5_TEST_CHROME) await verifyMarketBrowser(cookie);
+  if (process.env.P5_TEST_CHROME) await verifyMarketBrowser(cookie, ownerA.workspace);
   console.log("SkillHub verified offline through two workspaces, pinned chat attachment, upgrade and reinstall");
 }
 
-async function verifyMarketBrowser(cookie) {
+async function verifyMarketBrowser(cookie, workspace) {
   const { withChrome } = await import("./chrome-session.mjs");
   await withChrome(process.env.P5_TEST_URL, async ({ evaluate, wait, call }) => {
     const split = cookie.indexOf("=");
@@ -99,6 +99,19 @@ async function verifyMarketBrowser(cookie) {
     };
     await wait(() => evaluate('[...document.querySelectorAll(".feature-link")].some(b=>/能力中心|Capability Center/i.test(b.textContent))'), "capabilities");
     await evaluate('[...document.querySelectorAll(".feature-link")].find(b=>/能力中心|Capability Center/i.test(b.textContent)).click()');
+    await click(".capability-nav button:nth-child(2)");
+    await click(".remote-mcp summary");
+    for (const [key, value] of Object.entries({ name: "demo", endpoint: "https://reports.example.test/mcp", credential: "synthetic-private-key" })) {
+      await evaluate('document.querySelector(".remote-mcp input[name=' + key + ']").focus()');
+      await call("Input.insertText", { text: value });
+    }
+    await click(".remote-mcp form button");
+    await wait(() => evaluate('document.querySelector(".remote-mcp article")?.textContent.includes("@demo")'), "MCP added");
+    assert.ok(await evaluate('document.querySelector(".remote-mcp input[name=credential]").value === ""'));
+    await evaluate("window.confirm = () => true");
+    await click(".remote-mcp article button:last-child");
+    await wait(() => evaluate('!document.querySelector(".remote-mcp article")'), "MCP removed");
+    await click(".manage-skills");
     await click(".capability-center .hub-actions button:nth-child(2)");
     await click(".skill-market li button");
     await click(".skill-market .automation-primary");
@@ -123,6 +136,13 @@ async function verifyMarketBrowser(cookie) {
     await evaluate("window.confirm = () => true");
     await click(".capability-skills .hub-actions button:last-child");
     await wait(() => evaluate('!document.querySelector(".capability-skills")?.textContent.includes("demo-market")'), "removed");
-    console.log("Chrome SkillHub browse, preview, mobile width, install, composer suggestion, selection and uninstall verified");
+    const admin = { email: "ops@example.test", password: process.env.P5_TEST_ACCOUNT_PASSWORD };
+    assert.equal(await evaluate(`fetch("/api/admin/auth/sign-in/email", {method:"POST",
+      headers:{"Content-Type":"application/json"}, body:JSON.stringify(${JSON.stringify(admin)})}).then(r=>r.ok)`), true);
+    await call("Page.navigate", { url: process.env.P5_TEST_URL + "/admin/configuration?workspace=" + workspace + "&tab=mcp" });
+    await click("#config-panel-mcp .admin-resource-filters button.admin-secondary");
+    await wait(() => evaluate('document.querySelector("#config-tab-skills")?.getAttribute("aria-selected") === "true"'), "admin skill permissions");
+    assert.equal(await evaluate('new URL(location.href).searchParams.get("workspace")'), workspace);
+    console.log("Chrome MCP add/remove, SkillHub management, installation, suggestion, selection, uninstall and admin shortcut verified");
   });
 }

@@ -1,3 +1,4 @@
+import { remoteTools } from "../capabilities/remote-mcp.js";
 import { authorizeSkillSummary } from "../capabilities/skills.js";
 import { summaryTool } from "../capabilities/scripts.js";
 import { compactTitle } from "../workbench/chat/compact-title.js";
@@ -382,12 +383,13 @@ async function runJob(lock, run, releaseSession) {
     const authorize = model.profile.authorize;
     model.profile.authorize = async () => { await authorize?.(); await knowledge.guard(); };
     const capabilities = knowledge.strict ? {tools:[],extensions:[],extensionTools:[],mcpNames:[]} : await runCapabilities(run.workspace_id, run.prompt, run.skill_version_id, config, run.config_snapshot);
+    const remote = !knowledge.strict && await remoteTools(run, signal);
     const allowSummary = !run.automated && capabilities.skill?.textSummary && run.skill_version_id === capabilities.skill.id;
     await transaction(client, async (connection) => {
       await connection.query("UPDATE p1_runs SET memory_context=$2 WHERE id=$1", [run.id, memory.context]);
       run.config_snapshot = await recordRunConfig(connection, "p1_runs", run, config, {
         ...model, model: run.model, skillVersion: capabilities.skill?.id, skillTextSummary: allowSummary,
-        context7Credential: capabilities.context7Credential,
+        context7Credential: capabilities.context7Credential, remoteRevision: remote?.revision,
       });
       await connection.query("UPDATE p2_runs SET config_snapshot=coalesce(config_snapshot,$2::jsonb) WHERE execution_id=$1",
         [run.id, JSON.stringify(run.config_snapshot)]);
@@ -447,6 +449,10 @@ async function runJob(lock, run, releaseSession) {
       finally { delete review.expected; delete review.expectedContent; }
     }
 
+    if (remote) {
+      review.remote = remote.review;
+      candidates.push(...remote.tools);
+    }
     candidates.push(...memory.tools,...knowledge.tools);
     const fileTools = candidates.filter(({ name }) => !(declined && name === "memory_edit") &&
       config.tools[name] !== 2 && run.config_snapshot.tools[name] !== 2);
@@ -479,7 +485,7 @@ async function runJob(lock, run, releaseSession) {
           if (name === "write" && target.baseline === null && rule === 0) {
             return withReviewedTarget(target, () => invoke());
           }
-          if (autoApproval && rule === 0 && name !== "memory_edit") {
+          if (autoApproval && rule === 0 && !["memory_edit", "mcp_call"].includes(name)) {
             return withReviewedTarget(target, () => invoke(async (connection) => {
               if (saved && !automaticEffectStarted) {
                 // The previous manual checkpoint cannot replay a newly authorized effect.
@@ -616,7 +622,7 @@ async function runJob(lock, run, releaseSession) {
         } });
         progress.observe({ type: "tool_execution_end", ...resumed, result });
         completeToolBatch(session, manager, checkpoint, batch, result);
-        await checkpointApprovalResult({ client, run, runDir, manager, saved: saveProgress() });
+        await checkpointApprovalResult({ client, run, runDir, manager, saved: saveProgress(), result });
         executing = false;
         approvalCompleted = true;
         await rm(join(runDir, checkpoint.id + ".jsonl"), { force: true });

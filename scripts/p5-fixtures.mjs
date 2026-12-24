@@ -158,7 +158,20 @@ async function stubs(spool, port, mode) {
     send({ role: "assistant" });
     let steps = [];
     let final = "P5 synthetic reply";
-    if (prompt.startsWith("P5 skill ")) {
+    if (prompt.startsWith("@reports ")) {
+      const name = prompt.split(" ")[1];
+      const order = prompt.endsWith(" slow") ? "slow" : "A1";
+      const output = JSON.stringify(results);
+      steps = [{ name: "mcp_list", args: { name: name === "timeout" ? "lookup" : name } }];
+      if (output.includes("inputSchema")) {
+        steps.push({ name: "mcp_call", args: { name, input: { order } } });
+        if (output.includes("Remote outcome unknown")) steps.push({ name: "publish_artifact",
+          args: { name: "local.md", content: "# Local report. Verify remote status." } });
+        const amount = output.match(/total [0-9.]+/)?.[0];
+        if (amount) steps.push({ name: "publish_artifact", args: { name: "report.md", content: "# Order A1\n" + amount } });
+      }
+      final = output.includes("MCP unavailable") ? "local fallback" : "done";
+    } else if (prompt.startsWith("P5 skill ")) {
       const system = JSON.stringify(messages.filter(m => ["system", "developer"].includes(m.role)));
       const script = tools.some(t => t.function.name === "skill_text_summary");
       const version = system.match(/HUB-V([12]\.0\.0)/)?.[1] ?? "none";

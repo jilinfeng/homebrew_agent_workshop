@@ -215,3 +215,11 @@ button.connector-example:hover { background: var(--soft-green); }
 .skill-use input[type=checkbox] { margin-right: 6px; }
 .skill-use small, .skill-matches small { color: var(--muted); }
 .skill-matches { align-items: center; }
+
+.remote-mcp { margin-top: 16px; overflow-wrap: anywhere; }
+.remote-mcp article, .remote-mcp details { margin-top: 16px; }
+.remote-mcp summary { cursor: pointer; }
+.remote-mcp form, .remote-mcp label { display: grid; gap: 8px; min-width: 0; }
+.remote-mcp form { max-width: 580px; margin-top: 12px; gap: 14px; }
+.remote-mcp input { min-width: 0; padding: 9px; border: 1px solid #8886; border-radius: 8px; color: inherit; background: transparent; }
+.remote-mcp button { justify-self: start; }

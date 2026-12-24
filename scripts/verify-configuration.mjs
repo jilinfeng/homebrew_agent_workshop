@@ -38,6 +38,7 @@ export async function testConfiguration({ http, json, chat, chatRun, eventually,
     const mcpPage = await (await http(`/admin/configuration${query}&tab=mcp`, operator)).text();
     assert.match(mcpPage, /id="config-tab-mcp"[^>]*aria-selected="true"/);
     assert.match(mcpPage, /Context7 MCP 凭据，已启用/);
+    assert.match(mcpPage, /管理 SkillHub 技能权限/);
     assert.deepEqual(await write(query, workspace, { document: { tools: { write: 0 } } }, 400), { error: "invalidConfiguration" });
     const skill = workspace.skills.find(({ id }) => id === a.skill);
     const draft = { models: ["qwen"], defaultModel: "qwen", capabilities: { context7: false },

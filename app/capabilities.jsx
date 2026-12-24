@@ -170,7 +170,7 @@ export default function Capabilities({ api, locale, capabilities, reload, onUse,
       {tab === "skills" ? (capabilities
         ? <Skills api={api} skills={capabilities.skills} copy={copy} busy={busy} mutate={mutate} refresh={refresh} />
         : <p className="automation-empty">{copy.loading}</p>)
-        : tab === "connectors" ? <Connectors api={api} copy={copy} onUse={onUse} />
+        : tab === "connectors" ? <Connectors locale={locale} onSkills={() => setTab("skills")} api={api} copy={copy} onUse={onUse} />
         : memories ? <Memory api={api} locale={locale} projects={projects} project={project} selectProject={(id) => { setMemories(null); setProject(id); }} memories={memories} copy={copy} busy={busy} mutate={mutate} refresh={refresh} /> : !error && <p className="automation-empty">{copy.loading}</p>}
     </section>
   </div>;

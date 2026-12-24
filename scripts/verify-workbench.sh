@@ -183,7 +183,7 @@ export BETTER_AUTH_URL="http://127.0.0.1:$web_port" P5_TEST_URL="http://127.0.0.
 web_sandbox="$P5_CHAT_SANDBOX"
 if [[ -n "${P5_TEST_CHROME:-}" ]]; then web_sandbox=1; fi
 P5_CHAT_SANDBOX="$web_sandbox" PGUSER=workbench_web PGPASSWORD="$WORKBENCH_WEB_DB_PASSWORD" \
-  node --import ./scripts/p5-feishu-fetch.mjs --import ./scripts/skillhub-fixture.mjs node_modules/next/dist/bin/next start --hostname 127.0.0.1 --port "$web_port" > "$stage/web.log" 2>&1 &
+  node --import ./scripts/p5-feishu-fetch.mjs --import ./scripts/skillhub-fixture.mjs --import ./scripts/mcp-fixture.mjs node_modules/next/dist/bin/next start --hostname 127.0.0.1 --port "$web_port" > "$stage/web.log" 2>&1 &
 web_pid=$!
 for attempt in {1..80}; do
   if curl --noproxy '*' --silent --fail "$P5_TEST_URL/" >/dev/null; then break; fi

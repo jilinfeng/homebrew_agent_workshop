@@ -1,3 +1,4 @@
+import { addRemote, listRemote, manageRemote } from "../../../../src/capabilities/remote-mcp.js";
 import { adminSession } from "../../../../src/admin/auth.js";
 import { memorySettings, updateMemorySettings } from "../../../../src/capabilities/memory-settings.js";
 import { RequestError, uuid } from "../../../../src/workbench/request.js";
@@ -17,6 +18,7 @@ export const GET = workbenchHandler(async (request, workspaceId, { parts = [] })
     return json({ skills: await listSkills(workspaceId, config), scripts: await scriptSettings(), modelOptions: await workbenchModelOptions(config) });
   }
   const [resource, id, action] = parts;
+  if (resource === "mcp" && parts.length === 1) return json(await listRemote(workspaceId));
   if (resource === "skillhub" && parts.length <= 2) return json(await browseHub(new URL(request.url).searchParams, id));
   if (parts.length === 1 && resource === "memory-settings") return json(await memorySettings(workspaceId));
   if (parts.length === 1 && resource === "memory") return json(await listMemories(workspaceId, new URL(request.url).searchParams.get("projectId")));
@@ -40,6 +42,8 @@ export const GET = workbenchHandler(async (request, workspaceId, { parts = [] })
 });
 
 export const POST = workbenchHandler(async (request, workspaceId, { parts = [] }) => {
+  if (parts[0] === "mcp" && parts.length === 1) return json(await addRemote(workspaceId, await requestJson(request, 4096)), 201);
+  if (parts[0] === "mcp" && parts.length === 3) return json(await manageRemote(workspaceId, parts[1], parts[2]));
   if (parts.length === 2 && parts[0] === "skillhub" && ["preview", "install"].includes(parts[1])) {
     const install = parts[1] === "install";
     return json(await hubPackage(workspaceId, await requestJson(request, 1024), install), install ? 201 : 200);

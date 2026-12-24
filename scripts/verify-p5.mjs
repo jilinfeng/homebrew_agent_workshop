@@ -247,12 +247,14 @@ const ownerB = { account: "owner-b", workspace: b.workspaceId };
 
 if (process.env.P5_EXCEL_TEST === "1" || process.env.P5_HUB_TEST === "1") {
   const { verifyExcel } = await import("./verify-excel.mjs");
-  const worker = spawn(process.execPath, ["src/orchestrator/run-worker.js"], { stdio: "inherit",
+  const worker = spawn(process.execPath, ["--import", "./scripts/mcp-fixture.mjs", "src/orchestrator/run-worker.js"], { stdio: "inherit",
     env: { ...process.env, PGUSER: "workbench_worker", PGPASSWORD: WORKBENCH_WORKER_DB_PASSWORD } });
   try {
     const context = { http, json, chat, eventually, ownerA, ownerB, cookie: sessions.get(ownerA.account) };
     if (process.env.P5_HUB_TEST === "1") {
       await verifySkillHub({ ...context, chatRun });
+      const { verifyRemote } = await import("./verify-remote-mcp.mjs");
+      await verifyRemote({ ...context, chatRun });
     } else {
       await verifyExcel(context);
     }
@@ -369,7 +371,7 @@ const { id: cronId } = await json(`${automations}/tasks`, {
 });
 
 const workerEnv = { ...process.env, PGUSER: "workbench_worker", PGPASSWORD: WORKBENCH_WORKER_DB_PASSWORD };
-const startWorker = () => spawn(process.execPath, ["--import", "./scripts/p5-feishu-fetch.mjs",
+const startWorker = () => spawn(process.execPath, ["--import", "./scripts/p5-feishu-fetch.mjs", "--import", "./scripts/mcp-fixture.mjs",
   "src/orchestrator/run-worker.js"], { stdio: "inherit", env: workerEnv });
 let worker = startWorker();
 try {
@@ -506,6 +508,10 @@ try {
   });
   assert.equal(adminConnector.manageUrl, `/admin/configuration?workspace=${a.workspaceId}&tab=mcp`);
   await verifySkillHub({ http, json, ownerA, ownerB, chat, chatRun, eventually, cookie: sessions.get(ownerA.account) });
+  if (process.env.P5_CHAT_SANDBOX !== "1") {
+    const { verifyRemote } = await import("./verify-remote-mcp.mjs");
+    await verifyRemote({ http, json, chat, chatRun, eventually, ownerA, ownerB });
+  }
   await testConfiguration({ http, json, chat, chatRun, eventually, a, b, ownerA, ownerB });
   await testUsage({ http, json, chat, chatRun, eventually, a, b, ownerA, ownerB, scriptRun: runB.id });
   await evaluate("resourceRecovery", (onEvaluationRun) => testResources({

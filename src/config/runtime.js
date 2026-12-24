@@ -29,6 +29,7 @@ export async function recordRunConfig(client, table, run, config, use) {
     ...(use.skillTextSummary && { skillTextSummary: true }),
     modelCredential: use.modelCredential ?? null,
     webCredential: use.webCredential ?? null,
+    ...(use.remoteRevision && { remoteRevision: use.remoteRevision }),
     context7Credential: use.context7Credential ?? null,
     tools: config.tools,
     capabilities: config.capabilities,
