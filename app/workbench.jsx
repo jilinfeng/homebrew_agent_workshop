@@ -1,5 +1,6 @@
 "use client";
 
+import { officeLimit, officeFormat } from "../src/workbench/office.js";
 import { useEffect, useRef, useState } from "react";
 import { StorageSummary } from "./storage-summary.jsx";
 import ReactMarkdown from "react-markdown";
@@ -244,7 +245,7 @@ function statusLabel(copy, error) {
 
 const workspaceFileUrl = (name) => "/api/workbench/files?name=" + encodeURIComponent(name);
 
-function FilesDialog({ locale, copy, onClose, api, onUse, disabled }) {
+function FilesDialog({ locale, copy, onClose, api, onUse, onOffice, disabled }) {
   const [preview, setPreview] = useState(null);
   const dialog = useRef(null);
   const [files, setFiles] = useState([]);
@@ -265,7 +266,7 @@ function FilesDialog({ locale, copy, onClose, api, onUse, disabled }) {
     const element = dialog.current;
     element.showModal();
     const controller = new AbortController();
-    api("/api/workbench/files", { signal: controller.signal }).then(setFiles).catch(() => {
+    api("/api/workbench/files?sizes", { signal: controller.signal }).then(setFiles).catch(() => {
       if (!controller.signal.aborted) setNotice("unavailable");
     });
     return () => { element.close(); controller.abort(); };
@@ -276,14 +277,14 @@ function FilesDialog({ locale, copy, onClose, api, onUse, disabled }) {
     event.target.value = "";
     if (!file) return;
     setNotice(null);
-    if (files.includes(file.name) && !window.confirm(copy.replaceFile)) return;
+    if (files.some(item => item.name === file.name) && !window.confirm(copy.replaceFile)) return;
     setUploading(true);
     try {
       await api(workspaceFileUrl(file.name), {
         method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: file,
       });
       setRefresh(n => n + 1);
-      setFiles(await api("/api/workbench/files"));
+      setFiles(await api("/api/workbench/files?sizes"));
     } catch (error) {
       setNotice(["http413", "tooLarge"].includes(error.message) ? "uploadTooLarge" : error.message);
     } finally {
@@ -311,9 +312,14 @@ function FilesDialog({ locale, copy, onClose, api, onUse, disabled }) {
           <label className="file-picker">{copy.uploadFile}
             <input aria-label={copy.uploadFile} type="file" onChange={upload} disabled={uploading} />
           </label>
-          {files.length ? <ul className="file-list">{files.map((name) => (
+          {files.length ? <ul className="file-list">{files.map(({ name, size }) => (
             <li key={name}>
               <a href={workspaceFileUrl(name)} download>{name}</a>
+              {onOffice && /\.(xlsx|docx|pdf)$/i.test(name) && (size > officeLimit
+                ? <small>{zh ? "聊天仅支持 1 MiB 以内的办公文件" : "Office file chat limit is 1 MiB"}</small>
+                : !officeFormat(name) ? <small>{zh ? "请简化文件名后重新上传" : "Use a simpler filename"}</small>
+                : <button type="button" className="artifact-action" disabled={disabled || uploading}
+                    onClick={() => { onClose(); onOffice(name); }}>{zh ? "添加到对话" : "Add to chat"}</button>)}
               {imageFileName(name) && <button type="button" className="artifact-action"
                 aria-label={copy.previewImage(name)} onClick={() => setPreview(name)}>{copy.previewFile}</button>}
             </li>
@@ -1116,7 +1122,12 @@ function PersonalWorkbench({ workspaceId, chatSandbox, locale, toggleLanguage, e
       {searchOpen && <SearchDialog api={api} onClose={() => setSearchOpen(false)} onSelect={selectChat} locale={locale} copy={copy} />}
       {knowledge && <Knowledge api={api} projects={projectDirectory.items} locale={locale}
         initial={knowledge.document_id||knowledge.ima ? knowledge : null} onClose={() => setKnowledge(null)} />}
-      {filesOpen && <FilesDialog locale={locale} api={api} copy={copy} disabled={busy} onUse={useImage} onClose={() => setFilesOpen(false)} />}
+      {filesOpen && <FilesDialog locale={locale} api={api} copy={copy} disabled={busy} onUse={useImage}
+        onOffice={chatSandbox && canAttach ? (name) => {
+          const reference = locale === "en" ? `Workspace file: “${name}”` : `工作区文件「${name}」`;
+          setDraft([draft, reference].filter(Boolean).join("\n") + "\n");
+          requestAnimationFrame(() => inputRef.current?.focus());
+        } : null} onClose={() => setFilesOpen(false)} />}
       {drawer.open && <ProjectFilesDrawer key={`${activeId ?? "new"}/${project?.id ?? ""}`}
         api={api} locale={locale} project={project} chat={current}
         busy={busy} onUseImage={useImage}

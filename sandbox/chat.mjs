@@ -1,5 +1,5 @@
 import { deliveryChecker } from "./delivery-check.mjs";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { constants, createReadStream } from "node:fs";
 import { link, lstat, mkdir, open, readdir, readlink, rename, statfs, unlink, writeFile } from "node:fs/promises";
 import { createHash, randomUUID } from "node:crypto";
@@ -8,6 +8,34 @@ import { createInterface } from "node:readline";
 
 const directory = "/work";
 const maxFile = 256 * 1024;
+const maxOffice = 1024 * 1024;
+
+async function checkOffice(bytes, format) {
+  if (!bytes.length || bytes.length > maxOffice) throw new Error("Expected an office file up to 1 MiB");
+  // Word and PDF snapshots are parsed by the isolated W7 service in the Worker flow.
+  if (format !== "xlsx") return;
+  // The outer seccomp policy blocks shutdown(2), so a spawnSync input pipe
+  // cannot reliably deliver EOF. Pass an unlinked snapshot at offset zero.
+  const path = join("/tmp", randomUUID());
+  const file = await open(path, "wx+", 0o600);
+  try {
+    await unlink(path);
+    let offset = 0;
+    while (offset < bytes.length) {
+      const { bytesWritten } = await file.write(bytes, offset, bytes.length - offset, offset);
+      if (!bytesWritten) throw new Error("Could not stage XLSX for validation");
+      offset += bytesWritten;
+    }
+    const result = spawnSync("/usr/bin/python3", ["-IB", "/opt/workbench/check-xlsx.py"], {
+      timeout: 10000, killSignal: "SIGKILL", stdio: [file.fd, "ignore", "ignore"],
+    });
+    if (result.error || result.signal) throw new Error("XLSX validation could not complete");
+    if (result.status !== 0) throw new Error("Invalid or unsupported XLSX workbook");
+  } finally {
+    await file.close();
+  }
+}
+
 const maxRead = 64 * 1024;
 const maxOutput = 16 * 1024;
 const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
@@ -35,10 +63,11 @@ async function pathFor(name, create = false, memory = false) {
   return join(root, leaf);
 }
 
-async function read(name, limit, memory = false) {
+async function read(name, limit, memory = false, format) {
   const handle = await open(await pathFor(name, false, memory), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const info = await handle.stat();
+    if (format && info.size > limit) throw new Error("Expected an office file up to 1 MiB");
     if (!info.isFile() || info.nlink !== 1 || info.size > limit) throw new Error("File is not a supported text file");
     const bytes = Buffer.alloc(limit + 1);
     let count = 0;
@@ -47,6 +76,11 @@ async function read(name, limit, memory = false) {
       if (!bytesRead) break;
       count += bytesRead;
     }
+    if (format) {
+      const snapshot = bytes.subarray(0, count);
+      await checkOffice(snapshot, format);
+      return snapshot.toString("base64");
+    }
     if (count > limit || bytes.subarray(0, count).includes(0)) throw new Error("File is not a supported text file");
     return decoder.decode(bytes.subarray(0, count));
   } finally {
@@ -54,8 +88,11 @@ async function read(name, limit, memory = false) {
   }
 }
 
-async function write(name, content, createOnly = false) {
-  if (typeof content !== "string" || Buffer.byteLength(content) > maxFile || content.includes("\0")) {
+async function write(name, content, createOnly = false, format) {
+  if (format) {
+    content = Buffer.from(content, "base64");
+    await checkOffice(content, format);
+  } else if (typeof content !== "string" || Buffer.byteLength(content) > maxFile || content.includes("\0")) {
     throw new Error("Expected UTF-8 text up to 256 KiB");
   }
   const target = await pathFor(name, true);
@@ -142,15 +179,16 @@ async function workFingerprint() {
 
 const checkDelivery = deliveryChecker();
 
-async function execute({ operation, check, name, content, oldText, newText, command, expected, timeoutMs }) {
+async function execute({ operation, format, check, name, content, oldText, newText, command, expected, timeoutMs }) {
+  const binary = ["xlsx", "docx", "pdf"].includes(format) ? format : undefined;
   switch (operation) {
     case "inspect": return { content: await inspect(name) };
     case "fingerprint": return { version: await workFingerprint() };
     case "read":
       if (check === true) return { check: await checkDelivery(() => pathFor(name)) };
       return { content: await read(name, maxRead, true) };
-    case "export": return { content: await read(name, maxFile) };
-    case "import": await write(name, content, true); return {};
+    case "export": return { content: binary ? await read(name, maxOffice, false, binary) : await read(name, maxFile) };
+    case "import": await write(name, content, true, binary); return {};
     case "write":
       if (typeof expected === "string" && await inspect(name) !== expected) throw new Error("Approval target changed");
       await write(name, content, expected === null); return {};
