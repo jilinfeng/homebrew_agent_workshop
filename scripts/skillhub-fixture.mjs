@@ -28,7 +28,10 @@ https.get = function (url, options, resolve) {
   }
   if (url.pathname === "/api/skills") {
     if (query.get("keyword") === "offline") return send({}, 503);
-    return send({ data: { total: 21, skills: [{ slug, name: "Demo", description_zh: "参考资料" }] } });
+    const demo = { slug, name: "Demo", description_zh: "参考资料" };
+    if (query.get("keyword") === "Demo") return send({ data: { total: 1, skills: [demo] } });
+    const items = Array.from({ length: 20 }, (_, i) => ({ slug: "skill-" + i, name: "Skill " + i, description_zh: "参考资料" }));
+    return send({ data: { total: 21, skills: query.get("page") === "2" ? [items[19], demo] : items } });
   }
   if (url.pathname === "/api/v1/skills/" + slug) {
     return send({ skill: { slug, displayName: "Demo" }, latestVersion: { version: "2.0.0" }, owner: { displayName: "Fixture" } });
