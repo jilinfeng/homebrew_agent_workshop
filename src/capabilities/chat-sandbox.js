@@ -169,7 +169,10 @@ export function chatSandboxTools({ run, client, signal, onQueue, onStop, prepare
         return (await exchange(run.id, operation, scope, signal, Math.min(25000, scope.limits.durationMs))).status;
       };
       const status = run.project_id
-        ? await transaction(client, async (connection) => launch(await lockStorage(connection, workspace)))
+        ? await transaction(client, async (connection) => {
+          const limit = await lockStorage(connection, workspace);
+          return launch(limit == null ? null : Math.max(0, limit));
+        })
         : await launch();
       if (status === "invalidWorkDirectory") throw new RequestError("workDirectoryMissing", 409);
       if (["resourceSandboxInodesFull", "resourceSandboxStorageFull", "resourceMemoryFull"].includes(status)) throw new RequestError(status, 429);
@@ -264,9 +267,18 @@ export function chatSandboxTools({ run, client, signal, onQueue, onStop, prepare
     };
   }
 
+  const checks = run.project_id && process.env.AGENT_PROJECT_DELIVERY === "1";
+  const description = "Read UTF-8 text from a relative workspace path, /tmp, /output or read-only /memory when mounted.";
   return [
-    tool("read", "Read UTF-8 text from a relative workspace path, /tmp, /output or read-only /memory when mounted.", { name: path },
-      async (args) => (await action("read", args)).content),
+    tool("read", description + (checks
+      ? " For output files use check=true to get presence, byte changes since last check and JSON/JSONL syntax up to 256 KiB without contents. Verify behavior separately."
+      : ""), checks ? { name: path, check: Type.Optional(Type.Boolean()) } : { name: path },
+      async ({ name, check }) => {
+        if (!checks || check !== true) return (await action("read", { name })).content;
+        const result = await action("read", { name, check: true });
+        if (!result.check) throw new Error("Delivery checks unavailable on this runner");
+        return JSON.stringify(result.check);
+      }),
     tool("write", "Write UTF-8 text in /work, /tmp or /output. Project working files in /work persist across turns.",
       { name: path, content }, async (args) => { await action("write", { ...args, expected: review.expected }); return args.name; }),
     tool("edit", "Replace exactly one occurrence of text in this chat run's file.", { name: path, oldText: content, newText: content },

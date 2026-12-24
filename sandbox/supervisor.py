@@ -16,6 +16,7 @@ import shlex
 import signal
 import stat
 import subprocess
+import sys
 import tempfile
 import time
 import uuid
@@ -160,7 +161,10 @@ def sandbox(input_dir, file, *args, baseline=False, outside="/dev/null", observe
             return process.returncode, stdout, stderr
         finally:
             if process.poll() is None:
-                command(["systemctl", "--user", "stop", unit], timeout=8)
+                try:
+                    command(["systemctl", "--user", "stop", unit], timeout=8)
+                except (OSError, subprocess.SubprocessError) as error:
+                    print(f"sandbox-script-stop-error {unit}: {error}", flush=True)
                 process.kill()
                 process.communicate()
 
@@ -326,6 +330,9 @@ def pending_requests(spool, pattern, prefix=""):
     max_age = 320000 if prefix == "chat-" else 90000
     requests, responses = spool / (prefix + "requests"), spool / (prefix + "responses")
     try:
+        for directory in (requests, responses):
+            if not directory.exists():
+                directory.mkdir(mode=0o700, exist_ok=True)
         for response in responses.iterdir():
             if pattern.fullmatch(response.name) and expired(response):
                 response.unlink(missing_ok=True)
@@ -745,11 +752,28 @@ def verify_chat(staging):
         if result.get("exitCode") != 0 or result.get("stdout", {}).get("text") != "new":
             raise RuntimeError("Chat sandbox Bash probe failed")
     finally:
-        if process:
-            stop_chat(run, (process, directory, None, None))
-        else:
-            directory.cleanup()
-        staging.discard(workspace, run_id)
+        probing_failed = sys.exc_info()[0] is not None
+        cleanup_error = None
+        try:
+            if process:
+                stop_chat(run, (process, directory, None, None))
+            else:
+                directory.cleanup()
+        except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+            cleanup_error = error
+            print(f"chat-probe-stop-error {run}: {error}", flush=True)
+            if process:
+                try:
+                    directory.cleanup()
+                except OSError as cleanup:
+                    print(f"chat-probe-input-error {run}: {cleanup}", flush=True)
+        try:
+            staging.discard(workspace, run_id)
+        except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+            cleanup_error = cleanup_error or error
+            print(f"chat-probe-discard-error {run}: {error}", flush=True)
+        if cleanup_error and not probing_failed:
+            raise cleanup_error
     print("chat-sandbox-ready network=none root=read-only pause-resume=ok read=ok write=ok edit=ok bash=ok", flush=True)
 
 
