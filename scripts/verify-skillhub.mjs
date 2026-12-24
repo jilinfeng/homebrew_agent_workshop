@@ -113,6 +113,45 @@ async function verifyMarketBrowser(cookie, workspace) {
     await wait(() => evaluate('!document.querySelector(".remote-mcp article")'), "MCP removed");
     await click(".manage-skills");
     await click(".capability-center .hub-actions button:nth-child(2)");
+    await wait(() => evaluate('document.querySelectorAll(".skill-market li").length === 20'), "first batch");
+    await evaluate(`(() => {
+      const send = window.fetch;
+      window.pageRequests = 0;
+      window.fetch = (url, options) => {
+        if (String(url).includes("/skillhub?page=2") && ++window.pageRequests === 1)
+          return Promise.resolve(Response.json({error:"hubUnavailable"}, {status:502}));
+        return send(url, options);
+      };
+      const view = document.querySelector(".automation-view");
+      view.scrollTop = view.scrollHeight;
+    })()`);
+    await wait(() => evaluate('!!document.querySelector(".hub-more span")'), "retry after failed automatic load");
+    assert.equal(await evaluate('document.querySelectorAll(".skill-market li").length'), 20);
+    await click(".hub-more button");
+    await wait(() => evaluate('document.querySelectorAll(".skill-market li").length === 21 && !document.querySelector(".hub-more button")'), "deduplicated last batch");
+    assert.equal(await evaluate("window.pageRequests"), 2);
+    const offset = await evaluate('document.querySelector(".automation-view").scrollTop');
+    assert.ok(offset > 0);
+    await click(".skill-market li:last-child button");
+    await wait(() => evaluate('!!document.querySelector(".skill-market .automation-row button")'), "scrolled detail");
+    assert.equal(await evaluate('document.querySelector(".automation-view").scrollTop'), 0);
+    await click(".skill-market .automation-row button");
+    await wait(() => evaluate('document.querySelectorAll(".skill-market li").length === 21'), "preserved list");
+    assert.equal(await evaluate('document.querySelector(".automation-view").scrollTop'), offset);
+    const resize = width => call("Emulation.setDeviceMetricsOverride", { width, height: 780, deviceScaleFactor: 1, mobile: width < 740 });
+    await resize(1280);
+    await click(".capability-center .hub-actions button:nth-child(2)");
+    await wait(() => evaluate('document.querySelectorAll(".skill-market li").length === 20'), "desktop market");
+    await evaluate('document.querySelector(".hub-more").scrollIntoView()');
+    await wait(() => evaluate('document.querySelectorAll(".skill-market li").length === 21'), "desktop auto load");
+    assert.equal(await evaluate("window.pageRequests"), 3);
+    await resize(390);
+    await evaluate('document.querySelector(".skill-market input").focus()');
+    await call("Input.insertText", { text: "Demo" });
+    await click(".skill-market form button");
+    await wait(() => evaluate('document.querySelectorAll(".skill-market li").length === 1'), "new search replaces old batches");
+    assert.equal(await evaluate('document.querySelector(".automation-view").scrollTop'), 0);
+    console.log("SkillHub scroll loading, retry, deduplication, detail return and search reset verified");
     await click(".skill-market li button");
     await click(".skill-market .automation-primary");
     await wait(() => evaluate('document.querySelector(".skill-market pre")?.textContent.includes("HUB-V2.0.0")'), "preview");
