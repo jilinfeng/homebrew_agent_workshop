@@ -366,6 +366,7 @@ try {
   const {rows:traces} = await db.query(`
     SELECT context_trace t FROM workbench_usage.ledger
     WHERE workspace_id=$1 AND run_type='chat' AND metric='model' AND state='settled'`,[workspaceId]);
+  assert(traces.some(({t}) => t?.followup && Number.isInteger(t.budgetTruncated)));
   assert(traces.some(({t})=>t?.memoryTokens>0 && t.memoryResultTokens===0));
   assert(traces.some(({t})=>t?.memoryResultTokens>0 && t.memoryResultTokens<=t.resultTokens && t.kbResultTokens===0));
   console.log("Memory injection and tool result attribution verified");

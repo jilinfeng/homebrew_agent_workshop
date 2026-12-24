@@ -1,11 +1,12 @@
 // Project a provider payload to bounded metadata. No prompts, arguments, URLs,
 // filenames, provider errors or generated text may cross this boundary.
-const estimate = value => {
+export const estimateTokens = value => {
   const text = typeof value === "string" ? value : JSON.stringify(value ?? "");
   let units = 0;
   for (let i = 0; i < text.length; i++) units += text.charCodeAt(i) < 128 ? 1 : 4;
   return Math.ceil(units / 4);
 };
+const estimate = estimateTokens;
 
 export function payloadTrace(payload, injected = "", guidance = "") {
   const messages = payload.messages;
@@ -76,14 +77,22 @@ export function failureReason(error, signal) {
 }
 
 // Keep selected entries first. Short IDs allow correlation without copying content.
-export function memoryTrace(items, visible, ranked, selected, included, override) {
+export function memoryTrace(items, visible, ranked, selected, included, override, details = {}) {
   const ids = list => new Set(list.map(item => item.id));
   const shown = ids(visible), scored = ids(ranked), chosen = ids(selected), sent = ids(included);
   const notes = [];
   for (const id of ids([...selected, ...ranked, ...items])) {
     if (!/^[a-f0-9]{8}-/i.test(id)) continue;
-    const reason = override ? "override" : sent.has(id) ? "included" : chosen.has(id) ? "budget" :
-      scored.has(id) ? "limit" : shown.has(id) ? "irrelevant" : "filtered";
+    const reason = details.permission ? "permission"
+      : override ? "override"
+      : sent.has(id) ? "included"
+      : chosen.has(id) || details.budgetSkipped?.has(id) ? "budget"
+      : scored.has(id) || details.limitSkipped?.has(id) ? "limit"
+      : details.ambiguous?.has(id) ? "ambiguous"
+      : details.omitted?.has(id) ? "omitted"
+      : details.impersonal && shown.has(id) ? "impersonal"
+      : shown.has(id) ? "irrelevant"
+      : "filtered";
     notes.push([id.slice(0, 8).toLowerCase(), reason]);
     if (notes.length === 20) break;
   }

@@ -1,5 +1,7 @@
-import { memoryTrace } from "../usage/context-trace.js";
-import { impersonalQuestion } from "./memory-relevance.js";
+import { estimateTokens, memoryTrace } from "../usage/context-trace.js";
+import { generalPreference, impersonalQuestion } from "./memory-relevance.js";
+import { extractFollowupContext } from "./memory-followup.js";
+import { applyMemoryPatch } from "./memory-patch.js";
 import { activeTools } from "../usage/memory.js";
 import Type from "typebox";
 import { tokenEstimate } from "../usage/runtime.js";
@@ -12,7 +14,7 @@ import { vectorScores } from "./memory-vectors.js";
 import { visibleMemory, recallForRun, saveMemory, searchMemories, searchPlan, outsideScope, subjectHint, validateMemory } from "./memory.js";
 import { memoryEndpoint, memorySettings } from "./memory-settings.js";
 import { supersedesNote } from "./memory-semantic.js";
-import { memoryIntent } from "./memory-intent.js";
+import { hasDurableUpdateIntent, memoryIntent } from "./memory-intent.js";
 import { limitsOutput } from "../workbench/chat/prompt.js";
 
 const recallHint = "\nApply relevant field order and exclusions in the answer. Omit excluded fields even from explanations and derived metrics. Search once only for missing past agreements. Read only a matching subject with its exact scope and ID. Respect current overrides. Never mention unrelated notes or print tool markup.";
@@ -33,7 +35,25 @@ const conflict = () => new RequestError("memoryConflict", 409);
 // Distinct facts may share a heading. Preferences and decisions use the heading as a topic.
 const key = (item) => JSON.stringify([item.kind, item.title.normalize("NFKC").trim().toLowerCase(),
   item.kind === "fact" ? item.content : null]);
-const bytes = (value) => Buffer.byteLength(JSON.stringify(value));
+const MEMORY_TOKEN_BUDGET = 800;
+const keepsUnchangedPattern = /(?:其余|其他|其它)(?:条件|规则|内容)?(?:不变|照旧|保留|维持原样)|保留(?:其余|其他|其它)|只改|仅改|\b(?:keep the rest|rest unchanged|other conditions unchanged)\b/iu;
+const durableOverrideBlocker = /以后|今后|长期|固定|永久|从现在起|\b(?:from now on|permanently|always)\b/iu;
+
+export function classifyOverride(topic, writable, managing = false) {
+  if (!writable || managing || !topic) return "none";
+  const text = topic.normalize("NFKC");
+  const fullTempChange = /(?:这次|本次|临时|this time).{0,40}(?:改为|改成|换成|instead)/iu.test(text);
+  const partialTempChange = /(?:这次|本次|临时|今天|今日|本轮|this time|today).{0,40}(?:改为|改成|换成|instead)/iu.test(text);
+  const tempLimit = /这次|本次|本轮|this time/iu.test(text) && limitsOutput(text);
+  const deliveryOnlyChange = /改为|改成|换成/u.test(text) && /(?:只|仅)(?:交付|输出|按今天|发今天)/u.test(text);
+  if (keepsUnchangedPattern.test(text) && !durableOverrideBlocker.test(text) &&
+      (partialTempChange || tempLimit || deliveryOnlyChange || /改为|改成|换成/u.test(text))) {
+    return "partial";
+  }
+  if (fullTempChange || tempLimit) return "full";
+  return "none";
+}
+
 function wrap(values) {
   if (!values.length) return "";
   const project = values.some(v => v.scope === "project")
@@ -42,6 +62,21 @@ function wrap(values) {
 }
 const scope = Type.Union([Type.Literal("project"), Type.Literal("personal")]);
 const id = Type.String({ format: "uuid" });
+
+const excludedClausePattern = /^(?:请)?(?:不要|别|无需)提(?:及)?\s*(.+)$/u;
+const clauseDelimiter = /([，,。！？!?；;\n])/u;
+
+function stripExcludedClauses(topic) {
+  if (!topic) return topic;
+  const parts = topic.normalize("NFKC").split(clauseDelimiter);
+  const kept = [];
+  for (let i = 0; i < parts.length; i += 2) {
+    const clause = parts[i];
+    const delim = parts[i + 1] ?? "";
+    if (!excludedClausePattern.test(clause.trim())) kept.push(clause + delim);
+  }
+  return kept.join("").trim();
+}
 
 function visibleNotes(items, topic, filterTask = false) {
   const unique = new Map();
@@ -65,23 +100,64 @@ function visibleNotes(items, topic, filterTask = false) {
   if (!filterTask || !topic) return notes;
   // Match a whole excluded title, never a substring of another subject.
   const excluded = new Set(topic.normalize("NFKC").split(/[，,。！？!?；;\n]/u)
-    .map(part => part.trim().match(/^(?:请)?(?:不要|别|无需)提(?:及)?\s*(.+)$/u)?.[1]).filter(Boolean));
+    .map(part => part.trim().match(excludedClausePattern)?.[1]).filter(Boolean));
   return notes.filter(note => !excluded.has(note.title.normalize("NFKC")) && !supersedesNote(topic, note));
 }
 
-export function memorySelection(items, topic, vectors) {
-  return selectRanked(searchMemories(visibleNotes(items, topic, true), topic, true, vectors));
+// Follow-up hints can improve ranking but cannot grant access to a note
+// excluded by the current task (e.g. internal codes for a specific template).
+function followupForPlan(plan, candidates, topic, prompts, excludedIds) {
+  const result = extractFollowupContext(candidates, topic, prompts, { excludedIds });
+  if (result.notes?.some(note => !plan.permitsLookup(note, { query: topic })))
+    return { status: "none", notes: [] };
+  return result;
+}
+
+export function compatibleHistory(recentRuns, context) {
+  const prompts = [];
+  for (const row of recentRuns.slice(0, 3)) {
+    if (row.kb_state || !row.memory_context?.stamp || !canReplayMemory(row.memory_context, context)) break;
+    if (row.prompt?.trim()) prompts.unshift(row.prompt);
+  }
+  return prompts;
+}
+
+export function memorySelection(items, topic, vectors, options) {
+  const deduped = visibleNotes(items, topic, false);
+  const visible = visibleNotes(items, topic, true);
+  const omittedIds = new Set(deduped.filter((m) => !visible.some((v) => v.id === m.id)).map((m) => m.id));
+  const searchTopic = stripExcludedClauses(topic);
+  const plan = searchPlan(visible, searchTopic);
+  let ranked = plan.rank(vectors);
+  let followup = { status: "none", notes: null };
+  if (options?.historyPrompts?.length && !ranked.some((m) => !generalPreference(m))) {
+    followup = followupForPlan(plan, deduped, searchTopic, options.historyPrompts, omittedIds);
+    if (followup.status === "applied" && followup.notes?.length) {
+      const seen = new Set(ranked.map((m) => m.id));
+      ranked = [...followup.notes.filter((m) => !seen.has(m.id)), ...ranked];
+    }
+  }
+  const selection = selectRanked(ranked);
+  return options ? { ...selection, followup } : selection;
 }
 
 function selectRanked(ranked) {
   const selected = [];
   const deferred = [];
   const values = [];
+  const budgetSkipped = new Set();
+  const limitSkipped = new Set();
   function add(item) {
     const value = { ...reference(item), title: item.title, text: item.summary || item.content };
-    if (values.length < 6 && bytes(wrap([...values, value])) <= 800) {
+    if (values.length >= 6) {
+      limitSkipped.add(item.id);
+      return;
+    }
+    if (estimateTokens(wrap([...values, value])) <= MEMORY_TOKEN_BUDGET) {
       selected.push(item);
       values.push(value);
+    } else {
+      budgetSkipped.add(item.id);
     }
   }
   for (const item of ranked) {
@@ -97,16 +173,16 @@ function selectRanked(ranked) {
     const text = item.projectId ? item.content : item.summary || item.content;
     group[item.id] = `# ${item.title}\n\n${text}\n`;
   }
-  return { files, values, refs: selected.map(reference) };
+  return { files, values, refs: selected.map(reference), budgetSkipped, limitSkipped };
 }
 
 // Budget against the actual chat history, tools and images, before usage reservation.
 export function fitMemory(values, request, model) {
-  const available = model.contextWindow - tokenEstimate(request, model);
-  const budget = Math.min(800, Math.floor(available * 0.05));
+  const available = Math.max(0, model.contextWindow - tokenEstimate(request, model));
+  const budget = Math.min(MEMORY_TOKEN_BUDGET, Math.floor(available * 0.05));
   const included = [];
   for (const value of values) {
-    if (bytes(wrap([...included, value])) <= budget) included.push(value);
+    if (estimateTokens(wrap([...included, value])) <= budget) included.push(value);
   }
   return { prompt: wrap(included), refs: included.map(({ id, revision, scope }) => ({ id, revision, scope })) };
 }
@@ -134,12 +210,12 @@ const disabled = reason => ({ tools: [], context: { refs: [], stamp: null }, dia
 
 const recallBudget = 80;
 
-export async function prepareMemory(run, topic, writable, checkpoint) {
+export async function prepareMemory(run, topic, writable, checkpoint, options = {}) {
   if (run.temporary || run.project_id === undefined) return disabled(run.temporary ? "temporary" : "disabled");
   let timer;
   try {
     return await Promise.race([
-      loadMemory(run, topic, writable, checkpoint, performance.now() + recallBudget),
+      loadMemory(run, topic, writable, checkpoint, performance.now() + recallBudget, options),
       new Promise((resolve) => { timer = setTimeout(() => resolve(disabled("timeout")), recallBudget); }),
     ]);
   } catch {
@@ -151,7 +227,11 @@ export async function prepareMemory(run, topic, writable, checkpoint) {
   }
 }
 
-async function loadMemory(run, topic, writable, checkpoint, deadline) {
+function isCompositeOrProtected(note) {
+  return Boolean(note.locked || !note.sourceRun || /[:：()（）\n；;]|禁止/u.test(note.content));
+}
+
+async function loadMemory(run, topic, writable, checkpoint, deadline, options = {}) {
   const workspace = run.workspace_id;
   let reason = "timeout";
   const snapshot = await recallForRun(workspace, run.project_id, run.model, deadline, value => { reason = value; });
@@ -160,22 +240,41 @@ async function loadMemory(run, topic, writable, checkpoint, deadline) {
   const { items, settings } = snapshot;
   const managing = /(?:搜索|查询|列出|管理|编辑|修改|查看|删除|写入|保存).{0,8}记忆|请记住|\b(?:search|list|edit|manage|show|delete)\b[\w ]{1,12}\bmemor(?:y|ies)\b/iu.test(topic);
   const intent = memoryIntent(topic);
-  const overrides = writable && !managing && (
-    /(?:这次|本次|临时|this time).{0,40}(?:改为|改成|换成|instead)/iu.test(topic) ||
-    (/这次|本次|本轮|this time/iu.test(topic) && limitsOutput(topic)));
-  const visible = overrides ? [] : visibleNotes(items, topic, !managing);
-  const scopeKey = settings.semantic && !overrides && [workspace, run.project_id, settings.version];
-  const plan = searchPlan(visible, topic);
-  const [vectors] = scopeKey && process.env.MEMORY_VECTOR_SOCKET && plan.needsVectors
-    ? await vectorScores([topic], visible, scopeKey, Math.min(24, deadline - performance.now() - 10))
-    : [];
-  const ranked = plan.rank(vectors);
-  const selection = selectRanked(ranked);
-  if (performance.now() >= deadline) return disabled("timeout");
-  if (run.project_id) selection.files.project ??= {};
+  const overrideMode = classifyOverride(topic, writable, managing);
+  const overrides = overrideMode === "full";
+  const partialOverride = overrideMode === "partial";
   const endpoint = memoryEndpoint(run.model);
   const stamp = digest(JSON.stringify([endpoint, settings.version, run.project_id]));
   const context = { stamp, refs: run.memory_context?.refs ?? [], versions: items.map(({ id, revision }) => [id, revision]) };
+  const historyPrompts = compatibleHistory(options.recentRuns ?? [], context);
+  const deduped = visibleNotes(items, topic, false);
+  const visible = overrides ? [] : visibleNotes(items, topic, !managing);
+  const omittedIds = new Set(deduped.filter((m) => !overrides && !visible.some((v) => v.id === m.id)).map((m) => m.id));
+  const searchTopic = managing ? topic : stripExcludedClauses(topic);
+  const scopeKey = settings.semantic && !overrides && [workspace, run.project_id, settings.version];
+  const plan = searchPlan(visible, searchTopic);
+  const [vectors] = scopeKey && process.env.MEMORY_VECTOR_SOCKET && plan.needsVectors
+    ? await vectorScores([searchTopic], visible, scopeKey, Math.min(24, deadline - performance.now() - 10))
+    : [];
+  let ranked = plan.rank(vectors);
+  let followup = { status: "none", notes: null };
+  if (!overrides && !managing && historyPrompts.length && !ranked.some((m) => !generalPreference(m))) {
+    followup = followupForPlan(plan, deduped, searchTopic, historyPrompts, omittedIds);
+    if (followup.status === "applied" && followup.notes?.length) {
+      const seen = new Set(ranked.map((m) => m.id));
+      ranked = [...followup.notes.filter((m) => !seen.has(m.id)), ...ranked];
+    }
+  }
+  const selection = selectRanked(ranked);
+  if (performance.now() >= deadline) return disabled("timeout");
+  if (run.project_id) selection.files.project ??= {};
+  const ambiguousIds = new Set(followup.ambiguousIds ?? []);
+  const general = !managing && impersonalQuestion(topic);
+  const durableUpdate = writable && settings.automatic && intent === "automatic" && overrideMode === "none" && hasDurableUpdateIntent(topic);
+  const needsCompositeConfirm = durableUpdate && visible.some((note) =>
+    !supersedesNote(topic, note) && (ranked.some((r) => r.id === note.id) || (note.title.length >= 2 && topic.includes(note.title))) &&
+    isCompositeOrProtected(note)
+  );
 
   async function guard(client = database()) {
     const current = await memorySettings(workspace, client);
@@ -201,10 +300,18 @@ async function loadMemory(run, topic, writable, checkpoint, deadline) {
     if (!writable || (args.scope === "project" && !run.project_id)) throw new RequestError("notFound", 404);
     const existing = args.id ? get(args) : null;
     if (args.revision !== (existing?.revision ?? 0)) throw conflict();
-    const { title, content, summary, kind } = validateMemory(args);
+    const isPatch = args.oldText != null || args.newText != null;
+    let merged;
+    if (isPatch) {
+      if (!existing || args.revision <= 0 || args.content != null) throw new RequestError("invalidMemory", 400);
+      merged = applyMemoryPatch(existing, args);
+    } else {
+      merged = validateMemory(args);
+    }
+    const { title, content, summary, kind } = merged;
     const describe = (m) => [m.kind, m.title, m.summary, m.content].filter(Boolean).join("\n\n");
     return { baseline: existing?.hash ?? null, before: existing ? describe(existing) : null,
-      content: describe({ title, content, summary, kind }) };
+      content: describe({ title, content, summary, kind }), merged };
   }
 
   // Keep the limits local to this run. Explicit management tasks may page
@@ -214,7 +321,6 @@ async function loadMemory(run, topic, writable, checkpoint, deadline) {
   let missed = false;
   // Pi may supply tools directly or as system-message deltas. Hide exhausted
   // tools on follow-ups without mutating the transcript or other capabilities.
-  const general = !managing && impersonalQuestion(topic);
   function remainingTools(request, stopLookup) {
     if (managing || (!stopLookup && !searches && reads < 2)) return request;
     const available = (t) => !(t.name === "memory_search" && (stopLookup || searches)) &&
@@ -251,15 +357,17 @@ async function loadMemory(run, topic, writable, checkpoint, deadline) {
       return { ...reference(m), title: m.title, kind: m.kind, summary: m.summary, content: m.content };
     }),
   ];
-  if (writable && !overrides && intent !== "skip" && (!settings.automatic || intent === "manual")) tools.push(tool("memory_edit",
-    "Only when the user explicitly requests a memory change. Requires human approval. Provide complete Markdown. Omit id and use revision 0 to create. Otherwise read first.",
+  if (writable && overrideMode === "none" && intent !== "skip" && (!settings.automatic || intent === "manual" || needsCompositeConfirm)) tools.push(tool("memory_edit",
+    "Only when the user explicitly requests a memory change. Requires human approval. Omit id and use revision 0 to create. To patch an existing multi-condition note, memory_read first and pass id, revision, exact unique oldText, and newText (without content). Otherwise provide complete Markdown content.",
     { scope, id: Type.Optional(id), revision: Type.Integer({ minimum: 0 }),
-      kind: Type.Union(["fact", "preference", "decision"].map((value) => Type.Literal(value))),
-      title: Type.String({ minLength: 1, maxLength: 100 }), summary: Type.Optional(Type.String({ maxLength: 160 })),
-      content: Type.String({ minLength: 1, maxLength: 16384 }) }, async (args, signal) => {
-      await review(args);
+      kind: Type.Optional(Type.Union(["fact", "preference", "decision"].map((value) => Type.Literal(value)))),
+      title: Type.Optional(Type.String({ minLength: 1, maxLength: 100 })), summary: Type.Optional(Type.String({ maxLength: 160 })),
+      content: Type.Optional(Type.String({ minLength: 1, maxLength: 16384 })),
+      oldText: Type.Optional(Type.String({ minLength: 1, maxLength: 4096 })),
+      newText: Type.Optional(Type.String({ minLength: 1, maxLength: 4096 })) }, async (args, signal) => {
+      const { merged } = await review(args);
       const projectId = args.scope === "project" ? run.project_id : null;
-      const saved = await saveMemory(workspace, args.id ?? null, { ...args, projectId, locked: true }, async (client) => {
+      const saved = await saveMemory(workspace, args.id ?? null, { ...merged, revision: args.revision, projectId, locked: true }, async (client) => {
         signal?.throwIfAborted();
         await guard(client);
         const { rowCount } = await client.query(`SELECT FROM p1_runs WHERE id=$1 AND workspace_id=$2
@@ -292,17 +400,34 @@ async function loadMemory(run, topic, writable, checkpoint, deadline) {
       const canGuide = writable && (failed || empty || overrides || activeTools(request).some((t) => t.name === "memory_search")) &&
         model.contextWindow - tokenEstimate(request, model) > 1024;
       const hint = overrides ? "\nFollow the user's one-time override directly. Do not search or change stored defaults."
+        : partialOverride ? "\nApply the user's one-time partial change for this turn while retaining unchanged conditions from matching notes. Do not save or claim permanent memory updates."
         : failed || empty ? (failed ? "\nMemory lookup failed." : "\nNo further memory lookup is available.") +
           " Answer the task directly from the current message and confirmed facts. Ask only for essential missing facts. Do not retry, search files for notes, invent IDs or print tool markup."
         : recallHint;
-      const automatic = settings.automatic && intent === "automatic" && !overrides
-        ? "\nAutomatic memory review runs separately. Answer the current request without trying to save preferences or claiming they have been saved." : "";
-      const guidance = canGuide ? hint + automatic + memoryTaskHint(topic) : "";
+      const followupHint = followup.status === "ambiguous"
+        ? "\nMultiple stored rules could apply and history did not disambiguate them. If the choice affects the deliverable, ask one concise clarifying question before assuming one."
+        : followup.status === "missing_agreement"
+          ? "\nNo verified past agreement was found for this request. State clearly that no matching saved rule was found instead of assuming one."
+          : "";
+      const automatic = needsCompositeConfirm
+        ? "\nThis request updates an existing multi-condition or protected memory. Read the note first, then call memory_edit with exact oldText and newText from the stored note for human confirmation. Do not claim the long-term rule is saved until memory_edit succeeds."
+        : settings.automatic && intent === "automatic" && overrideMode === "none"
+          ? "\nAutomatic memory review runs separately. Answer the current request without trying to save preferences or claiming they have been saved." : "";
+      const guidance = canGuide ? hint + followupHint + automatic + memoryTaskHint(topic) : "";
       const base = guidance ? { ...request, systemPrompt: (request.systemPrompt ?? "") + guidance } : request;
       const { prompt, refs } = fitMemory(selection.values, base, model);
+      const budgetTruncated = (selection.budgetSkipped?.size ?? 0) + Math.max(0, selection.values.length - refs.length);
       measure?.(prompt, guidance, request, {
         included: refs.length,
-        notes: memoryTrace(items, visible, ranked, selection.refs, refs, overrides),
+        budgetTruncated,
+        followup: followup.status,
+        notes: memoryTrace(items, visible, ranked, selection.refs, refs, overrides, {
+          omitted: omittedIds,
+          impersonal: general,
+          ambiguous: ambiguousIds,
+          budgetSkipped: selection.budgetSkipped,
+          limitSkipped: selection.limitSkipped,
+        }),
         removedTools: original === request ? 0 : Math.max(0, activeTools(original).length - activeTools(request).length),
       });
       if (first && record && !run.memory_context && refs.length) {
@@ -314,8 +439,9 @@ async function loadMemory(run, topic, writable, checkpoint, deadline) {
     };
   }
   return { tools, context, files: selection.files, guard, review, bind,
-    diagnostics: { memory: overrides ? "override" : "enabled", eligible: items.length,
-      visible: visible.length, ranked: ranked.length, selected: selection.values.length },
+    diagnostics: { memory: overrides ? "override" : partialOverride ? "partial_override" : "enabled", eligible: items.length,
+      visible: visible.length, ranked: ranked.length, selected: selection.values.length,
+      budgetTruncated: selection.budgetSkipped?.size ?? 0, followup: followup.status },
     checkpoint: () => ({ searches, reads }) };
 }
 

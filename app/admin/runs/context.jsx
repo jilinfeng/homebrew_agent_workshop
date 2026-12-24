@@ -2,10 +2,12 @@ import { Timestamp, url } from "../components.jsx";
 import { segments, summarizeContext } from "../../../src/admin/context-summary.js";
 
 const labels = {
-  included:"已注入", budget:"窗口不足", limit:"数量或字节上限", irrelevant:"未达到相关性要求",
-  filtered:"去重或过滤", excluded:"项目排除", unapproved:"模型未授权",
+  applied:"已补入", no_signal:"无延续信号", topic_shift:"已换题", missing_agreement:"未找到约定", none:"未补入",
+  included:"已注入", budget:"窗口不足", limit:"数量或预算上限", irrelevant:"未达到相关性要求",
+  filtered:"去重或过滤", excluded:"项目排除", omitted:"明确排除或已替代",
+  impersonal:"通用问题跳过", ambiguous:"对象歧义", unapproved:"模型未授权",
   disabled:"未开启或未授权", temporary:"临时会话", strict:"仅指定库，不读取记忆", timeout:"超时",
-  override:"用户本轮覆盖", enabled:"已启用", recovery:"失败恢复，未注入记忆",
+  override:"用户本轮覆盖", partial_override:"本轮局部覆盖", enabled:"已启用", recovery:"失败恢复，未注入记忆",
   permission:"记忆授权或版本变化，未复用", knowledge:"知识库隔离，未复用", continued:"允许复用",
   fresh:"新会话", resumed:"审批恢复", rate:"服务限流", authorization:"授权失败", network:"网络错误",
   aborted:"已中止", overflow:"上下文溢出", threshold:"达到压缩阈值", manual:"手动压缩",
@@ -33,7 +35,8 @@ function Breakdown({ t }) {
     <p>历史 {labels[t.history] ?? "未记录"} · 历史消息 {number(t.historyMessages)} · 移除工具 {number(t.removedTools)}</p>
     <p>记忆 {labels[t.memory] ?? "未记录"}{t.eligible != null &&
       <> · 可用 {t.eligible} → 去重及过滤 {t.visible} → 相关 {t.ranked} → 入选 {t.selected} → 注入 {number(t.included)}
-        {t.selected > t.included && " · 上下文预算不足"}{t.ranked > t.selected && " · 数量或字节上限"}</>}</p>
+        {t.selected > t.included && " · 上下文预算不足"}{t.ranked > t.selected && " · 数量或预算上限"}</>}</p>
+    {t.followup && <p>追问 {labels[t.followup]} · 预算跳过 {number(t.budgetTruncated)} 条</p>}
     {t.notes?.length > 0 && <details><summary>记忆筛选明细（前 {t.notes.length} 条，编号前缀）</summary>
       {t.notes.map(([id, reason], i) => <p key={i}><code>{id}</code> · {labels[reason]}</p>)}
     </details>}

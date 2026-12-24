@@ -414,7 +414,7 @@ async function verifyTrace(runId) {
     has_function_privilege('workbench_web','workbench_scope.record_context(uuid,jsonb)','EXECUTE') AS write,
     has_function_privilege('workbench_worker','workbench_admin.run_context(text,uuid,text,uuid)','EXECUTE') AS read`);
   assert.deepEqual(permissions.rows[0], { write: false, read: false });
-  for (const data of [{resultTokens:1,kbResultTokens:1,memoryResultTokens:1},{repeatRead:1},{ phase: "secret" }, { compressionAt: "secret" }, { compactTitle:"secret" }, { prompt: "secret" }, { notes: [["deadbeef","secret"]] }, { failure: "secret" }]) {
+  for (const data of [{followup:"secret"},{budgetTruncated:"secret"},{resultTokens:1,kbResultTokens:1,memoryResultTokens:1},{repeatRead:1},{ phase: "secret" }, { compressionAt: "secret" }, { compactTitle:"secret" }, { prompt: "secret" }, { notes: [["deadbeef","secret"]] }, { failure: "secret" }]) {
     await assert.rejects(owner.query("SELECT workbench_scope.record_context($1,$2)", [randomUUID(),data]), {code:"22023"});
   }
   const sql = "SELECT item FROM workbench_admin.run_context($1,$2,'chat',$3) item";
