@@ -298,6 +298,15 @@ function canReplace(old, next, format) {
   return before && after && before !== after && valueForms.some((pattern) => pattern.test(before) && pattern.test(after));
 }
 
+// Only a complete replacement can make the entire old note irrelevant.
+// Partial edits still need its unchanged conditions.
+export function supersedesNote(topic, old, project = old.projectId) {
+  if (old.kind === "fact" || !/改为|改用|更正/u.test(topic)) return false;
+  const next = signalFor(topic, project);
+  return !!next && next.kind === old.kind && (!next.title || next.title === old.title) &&
+    !!canReplace(old, next);
+}
+
 // Called only after the response shape and references have been validated.
 // An unverifiable suggestion is a normal no-write outcome.
 function resolveWrite(op, items, old, catalog, reasons, review, slots) {

@@ -50,6 +50,7 @@ globalThis.fetch = async (url, { body, headers }) => {
 const sql = (text, ...args) => admin.query(text, args);
 const signal = new AbortController().signal;
 const groups = {};
+const corrections = process.env.W6_TEST_CORRECTIONS === "1";
 const recorded = process.env.W6_TEST_P7_REPLAY === "1";
 const projectRefs = process.env.W6_P75_REFS === "1";
 if (projectRefs) assert.ok(recorded, "Projection requires recorded P7 proposals");
@@ -207,6 +208,10 @@ async function run(arm, account, set, predictions) {
           return capture;
         }
         const input = JSON.parse(JSON.parse(body).messages[1].content);
+        if (arm === "basic") {
+          assert.deepEqual(input, [{ ref: "u1", text: s.prompts[0] }]);
+          return { choice: { finish_reason: "stop", message: { content: '{"keep":["u1"]}' } }, tokens: 1 };
+        }
         assert.deepEqual(Object.values(input.sources), s.prompts);
         if (arm === "recorded") {
           const receipt = captures.get(index);
@@ -264,7 +269,7 @@ async function run(arm, account, set, predictions) {
     assert.equal((await sql("SELECT FROM p3_memories WHERE workspace_id=$1", w)).rowCount, after.length);
     const expectation = arm === "wrong" ? { ...s, group: "IGNORE" } : s;
     const row = {
-      number: s.id && !forced && !recorded ? (holdout?.includes(s) ? holdout : samples).indexOf(s) + 1 : index + 1,
+      number: s.id && !forced && !recorded && !corrections ? (holdout?.includes(s) ? holdout : samples).indexOf(s) + 1 : index + 1,
       ...(forced && { variant: s.variant }),
       id: s.id,
       group: s.group,
@@ -375,7 +380,17 @@ try {
       1
     );
   }
-  if (recorded) {
+  if (corrections) {
+    assert.ok(!recorded && !frozen && !holdout);
+    const first = await import("./p45.mjs");
+    const second = await import("../p6-memory/p65.mjs");
+    const updates = [...first.holdout, ...second.holdout].filter(s => s.group === "UPDATE");
+    assert.equal(updates.length, 20);
+    await run("basic", "a", updates);
+    await run("semantic", "b", updates);
+    for (const { rows } of Object.values(groups))
+      assert.ok(rows.every(r => r.correct && r.injected && r.removed));
+  } else if (recorded) {
     await run("recorded", "a", replaySet);
     groups.recorded.protocol = projectRefs ? "P7.5-refs-only" : "P7-original";
     if (process.env.W6_P2_REPORT)

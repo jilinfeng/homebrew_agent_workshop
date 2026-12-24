@@ -21,10 +21,16 @@ const personal = [
   ["输出格式", /^(?:请|以后|今后|默认|始终|我喜欢|我偏好|希望|回答|回复|使用|用)+(Markdown|表格|列表)(?:格式)?(?:输出|回答|回复)?$/iu, "默认用$1格式输出"],
 ];
 
-export function candidate(prompt, project) {
+export function candidateText(prompt) {
   const text = prompt.trim().normalize("NFKC").replace(/[。.!！]$/u, "").trim();
   if (text.length > 120 || unsafe.test(text) || hasCredential(text) || !/^[\p{L}\p{N} 、,，-]+$/u.test(text)) return;
   if (/^(?:简体中文|中文|繁体中文|英语|英文)$/u.test(text)) return;
+  return text;
+}
+
+export function candidate(prompt, project) {
+  const text = candidateText(prompt);
+  if (!text) return;
   const explicit = /改为|改用|更正|以后|今后|始终|默认|请记住|长期|统一|固定|一直|我喜欢|我偏好|always|by default/iu.test(text);
   const plain = text.replace(/改为|改用/gu, "使用").replace(/^更正[, ]*/u, "").replace(/^(?:请记住[, ]*)?(?:这个项目|本项目|当前项目)?[, ]*/u, "");
   if (!project && /项目|工程/u.test(text)) return;
