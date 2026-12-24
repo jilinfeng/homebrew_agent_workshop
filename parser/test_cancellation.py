@@ -17,6 +17,7 @@ class CancellationTests(unittest.TestCase):
             marker = Path(root, "started")
             Path(root, "parse.py").write_text(
                 "import os,time,pathlib\n"
+                "assert os.environ['MALLOC_ARENA_MAX'] == '2'\n"
                 f"pathlib.Path({str(marker)!r}).write_text(str(os.getpid())+' '+os.getcwd())\n"
                 "time.sleep(5)\n"
             )
