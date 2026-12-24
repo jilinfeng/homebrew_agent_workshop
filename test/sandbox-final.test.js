@@ -259,12 +259,12 @@ test("a timed-out approved command can still finish via Pi continue", async t =>
 });
 
 test("project read checks are opt-in and diagnostics keep metadata separate from contents", async t => {
-  const old = process.env.AGENT_DELIVERY_CHECK;
+  const old = process.env.AGENT_PROJECT_DELIVERY;
   t.after(() => {
-    if (old === undefined) delete process.env.AGENT_DELIVERY_CHECK;
-    else process.env.AGENT_DELIVERY_CHECK = old;
+    if (old === undefined) delete process.env.AGENT_PROJECT_DELIVERY;
+    else process.env.AGENT_PROJECT_DELIVERY = old;
   });
-  process.env.AGENT_DELIVERY_CHECK = "1";
+  process.env.AGENT_PROJECT_DELIVERY = "1";
   const check = { status: "invalid", changed: true, bytes: 20 };
   const { tools, envelopes, progress, logs } = await fixture(t, [
     { status: "ok", check }, { status: "ok", content: "private-content" },
@@ -286,17 +286,17 @@ test("project read checks are opt-in and diagnostics keep metadata separate from
 });
 
 test("delivery check schema requires both an enabled experiment and a project", t => {
-  const old = process.env.AGENT_DELIVERY_CHECK;
+  const old = process.env.AGENT_PROJECT_DELIVERY;
   t.after(() => {
-    if (old === undefined) delete process.env.AGENT_DELIVERY_CHECK;
-    else process.env.AGENT_DELIVERY_CHECK = old;
+    if (old === undefined) delete process.env.AGENT_PROJECT_DELIVERY;
+    else process.env.AGENT_PROJECT_DELIVERY = old;
   });
   function schema(run) {
     return chatSandboxTools({ run, signal: new AbortController().signal })
       .find(tool => tool.name === "read").parameters.properties;
   }
-  delete process.env.AGENT_DELIVERY_CHECK;
+  delete process.env.AGENT_PROJECT_DELIVERY;
   assert.deepEqual(Object.keys(schema({ project_id: randomUUID() })), ["name"]);
-  process.env.AGENT_DELIVERY_CHECK = "1";
+  process.env.AGENT_PROJECT_DELIVERY = "1";
   assert.deepEqual(Object.keys(schema({})), ["name"]);
 });

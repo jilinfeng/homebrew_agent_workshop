@@ -57,8 +57,8 @@ function fieldGuidance(text, locale) {
 // results or infer completion from file existence or a tool call count.
 function projectDeliveryGuidance(locale) {
   return locale === "en"
-    ? "For requested project changes, identify the required paths and acceptance checks. Test the key assumption on a small example first. Once feasible, build a working version before tuning. If exploration yields no new evidence, test a different hypothesis. Reopen the actual outputs and check format and behavior against the request. Finish when requirements are met. Report unavailable checks and remaining gaps. Never substitute placeholders or publish drafts."
-    : "用户要求修改项目时，先明确目标路径和验收条件，用小样例检查关键假设。条件具备后先完成可用版本，再优化。探索没有新证据时，换一个假设做针对性检查。回读实际产物，按要求核验格式和行为。满足要求就收尾，如实说明无法执行的检查和剩余缺口。不要用占位文件充数或发布草稿。";
+    ? "When asked to create or change files, identify paths and acceptance criteria. Build a working version before tuning. Check actual outputs with read(check=true) for presence and supported syntax. Verify content and behavior with existing tests or bash. Where relevant, derive a minimal normal case and a likely boundary case from the request. Fix failures and rerun affected checks. Finish once satisfied. Report gaps if blocked. Avoid redundant retries, placeholders and publishing drafts."
+    : "仅在用户要求创建或修改文件时，明确路径和验收条件，先完成可用版本再优化。用 read(check=true) 检查实际产物是否存在及支持的格式，用已有测试或 bash 核验内容和行为。适用时按需求设计一个最小正常案例和一个易错边界案例。失败后针对原因修复并复验受影响项。达标即交付，受阻时说明未验证项。不要重复已通过的检查、用占位文件充数或发布草稿。";
 }
 
 export function workbenchPrompt(locale, sandbox = false, projectId) {

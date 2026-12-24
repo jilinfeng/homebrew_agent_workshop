@@ -267,7 +267,7 @@ export function chatSandboxTools({ run, client, signal, onQueue, onStop, prepare
     };
   }
 
-  const checks = run.project_id && process.env.AGENT_DELIVERY_CHECK === "1";
+  const checks = run.project_id && process.env.AGENT_PROJECT_DELIVERY === "1";
   const description = "Read UTF-8 text from a relative workspace path, /tmp, /output or read-only /memory when mounted.";
   return [
     tool("read", description + (checks
