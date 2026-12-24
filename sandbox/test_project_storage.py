@@ -1,5 +1,6 @@
 """Local project promotion tests. Only ext2 setup is simulated on Linux."""
 
+import errno
 import os
 import stat
 import sys
@@ -35,6 +36,21 @@ class ProjectStorageTests(unittest.TestCase):
         self.command = self.enterContext(patch.object(storage, "run_command", side_effect=command))
         self.enterContext(patch.object(Path, "is_mount", side_effect=lambda: self.mount))
         self.enterContext(patch.object(os, "statvfs", return_value=self.limits))
+
+    def test_only_capacity_errors_allow_restore(self):
+        (self.host / "file").write_text("old")
+        self.project.prepare(None)
+        for code in (errno.ENOSPC, errno.EDQUOT, errno.EIO):
+            (self.work / "file").write_text("new")
+            with patch.object(storage, "exchange_directories", side_effect=OSError(code, "exchange")):
+                if code == errno.EIO:
+                    with self.assertRaises(OSError):
+                        self.project.promote(None, lambda: True)
+                else:
+                    self.assertEqual(self.project.promote(None, lambda: True), "resourceStorageFull")
+            self.assertFalse(self.project.promotion.exists())
+            self.project.restore()
+            self.assertEqual((self.work / "file").read_text(), "old")
 
     def test_unlimited_workspace_still_needs_bounded_scratch(self):
         self.project.prepare(None)

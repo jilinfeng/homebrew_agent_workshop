@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { mkdir, mkdtemp, readdir, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -11,7 +11,7 @@ import { runProgress } from "../src/agent-runtime/run-progress.js";
 import { completeToolBatch, pendingToolBatch } from "../src/orchestrator/tool-approval.js";
 import { chatSandboxTools } from "../src/capabilities/chat-sandbox.js";
 
-async function fixture(t, responses) {
+async function fixture(t, responses, project = {}) {
   const root = await mkdtemp(join(tmpdir(), "sandbox-final-"));
   const old = process.env.P3_SANDBOX_SPOOL;
   process.env.P3_SANDBOX_SPOOL = root;
@@ -22,6 +22,7 @@ async function fixture(t, responses) {
   await writeFile(join(root, "ready.json"), JSON.stringify({ chatProtocol: 7, at: Date.now() }));
   const queue = [{ status: "ready" }, ...responses];
   const seen = [];
+  const envelopes = [];
   const controller = new AbortController();
   const state = { signal: controller.signal };
   const logs = [];
@@ -31,6 +32,7 @@ async function fixture(t, responses) {
       const token = (await readdir(requests)).find(name => name.endsWith(".json") && !seen.includes(name));
       if (!token) { await delay(5); continue; }
       seen.push(token);
+      envelopes.push(JSON.parse(await readFile(join(requests, token), "utf8")));
       const file = join(replies, token);
       await writeFile(file + ".tmp", JSON.stringify(queue.shift()));
       await rename(file + ".tmp", file);
@@ -44,13 +46,21 @@ async function fixture(t, responses) {
     await rm(root, { recursive: true, force: true });
   });
   const tools = chatSandboxTools({
-    run: { id: randomUUID(), limits: { bashSeconds: 1 } },
-    client: { query: async () => ({ rows: [{ allowed: true, slot: "active" }] }) },
+    run: { id: randomUUID(), limits: { bashSeconds: 1 }, ...project },
+    client: { query: async () => ({ rows: [{ allowed: true, slot: "active", limits: { storageBytes: 10 }, indexed: "11" }] }) },
     sandboxState: state, signal: state.signal, onStop: () => controller.abort("stopped"),
     timeLeft: () => 2500, progress,
   });
-  return { state, root, tools, progress, logs, seen };
+  return { state, root, tools, progress, logs, seen, envelopes };
 }
+
+test("over-quota indexed documents leave project reads available at zero allowance", async t => {
+  const { tools, envelopes } = await fixture(t, [{ status: "ok", content: "old" }],
+    { project_id: randomUUID(), workspace_id: randomUUID() });
+  const result = await tools.find(tool => tool.name === "read").execute("read", { name: "old.txt" });
+  assert.equal(result.content[0].text, "old");
+  assert.equal(envelopes[0].payload.storageBytes, 0);
+});
 
 function response(delta) {
   const chunks = [{ role: "assistant" }, delta, {}].map(part => ({ choices: [{
@@ -246,4 +256,47 @@ test("a timed-out approved command can still finish via Pi continue", async t =>
   assert.ok(!requests[0].tools?.length);
   assert.match(JSON.stringify(requests[0].messages), /timedOut/);
   assert.equal(session.messages.at(-1).content[0].text, "命令超时，无法继续验证。");
+});
+
+test("project read checks are opt-in and diagnostics keep metadata separate from contents", async t => {
+  const old = process.env.AGENT_PROJECT_DELIVERY;
+  t.after(() => {
+    if (old === undefined) delete process.env.AGENT_PROJECT_DELIVERY;
+    else process.env.AGENT_PROJECT_DELIVERY = old;
+  });
+  process.env.AGENT_PROJECT_DELIVERY = "1";
+  const check = { status: "invalid", changed: true, bytes: 20 };
+  const { tools, envelopes, progress, logs } = await fixture(t, [
+    { status: "ok", check }, { status: "ok", content: "private-content" },
+  ], { project_id: randomUUID(), workspace_id: randomUUID() });
+  const read = tools.find(tool => tool.name === "read");
+  assert.ok(read.parameters.properties.check);
+  const args = { name: "private-data.json", check: true };
+  const result = await read.execute("test", args);
+  assert.deepEqual(JSON.parse(result.content[0].text), check);
+  assert.equal(envelopes.at(-1).payload.check, true);
+  const call = { toolName: "read", toolCallId: "test" };
+  progress.observe({ ...call, args, type: "tool_execution_start" });
+  progress.observe({ ...call, result, type: "tool_execution_end" });
+  assert.equal(logs.at(-1).delivery, "invalid");
+  assert.equal(logs.at(-1).changed, true);
+  assert.equal(logs.at(-1).version, undefined);
+  assert.doesNotMatch(JSON.stringify(logs), /private-/);
+  await assert.rejects(read.execute("test2", args), /unavailable/);
+});
+
+test("delivery check schema requires both an enabled experiment and a project", t => {
+  const old = process.env.AGENT_PROJECT_DELIVERY;
+  t.after(() => {
+    if (old === undefined) delete process.env.AGENT_PROJECT_DELIVERY;
+    else process.env.AGENT_PROJECT_DELIVERY = old;
+  });
+  function schema(run) {
+    return chatSandboxTools({ run, signal: new AbortController().signal })
+      .find(tool => tool.name === "read").parameters.properties;
+  }
+  delete process.env.AGENT_PROJECT_DELIVERY;
+  assert.deepEqual(Object.keys(schema({ project_id: randomUUID() })), ["name"]);
+  process.env.AGENT_PROJECT_DELIVERY = "1";
+  assert.deepEqual(Object.keys(schema({})), ["name"]);
 });

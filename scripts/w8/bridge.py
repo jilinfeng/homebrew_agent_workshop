@@ -53,6 +53,7 @@ def handle(run, op, payload):
                 '--pids-limit=128', '--memory=512m', '--memory-swap=512m', '--cpus=1', '--user=1000:1000',
                 '--tmpfs=/tmp:size=128m,nr_inodes=4096,noexec', '--tmpfs=/output:size=16m,mode=1777,noexec',
                 '--mount', f'type=bind,src={work},dst=/work',
+                '--mount', f'type=bind,src={Path.cwd()}/sandbox/delivery-check.mjs,dst=/delivery-check.mjs,readonly',
                 '--mount', f'type=bind,src={Path.cwd()}/sandbox/chat.mjs,dst=/chat.mjs,readonly',
                 os.environ.get('P3_RUNNER_IMAGE', 'agent-workbench-sandbox:p3'), 'node', '/chat.mjs']
         proc = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
