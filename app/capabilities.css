@@ -207,6 +207,7 @@ button.connector-example:hover { background: var(--soft-green); }
 .hub-actions input { min-width: 0; flex: 1; padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); color: inherit; }
 .skill-market .automation-card { min-width: 0; overflow-wrap: anywhere; }
 .skill-market pre { max-height: 42vh; overflow: auto; white-space: pre-wrap; padding: 12px; border: 1px solid var(--line); border-radius: 10px; }
+.hub-more { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px; margin: 16px 0; color: var(--muted); font-size: 13px; }
 .hub-summary { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .skill-use { margin-block: 10px; font-size: 14px; }
 .skill-use summary { cursor: pointer; color: var(--accent); }
