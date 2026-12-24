@@ -91,6 +91,17 @@ test("memory reasons distinguish filtering, relevance, caps and input headroom",
   assert.deepEqual(notes.slice(0,5).map(n=>n[1]),["included","budget","limit","irrelevant","filtered"]);
   assert.equal(memoryTrace(items,[],[],[],[],true)[0][1],"override");
   assert.doesNotMatch(JSON.stringify(notes),/secret/);
+
+  const detailed = memoryTrace(items.slice(0, 7), items.slice(0, 6), items.slice(0, 3), items.slice(0, 1), items.slice(0, 1), false, {
+    budgetSkipped: new Set([items[1].id]),
+    limitSkipped: new Set([items[2].id]),
+    ambiguous: new Set([items[3].id]),
+    omitted: new Set([items[4].id]),
+    impersonal: true,
+  });
+  assert.deepEqual(detailed.map((n) => n[1]), ["included", "budget", "limit", "ambiguous", "omitted", "impersonal", "filtered"]);
+  assert.equal(memoryTrace(items.slice(0, 1), [], [], [], [], false, { permission: true })[0][1], "permission");
+  assert.doesNotMatch(JSON.stringify(detailed), /secret/);
 });
 
 test("diagnostics follow final payload, preserve settlement, and flush trailing compaction once", async () => {

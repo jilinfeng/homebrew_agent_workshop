@@ -2,7 +2,7 @@
 
 自托管的个人 AI 助手。每个普通账号有一个私有工作区，可以跨设备继续聊天、处理项目文件、让定时任务交付结果。管理员用独立账号配置模型、控制用量和排查运行问题。
 
-**[v0.12.1 工具与外部能力增强](plan/README.md#工具与外部能力增强)** · [通用 MCP 连接](working/p3-capabilities.md#通用-mcp-连接) · [v0.11.0 生产验收](plan/0.11-office.md#生产验收) · [腾讯 SkillHub 接入方案](plan/0.12-skillhub.md) · [本地启动](#本地启动) · [生产部署与恢复](working/gitflow-and-deploy.md) · [整体路线图](plan/README.md#下一阶段落地计划) · [v0.10.0 项目交付验证](plan/0.10-agent.md) · [历史归档](archive/README.md)
+**[v0.13.0 记忆召回与局部更正](working/w6-memory.md)** · [v0.12.1 生产验收](plan/0.12-skillhub.md#生产验收) · [通用 MCP 连接](working/p3-capabilities.md#通用-mcp-连接) · [v0.11.0 生产验收](plan/0.11-office.md#生产验收) · [腾讯 SkillHub 接入方案](plan/0.12-skillhub.md) · [本地启动](#本地启动) · [生产部署与恢复](working/gitflow-and-deploy.md) · [整体路线图](plan/README.md#下一阶段落地计划) · [v0.10.0 项目交付验证](plan/0.10-agent.md) · [历史归档](archive/README.md)
 
 ## 用户端
 
@@ -11,8 +11,8 @@
 | 继续对话、切换模型、发送截图 | [工作台](working/p1-workbench.md)支持搜索会话、流式回答和断线恢复。[图片输入](working/p1-workbench.md#聊天图片)支持粘贴、拖放和从文件选图。 |
 | 在项目里处理文件 | 左栏按项目浏览会话，另有最近会话。[项目文件与产物](working/p1-workbench.md#项目文件与产物版本)支持普通项目共享目录、Git 工作副本审阅、预览、下载和复用指定版本。 |
 | 离开网页后继续执行 | [定时任务](working/p2-automation.md)支持一次性、周期和立即运行。通过[飞书](working/p1-workbench.md#飞书通知)或 [Telegram](working/p1-workbench.md#telegram-通知)返回工作台，处理[人工确认](working/p1-workbench.md#聊天中的人工确认)或查看结果。 |
-| 复用技能、连接器和偏好 | [能力中心](working/p3-capabilities.md)管理技能版本和 Context7。[记忆](working/w6-memory.md)区分个人与项目，支持授权召回、自动整理、锁定、归档与遗忘。语义整理仍为试用功能。 |
-| 从资料中找依据 | [知识库](working/w7-knowledge.md)支持搜索原文、聊天引用、定时问答、全库盘点和可选的后台 Wiki。普通聊天可[按需查询腾讯 ima](working/w7-knowledge.md#绑定-ima)。 |
+| 复用技能、连接器和偏好 | [能力中心](working/p3-capabilities.md)管理技能版本和 Context7。[记忆](working/w6-memory.md)区分个人与项目，支持授权召回、自动整理、锁定、归档与遗忘。语义整理仍为试用功能。开发与排障见[记忆整理与召回实战手册](working/memory-recall/README.md)。 |
+| 从资料中找依据 | [知识库](working/w7-knowledge.md)支持搜索原文、聊天引用、定时问答、全库盘点和可选的后台 Wiki。普通聊天可[按需查询腾讯 ima](working/w7-knowledge.md#绑定-ima)。开发与排障见[知识库召回与纠错实战手册](working/kb-recall/README.md)。 |
 
 ## 管理端
 

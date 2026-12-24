@@ -7,8 +7,8 @@ import { modelProfile } from "../agent-runtime/pi-session.js";
 import { decryptCredential } from "./credentials.js";
 import { aliasTitles, compatibleNeighbour } from "./memory-claims.js";
 import { competingNote } from "./memory-nli.js";
-import { conflictingTopics, reviewedActions, semanticGroups, rankedSemanticRequest, signalFor, topicTitle } from "./memory-semantic.js";
-import { candidate, extractionBody, selectedEvidence } from "./memory-extraction.js";
+import { conflictingTopics, reviewedActions, semanticGroups, rankedSemanticRequest, signalFor, supersedesNote, topicTitle } from "./memory-semantic.js";
+import { candidate, candidateText, extractionBody, selectedEvidence } from "./memory-extraction.js";
 import { maintainScope, listMemories, memoryTopic, saveLearnedMemory } from "./memory.js";
 import { memorySettings, organizerModel } from "./memory-settings.js";
 
@@ -68,11 +68,24 @@ function permanentlyBlocked(blocks, project, note) {
     blocks.get(memoryTopic(project, name))?.permanent);
 }
 
+// Extend basic selection only for explicit changes to an existing field.
+// Never infer a new title or send the old note to the selector.
+function basicCandidate(prompt, project, notes) {
+  const known = candidate(prompt, project);
+  const text = known?.text ?? candidateText(prompt);
+  const title = text?.match(/^(?:今后|以后)([\p{Script=Han}]{2,16})改(?:为|用)/u)?.[1];
+  if (!title || (known && known.title !== title)) return known;
+  const old = notes.find(n => n.title === title);
+  if (!old || known?.content === old.content) return known;
+  if (supersedesNote(text, old, project))
+    return { title, text, content: text, kind: old.kind, explicit: true };
+}
+
 export async function prepareBasic(db, project, rows, notes, blocked, apply, model, profile) {
   const skip = [];
   const groups = new Map();
   for (const row of rows) {
-    const item = candidate(row.prompt, project);
+    const item = basicCandidate(row.prompt, project, notes);
     const topic = item && memoryTopic(project, item.title);
     const matches = item ? notes.filter((m) => memoryTopic(project, m.title) === topic) : [];
     const old = matches[0];
@@ -205,7 +218,7 @@ async function organize({ workspace, project }, signal, diagnostics, trial = nul
       [entry.runs, project, model, revision ?? null]);
       if (source.rows.length !== entry.runs.length || source.rows.some((r) =>
         entry.sources ? !entry.sources.some((v) => v.run_id === r.id && v.prompt === r.prompt && v.project_name === r.project_name) :
-          candidate(r.prompt, project)?.content !== entry.content)) return false;
+          basicCandidate(r.prompt, project, current)?.content !== entry.content)) return false;
       const limits = await barriers(client);
       // Check both the target and each original source: the two may have
       // different titles, and a block could have arrived during inference.
@@ -254,7 +267,7 @@ async function organize({ workspace, project }, signal, diagnostics, trial = nul
       if (plan.catalog.some(({note}) => !active.rows.some((r) => r.id === note.id && r.revision === note.revision) ||
           permanentlyBlocked(limits, project, note))) return;
     } else if (batch.some((entry) => !current.some((r) => r.run_id === entry.run &&
-        candidate(r.prompt, project)?.text === entry.text && !forbidden(limits, project, entry, r.created_at)))) return;
+        basicCandidate(r.prompt, project, notes)?.text === entry.text && !forbidden(limits, project, entry, r.created_at)))) return;
     const { rows: [key] } = await client.query(`SELECT ciphertext,revision FROM p5_model_credentials
       WHERE workspace_id=$1 AND model=$2 AND enabled AND ciphertext IS NOT NULL`, [workspace, model]);
     if (!key) return;

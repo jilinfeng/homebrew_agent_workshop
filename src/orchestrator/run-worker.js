@@ -358,9 +358,16 @@ async function runJob(lock, run, releaseSession) {
     const model = await workspaceModel(run, run.thinking_level ?? undefined, config);
     knowledge = await knowledgeRuntime(run,client,signal);
     const web = liveWebTools(knowledge.strict ? undefined : model.searchKey, model.authorizeWeb);
-    const memory = await prepareMemory(knowledge.strict ? {...run,temporary:true} : run, run.prompt, !run.automated, saved?.memoryQuota);
-    const { rows: [prior] } = await client.query(`SELECT memory_context,kb_state FROM p1_runs
-      WHERE session_id=$1 AND status='completed' ORDER BY created_at DESC, id DESC LIMIT 1`, [run.session_id]);
+    const { rows: recentRuns } = await client.query(`SELECT prompt,memory_context,kb_state FROM p1_runs
+      WHERE session_id=$1 AND status='completed' ORDER BY created_at DESC, id DESC LIMIT 3`, [run.session_id]);
+    const prior = recentRuns[0];
+    const memory = await prepareMemory(
+      knowledge.strict ? { ...run, temporary: true } : run,
+      run.prompt,
+      !run.automated,
+      saved?.memoryQuota,
+      { recentRuns }
+    );
     // JSONL may contain derived summaries and tool results without block boundaries.
     // Start a fresh context after a knowledge turn, even when only the model changed.
     const replay = !knowledge.strict && !prior?.kb_state && canReplayMemory(prior?.memory_context, memory.context);

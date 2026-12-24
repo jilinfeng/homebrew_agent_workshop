@@ -109,8 +109,23 @@ export async function testMemory({ http, json, chat, chatRun, eventually, ownerA
   } finally {
     await metrics.end();
   }
+  const full = (await json(path, ownerA)).find((row) => row.id === created.id);
+  assert.equal(full.revision, created.revision + 1);
+  assert.equal(full.content, "w6-approved");
+  const patch = await run({ steps: [
+    { name: "memory_read", args: ref, expect: full.content },
+    { name: "memory_edit", args: { ...ref, revision: full.revision, oldText: "approved", newText: "patched" }, expect: created.id },
+  ] }, undefined, { approvalMode: "auto" });
+  const preview = (await wait(patch)).approval;
+  assert.equal(preview.tool, "memory_edit");
+  assert.ok(preview.before.includes(full.content) && preview.content.includes("w6-patched"));
+  assert.equal((await json(path, ownerA)).find(row => row.id === created.id).content, full.content);
+  await json("/api/workbench/runs/" + patch.runId + "/approval", { ...ownerA, data: { id: preview.id, decision: "approve" } });
+  await finish(patch);
   const saved = (await json(path, ownerA)).find((row) => row.id === created.id);
-  assert.equal(saved.content, "w6-approved");
+  assert.equal(saved.revision, full.revision + 1);
+  assert.equal(saved.locked, true);
+  assert.equal(saved.content, "w6-patched");
   await http(entry, { ...ownerA, method: "PATCH", data: created, expect: 409 });
   const blocked = await run({ steps: [{ name: "memory_edit", args: { ...ref, ...note, revision: saved.revision } }] });
   const approval = (await wait(blocked)).approval;
@@ -120,7 +135,7 @@ export async function testMemory({ http, json, chat, chatRun, eventually, ownerA
   const revoked = await wait(blocked);
   assert.equal(revoked.status, "failed");
   assert.equal(revoked.error, "approvalChanged");
-  assert.equal((await json(path, ownerA)).find((row) => row.id === created.id).content, "w6-approved");
+  assert.equal((await json(path, ownerA)).find((row) => row.id === created.id).content, "w6-patched");
   await finish(await run(off, edit.id));
   const transition = (action, revision, expect = 200, owner = ownerA) =>
     json(entry, { ...owner, method: "PATCH", expect, data: { action, revision } });

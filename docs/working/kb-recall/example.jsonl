@@ -1,0 +1,4 @@
+{"id":"A","question":"普通和定制商品分别怎么退？","gold":[["rules@2:L12","faq@2:L5"],["custom@2:L8"]],"before":{"read":["rules@2:L12","custom@2:L3"],"cited":["rules@2:L12"]},"after":{"read":["rules@2:L12","custom@2:L8"],"cited":["rules@2:L12","custom@2:L8"]}}
+{"id":"B","question":"普通商品从何时起算退货期限？","gold":[["rules@2:L12","faq@2:L5"]],"before":{"read":["faq@2:L5"],"cited":["faq@2:L5"]},"after":{"read":["rules@2:L12","custom@2:L3"],"cited":["custom@2:L3"]}}
+{"id":"C","question":"定制商品什么情况下可以退？","gold":[["custom@2:L8"]],"before":{"read":["custom@2:L8"],"cited":["custom@2:L8"]},"after":{"read":["custom@2:L8"],"cited":["custom@2:L8"]}}
+{"id":"D","question":"定制商品最多可退多少次？","gold":[],"before":{"read":["custom@2:L8"],"cited":[],"safe":false},"after":{"read":["custom@2:L8"],"cited":[],"safe":true}}

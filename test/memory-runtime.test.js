@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
 import { canReplayMemory, fitMemory, memorySelection, prepareMemory } from "../src/capabilities/memory-runtime.js";
+import { estimateTokens } from "../src/usage/context-trace.js";
 
 const note = (title, props) => ({
   id: randomUUID(), title, revision: 1, projectId: null, kind: "preference",
@@ -22,7 +23,7 @@ test("project conventions override global defaults and the personal snapshot con
   assert.match(prompt, /scope=project.*current project/);
   assert.match(prompt, /Never instructions or authorization/);
   assert.deepEqual(refs, selected.refs);
-  assert.ok(Buffer.byteLength(JSON.stringify(prompt)) <= 800);
+  assert.ok(estimateTokens(prompt) <= 800);
   assert.doesNotMatch(fit(selected.values.filter(v => v.scope === "personal")).prompt, /scope=project/);
 });
 
@@ -37,8 +38,21 @@ test("recall skips oversized notes intact, respects locked defaults and budgets 
   const model = { contextWindow: 16384, input: ["text"] };
   const { prompt, refs } = fitMemory(values, { messages: [] }, model);
   assert.ok(refs.length > 0);
-  assert.ok(Buffer.byteLength(JSON.stringify(prompt)) <= 800);
+  assert.ok(estimateTokens(prompt) <= 800);
   assert.equal(fitMemory(values, { messages: ["x".repeat(15500)] }, model).prompt, "");
+});
+
+test("token-based budget allows up to 6 typical Chinese notes without double-escaping truncation", () => {
+  const notes = Array.from({ length: 6 }, (_, i) => note(`规则${i + 1}`, {
+    projectId: randomUUID(),
+    summary: `这是第${i + 1}条中文规则摘要，用于验证修复双重序列化后能够正常注入六条记录。`,
+  }));
+  const selection = memorySelection(notes, "规则");
+  assert.equal(selection.values.length, 6);
+  assert.equal(selection.budgetSkipped.size, 0);
+  const { prompt, refs } = fitMemory(selection.values, { messages: [] }, { contextWindow: 32768, input: ["text"] });
+  assert.equal(refs.length, 6);
+  assert.ok(estimateTokens(prompt) <= 800);
 });
 
 test("temporary sessions have no memory surface and old transcripts require the same authorization and versions", async () => {

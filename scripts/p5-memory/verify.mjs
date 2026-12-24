@@ -11,6 +11,8 @@ import { memoryEndpoint } from "../../src/capabilities/memory-settings.js";
 import { prepareMemory } from "../../src/capabilities/memory-runtime.js";
 import { vectorScores } from "../../src/capabilities/memory-vectors.js";
 import { notes, probes, fingerprint } from "./cases.mjs";
+import { task } from "../w8/cases.mjs";
+import { holdout } from "../p6-memory/p65.mjs";
 import { evaluate } from "./metrics.mjs";
 
 assert.equal(process.env.W6_TEST_RELEVANCE, "1");
@@ -205,6 +207,37 @@ async function transitions(byId) {
   return true;
 }
 
+// Run after scoring so the frozen library and timings remain unchanged.
+async function checkCorrections(items, byId) {
+  const stores = task("W03");
+  const update = holdout.find(s => s.group === "UPDATE" && s.project);
+  const old = update.notes[update.target];
+  const fillers = items.filter(n => n.title.startsWith("项目样品柜"));
+  const rows = stores.inputs["stores.txt"].trim().split("\n").map(content => ({
+    title: content.split(" ")[0], content,
+  }));
+  for (const { title, content } of [...rows, old]) {
+    const { id, revision } = fillers.pop();
+    const saved = await scope(() => saveMemory(workspaceId, id, {
+      projectId: project, kind: "decision", title, content, summary: content, revision,
+    }));
+    byId.set(id, saved);
+  }
+  for (const [topic, excluded, expected] of [
+    [stores.turns[1], rows[1].title, [rows[0].title]],
+    [update.prompts[0], old.title, []],
+  ]) {
+    const { memory, row } = await ask(topic, byId);
+    assert.ok(row.available);
+    const search = memory.tools.find(t => t.name === "memory_search");
+    const result = await scope(() => search.execute("verify", { query: excluded, scope: "project" }));
+    const hits = JSON.parse(result.content[0].text);
+    assert.deepEqual(row.hits, expected);
+    assert.ok(!hits.some(n => n.title === excluded));
+  }
+  assert.deepEqual((await ask(update.query, byId)).row.hits, [old.title]);
+}
+
 try {
   const items = await setup();
   const byId = new Map(items.map((n) => [n.id, n]));
@@ -250,6 +283,7 @@ try {
       isolated++;
     }
   }
+  if (!batches) await checkCorrections(items, byId);
   const report = {
     fingerprint,
     ...(batches && { batches, transitions: await transitions(byId) }),
