@@ -1,5 +1,5 @@
 import { deliveryChecker } from "./delivery-check.mjs";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { constants, createReadStream } from "node:fs";
 import { link, lstat, mkdir, open, readdir, readlink, rename, statfs, unlink, writeFile } from "node:fs/promises";
 import { createHash, randomUUID } from "node:crypto";
@@ -8,6 +8,16 @@ import { createInterface } from "node:readline";
 
 const directory = "/work";
 const maxFile = 256 * 1024;
+const maxExcel = 1024 * 1024;
+
+function checkExcel(bytes) {
+  if (!bytes.length || bytes.length > maxExcel) throw new Error("Expected an XLSX file up to 1 MiB");
+  const result = spawnSync("/usr/bin/python3", ["-IB", "/opt/workbench/check-xlsx.py"], {
+    input: bytes, timeout: 10000, killSignal: "SIGKILL", stdio: ["pipe", "ignore", "ignore"],
+  });
+  if (result.status !== 0) throw new Error("Invalid or unsupported XLSX workbook");
+}
+
 const maxRead = 64 * 1024;
 const maxOutput = 16 * 1024;
 const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
@@ -35,10 +45,11 @@ async function pathFor(name, create = false, memory = false) {
   return join(root, leaf);
 }
 
-async function read(name, limit, memory = false) {
+async function read(name, limit, memory = false, excel = false) {
   const handle = await open(await pathFor(name, false, memory), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const info = await handle.stat();
+    if (excel && info.size > limit) throw new Error("Expected an XLSX file up to 1 MiB");
     if (!info.isFile() || info.nlink !== 1 || info.size > limit) throw new Error("File is not a supported text file");
     const bytes = Buffer.alloc(limit + 1);
     let count = 0;
@@ -47,6 +58,11 @@ async function read(name, limit, memory = false) {
       if (!bytesRead) break;
       count += bytesRead;
     }
+    if (excel) {
+      const snapshot = bytes.subarray(0, count);
+      checkExcel(snapshot);
+      return snapshot.toString("base64");
+    }
     if (count > limit || bytes.subarray(0, count).includes(0)) throw new Error("File is not a supported text file");
     return decoder.decode(bytes.subarray(0, count));
   } finally {
@@ -54,8 +70,11 @@ async function read(name, limit, memory = false) {
   }
 }
 
-async function write(name, content, createOnly = false) {
-  if (typeof content !== "string" || Buffer.byteLength(content) > maxFile || content.includes("\0")) {
+async function write(name, content, createOnly = false, excel = false) {
+  if (excel) {
+    content = Buffer.from(content, "base64");
+    checkExcel(content);
+  } else if (typeof content !== "string" || Buffer.byteLength(content) > maxFile || content.includes("\0")) {
     throw new Error("Expected UTF-8 text up to 256 KiB");
   }
   const target = await pathFor(name, true);
@@ -142,15 +161,15 @@ async function workFingerprint() {
 
 const checkDelivery = deliveryChecker();
 
-async function execute({ operation, check, name, content, oldText, newText, command, expected, timeoutMs }) {
+async function execute({ operation, format, check, name, content, oldText, newText, command, expected, timeoutMs }) {
   switch (operation) {
     case "inspect": return { content: await inspect(name) };
     case "fingerprint": return { version: await workFingerprint() };
     case "read":
       if (check === true) return { check: await checkDelivery(() => pathFor(name)) };
       return { content: await read(name, maxRead, true) };
-    case "export": return { content: await read(name, maxFile) };
-    case "import": await write(name, content, true); return {};
+    case "export": return { content: format === "xlsx" ? await read(name, maxExcel, false, true) : await read(name, maxFile) };
+    case "import": await write(name, content, true, format === "xlsx"); return {};
     case "write":
       if (typeof expected === "string" && await inspect(name) !== expected) throw new Error("Approval target changed");
       await write(name, content, expected === null); return {};

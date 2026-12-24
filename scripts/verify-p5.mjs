@@ -242,6 +242,18 @@ for (const account of ["owner-a", "owner-b", "fresh"]) {
 const ownerA = { account: "owner-a", workspace: a.workspaceId };
 const ownerB = { account: "owner-b", workspace: b.workspaceId };
 
+if (process.env.P5_EXCEL_TEST === "1") {
+  const { verifyExcel } = await import("./verify-excel.mjs");
+  const worker = spawn(process.execPath, ["src/orchestrator/run-worker.js"], { stdio: "inherit",
+    env: { ...process.env, PGUSER: "workbench_worker", PGPASSWORD: WORKBENCH_WORKER_DB_PASSWORD } });
+  try {
+    await verifyExcel({ http, json, chat, eventually, ownerA, ownerB, cookie: sessions.get(ownerA.account) });
+  } finally {
+    if (worker.exitCode === null && worker.kill()) await once(worker, "exit");
+  }
+  process.exit(0);
+}
+
 await http("/api/workspace", { expect: 401 });
 const initialized = await Promise.all(Array.from({ length: 4 }, () => json("/api/workspace", { account: "fresh" })));
 assert.ok(initialized[0].id && initialized.every(({ id }) => id === initialized[0].id));

@@ -56,7 +56,7 @@ export function ArtifactCards({ artifacts, locale, onPreview }) {
             <small>{format.toUpperCase()} · {size < 1024 ? `${size} B` : `${new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(size / 1024)} KB`}</small>
           </div>
           <div className="artifact-actions">
-            <button className="artifact-action" type="button" onClick={() => onPreview(id)}><Eye size={15} />{copy.preview}</button>
+            {format !== "xlsx" && <button className="artifact-action" type="button" onClick={() => onPreview(id)}><Eye size={15} />{copy.preview}</button>}
             <DownloadLink id={id} copy={copy} />
             <CopyLink id={id} copy={copy} />
           </div>
@@ -86,6 +86,7 @@ function CSVPreview({ rows, truncated, copy }) {
 export function FilePreview({ detail, preview, loading, failed, html, locale, markdownComponents }) {
   const copy = labels[locale];
   if (failed) return <p role="status">{copy.error}</p>;
+  if (detail?.format === "xlsx") return <p>{locale === "en" ? "Download to view this workbook." : "请下载后查看 Excel 工作簿。"}</p>;
   if (loading || (!preview && detail?.format !== "html")) return <p role="status">{copy.loading}</p>;
   if (detail.format === "html") return <iframe className="artifact-frame" title={detail.name} src={html} sandbox="" referrerPolicy="no-referrer" />;
   if (detail.format === "csv") return <CSVPreview {...preview} copy={copy} />;
@@ -109,7 +110,7 @@ export function ArtifactPreview({ id, locale, api, markdownComponents, onUse }) 
     const options = { signal: controller.signal };
     api(endpoint(id), options).then(async (artifact) => {
       if (!controller.signal.aborted) setDetail(artifact);
-      if (artifact.format !== "html") {
+      if (!["html", "xlsx"].includes(artifact.format)) {
         const data = await api(`${endpoint(id)}/preview`, options);
         if (!controller.signal.aborted) setPreview(data);
       }

@@ -1,3 +1,4 @@
+import { excelLimit, excelName } from "../excel.js";
 import { allowGrowth, lockStorage } from "../../resources/storage.js";
 import { imageFileName } from "../chat/image-limits.js";
 import { inDirectory, projectEntries, readProjectBytes } from "../projects/files.js";
@@ -9,7 +10,7 @@ import Type from "typebox";
 import { RequestError, uuid } from "../request.js";
 import { database, transaction } from "../../database/client.js";
 
-// Browser uploads use a separate binary limit. Agent tools only consume small text files.
+// Browser uploads use a separate binary limit. Chat imports are bounded separately.
 export const workspaceUploadBytes = 32 * 1024 * 1024;
 function safeName(name) {
   return typeof name === "string" && name.trim() === name && name.length > 0 && !name.startsWith(".") &&
@@ -46,13 +47,16 @@ async function filePath(workspaceId, name) {
   return join(await fileDirectory(workspaceId), name);
 }
 
-export async function listFiles(workspaceId, { uploads = false } = {}) {
+export async function listFiles(workspaceId, { uploads = false, excel = false, sizes = false } = {}) {
   const entries = await readdir(/* turbopackIgnore: true */ await fileDirectory(workspaceId), { withFileTypes: true });
   const names = [];
   for (const entry of entries) {
     if (!entry.isFile() || !safeName(entry.name)) continue;
-    if (!uploads && (!validFileName(entry.name) || (await lstat(join(entry.parentPath, entry.name))).size > maxFileBytes)) continue;
-    names.push(entry.name);
+    const workbook = excel && excelName(entry.name);
+    if (!uploads && !workbook && !validFileName(entry.name)) continue;
+    const size = sizes || !uploads ? (await lstat(join(entry.parentPath, entry.name))).size : undefined;
+    if (!uploads && size > (workbook ? excelLimit : maxFileBytes)) continue;
+    names.push(sizes ? { name: entry.name, size } : entry.name);
   }
   if (uploads) {
     const root = await fileDirectory(workspaceId);
@@ -61,22 +65,23 @@ export async function listFiles(workspaceId, { uploads = false } = {}) {
     for (const date of dates) {
       if (!date.isDirectory() || !uploadDate.test(date.name)) continue;
       for (const entry of await projectEntries(root, "uploads/" + date.name)) {
-        if (!entry.directory && imageFileName(entry.name)) names.push(entry.path);
+        if (!entry.directory && imageFileName(entry.name)) names.push(sizes ? { name: entry.path, size: entry.size } : entry.path);
       }
     }
   }
-  return names.sort();
+  return sizes ? names.sort((a, b) => a.name.localeCompare(b.name)) : names.sort();
 }
 
 const revision = (stat) => stat ? [stat.dev, stat.ino, stat.ctimeNs, stat.size].join(":") : null;
 
-async function snapshot(workspaceId, name, limit) {
+async function snapshot(workspaceId, name, limit, sizeError = "fileForbidden") {
   const path = await filePath(workspaceId, name);
   // NONBLOCK prevents a malicious FIFO from blocking the worker. NOFOLLOW rejects a symlink at open time.
   const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const stat = await handle.stat({ bigint: true });
-    if (!stat.isFile() || stat.nlink !== 1n || stat.size > limit) throw new InvalidFile("fileForbidden");
+    if (!stat.isFile() || stat.nlink !== 1n) throw new InvalidFile("fileForbidden");
+    if (stat.size > limit) throw new InvalidFile(sizeError);
     const bytes = Buffer.alloc(Number(stat.size));
     let offset = 0;
     while (offset < bytes.length) {
@@ -97,6 +102,11 @@ export async function downloadWorkspaceFile(workspaceId, name) {
     return readProjectBytes(await fileDirectory(workspaceId), name, workspaceUploadBytes);
   }
   return (await snapshot(workspaceId, name, workspaceUploadBytes)).bytes;
+}
+
+export async function workspaceExcel(workspaceId, name) {
+  if (!excelName(name)) throw new InvalidFile("Use a simple XLSX filename");
+  return (await snapshot(workspaceId, name, excelLimit, "XLSX exceeds 1 MiB")).bytes;
 }
 
 export async function workspaceFileSnapshot(workspaceId, name) {

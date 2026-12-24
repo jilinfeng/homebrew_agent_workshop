@@ -9,7 +9,8 @@ import Type from "typebox";
 import { RequestError, uuid } from "../workbench/request.js";
 import { artifactInputPath, findArtifactByName, getArtifact, readArtifact } from "../workbench/artifacts/artifacts.js";
 import { stageChatFile, stagedChatFile } from "../workbench/artifacts/chat-staging.js";
-import { listFiles, saveWorkspaceFile, workspaceFileSnapshot } from "../workbench/workspaces/files.js";
+import { excelName } from "../workbench/excel.js";
+import { workspaceExcel, listFiles, saveWorkspaceFile, workspaceFileSnapshot } from "../workbench/workspaces/files.js";
 import { waitForSandbox } from "./sandbox-readiness.js";
 
 const protocol = 7;
@@ -247,8 +248,11 @@ export function chatSandboxTools({ run, client, signal, onQueue, onStop, prepare
   };
   review.export = (name) => action("export", { name }).then((result) => result.content);
   review.importInput = async (artifact) => {
-    const content = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(await readArtifact(artifact));
-    await action("import", { name: artifact.path, content });
+    const bytes = await readArtifact(artifact);
+    const format = artifact.format;
+    const content = format === "xlsx" ? bytes.toString("base64")
+      : new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+    await action("import", { name: artifact.path, content, format });
   };
 
   function tool(toolName, description, properties, execute) {
@@ -288,14 +292,20 @@ export function chatSandboxTools({ run, client, signal, onQueue, onStop, prepare
         const { stdout, stderr, exitCode, timedOut } = await action("bash", { ...args, expected: review.expected });
         return JSON.stringify({ stdout, stderr, exitCode, timedOut });
       }),
-    tool("list_workspace_files", "List text files available for explicit import.", {}, async () => JSON.stringify(await listFiles(workspace))),
-    tool("import_workspace_file", "Copy a workspace file into this run by exact name.", { name }, async (args) => {
+    tool("list_workspace_files", "List text and XLSX files available for explicit import.", {}, async () => JSON.stringify(await listFiles(workspace, { excel: true }))),
+    tool("import_workspace_file", "Copy a workspace file by exact name. For XLSX (up to 1 MiB), use the returned path with bash and Python openpyxl. Reopen and verify totals before publishing. Never assume missing formula values are zero.", { name }, async (args) => {
+      if (excelName(args.name)) {
+        const bytes = await workspaceExcel(workspace, args.name);
+        const name = "/tmp/workspace-inputs/" + args.name;
+        await action("import", { name, format: "xlsx", content: bytes.toString("base64") });
+        return name;
+      }
       const { content, version } = await workspaceFileSnapshot(workspace, args.name);
       await action("import", { name: args.name, content });
       imported.set(args.name, version);
       return args.name;
     }),
-    tool("import_artifact", "Open an earlier published artifact by its exact filename (name). Uses the newest match in the current project, then the newest unassigned workspace match. Returns the local path to read. If id is known, selects that specific artifact and name is an optional destination for the copy.",
+    tool("import_artifact", "Open an earlier published artifact by its exact filename (name). For XLSX use bash with Python openpyxl on the returned path. Uses the newest match in the current project, then the newest unassigned workspace match. Returns the local path to read. If id is known, selects that specific artifact and name is an optional destination for the copy.",
       { id: Type.Optional(Type.String({ pattern: uuid.source })), name: Type.Optional(name) }, async ({ id, name }) => {
         const artifact = id ? await getArtifact(workspace, id, client) : await findArtifactByName(workspace, run.project_id, name, client);
         if (artifact.project_id && artifact.project_id !== run.project_id) {
@@ -315,11 +325,11 @@ export function chatSandboxTools({ run, client, signal, onQueue, onStop, prepare
         imported.set(name, version);
         return name;
       }),
-    tool("publish_artifact", "Attach a snapshot of a complete sandbox file by path and download name.",
+    tool("publish_artifact", "Attach a complete sandbox file by path and download name. Use .xlsx for Excel (up to 1 MiB).",
       { path, name }, async ({ path, name }, callId) => {
         const previous = await stagedChatFile(client, run.id, callId);
         if (previous) return `${previous.name} is staged for download. Artifact ID: ${previous.id}.`;
-        const { content } = await action("export", { name: path });
+        const { content } = await action("export", { name: path, format: excelName(name) ? "xlsx" : undefined });
         const sourcePath = path.startsWith("/work/") ? path.slice(6) : path;
         const { id } = await stageChatFile(client, run, callId, { name, content, sourcePath }, authorize);
         return `${name} is staged for download. Artifact ID: ${id}.`;

@@ -28,7 +28,7 @@ def reply():
         sel.register(proc.stdout, selectors.EVENT_READ)
         if not sel.select(35):
             raise TimeoutError()
-        return json.loads(proc.stdout.readline(1024 * 1024))
+        return json.loads(proc.stdout.readline(2 * 1024 * 1024))
 
 
 def handle(run, op, payload):
@@ -42,24 +42,34 @@ def handle(run, op, payload):
     if op in ('start', 'resume'):
         if proc and active == run:
             return {'status': 'ready'}
-        if proc or payload.get('git') or not all(re.fullmatch('[0-9a-f-]{36}', payload[k]) for k in ('workspace', 'project')):
+        excel = os.environ.get('P5_EXCEL_TEST') == '1'
+        temporary = not payload.get('project') and excel
+        keys = ('workspace',) if temporary else ('workspace', 'project')
+        if proc or payload.get('git') or not all(re.fullmatch('[0-9a-f-]{36}', payload[k]) for k in keys):
             raise ValueError('Unexpected project')
-        work = root / payload['workspace'] / payload['project'] / 'files'
-        if not work.is_dir() or work.resolve() != work:
-            raise ValueError('Invalid mount')
+        mount = ['--tmpfs=/work:size=16m,mode=1777']
+        if not temporary:
+            work = root / payload['workspace'] / payload['project'] / 'files'
+            if not work.is_dir() or work.resolve() != work:
+                raise ValueError('Invalid mount')
+            mount = ['--mount', f'type=bind,src={work},dst=/work']
         # The model sees only a temporary project and the standard tool program.
         args = ['docker', 'run', '--rm', '--pull=never', '-i', '--name', os.environ['W8_CONTAINER'],
                 '--network=none', '--read-only', '--cap-drop=ALL', '--security-opt=no-new-privileges',
                 '--pids-limit=128', '--memory=512m', '--memory-swap=512m', '--cpus=1', '--user=1000:1000',
                 '--tmpfs=/tmp:size=128m,nr_inodes=4096,noexec', '--tmpfs=/output:size=16m,mode=1777,noexec',
-                '--mount', f'type=bind,src={work},dst=/work',
-                '--mount', f'type=bind,src={Path.cwd()}/sandbox/delivery-check.mjs,dst=/delivery-check.mjs,readonly',
-                '--mount', f'type=bind,src={Path.cwd()}/sandbox/chat.mjs,dst=/chat.mjs,readonly',
-                os.environ.get('P3_RUNNER_IMAGE', 'agent-workbench-sandbox:p3'), 'node', '/chat.mjs']
+                *mount]
+        if excel:
+            args += [os.environ['P3_RUNNER_IMAGE'], '/opt/workbench/launch',
+                     '/usr/local/bin/node', '/opt/workbench/chat.mjs']
+        else:
+            args += ['--mount', f'type=bind,src={Path.cwd()}/sandbox/delivery-check.mjs,dst=/delivery-check.mjs,readonly',
+                     '--mount', f'type=bind,src={Path.cwd()}/sandbox/chat.mjs,dst=/chat.mjs,readonly',
+                     os.environ.get('P3_RUNNER_IMAGE', 'agent-workbench-sandbox:p3'), 'node', '/chat.mjs']
         proc = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
         active = run
         return reply()
-    if run != active or op not in ('fingerprint', 'inspect', 'read', 'write', 'edit', 'bash', 'export'):
+    if run != active or op not in ('fingerprint', 'inspect', 'read', 'write', 'edit', 'bash', 'export', 'import'):
         raise ValueError('Unsupported operation')
     proc.stdin.write((json.dumps(dict(payload, operation=op)) + '\n').encode())
     proc.stdin.flush()
