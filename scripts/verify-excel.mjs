@@ -119,7 +119,10 @@ sys.stdout.buffer.write(data.getvalue())`, bytes);
   assert.equal(names.find(f => f.name === "large.xlsx").size, 1048577);
   if (process.env.P5_PARSER_CONTAINER) {
     const { verifyDocuments } = await import("./verify-documents.mjs");
-    await verifyDocuments({ scenario, python, bash, upload, http, ownerA, ownerB, project, artifact });
+    const context = { scenario, python, bash, upload, http, ownerA, ownerB, project, artifact };
+    const { word, pdf } = await verifyDocuments(context);
+    const { verifyOfficeRelease } = await import("./verify-office-release.mjs");
+    await verifyOfficeRelease({ ...context, word, pdf, chat, json, eventually });
   }
   if (process.env.P5_TEST_CHROME) await verifyPicker(cookie);
   const [copy] = await scenario([

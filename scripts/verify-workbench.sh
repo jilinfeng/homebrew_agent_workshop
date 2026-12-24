@@ -143,14 +143,15 @@ if [[ "${1:-}" = --excel || "${1:-}" = --office ]]; then
   : "${P3_RUNNER_IMAGE:?Set a locally built sandbox image}"
   export P5_CHAT_SANDBOX=1 P5_EXCEL_TEST=1 AGENT_PROJECT_DELIVERY=1
   unset W7_PARSER_SOCKET P5_PARSER_CONTAINER
+  excel_container="excel-$postgres_container"
   if [[ "$1" = --office ]]; then
     : "${P5_PARSER_IMAGE:?Set a locally built W7 parser image}"
     parser_container="parser-$postgres_container"
     docker run -d --rm --pull=never --name "$parser_container" --network none --read-only \
       --cap-drop=ALL --memory=1536m --tmpfs /tmp:size=320m --tmpfs /run/parser:uid=1000,mode=700 "$P5_PARSER_IMAGE" >/dev/null
+    export P5_TEST_BASH_MS=5000 P5_TEST_CONTAINER="$excel_container"
     export P5_PARSER_CONTAINER="$parser_container" W7_PARSER_SOCKET="$stage/parse.sock"
   fi
-  excel_container="excel-$postgres_container"
   W8_CONTAINER="$excel_container" python3 scripts/w8/bridge.py > "$stage/sandbox.log" 2>&1 &
   sandbox_pid=$!
   model_only=model-only

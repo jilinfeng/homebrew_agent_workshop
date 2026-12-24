@@ -10,14 +10,30 @@ const directory = "/work";
 const maxFile = 256 * 1024;
 const maxOffice = 1024 * 1024;
 
-function checkOffice(bytes, format) {
+async function checkOffice(bytes, format) {
   if (!bytes.length || bytes.length > maxOffice) throw new Error("Expected an office file up to 1 MiB");
   // Word and PDF snapshots are parsed by the isolated W7 service in the Worker flow.
   if (format !== "xlsx") return;
-  const result = spawnSync("/usr/bin/python3", ["-IB", "/opt/workbench/check-xlsx.py"], {
-    input: bytes, timeout: 10000, killSignal: "SIGKILL", stdio: ["pipe", "ignore", "ignore"],
-  });
-  if (result.status !== 0) throw new Error("Invalid or unsupported XLSX workbook");
+  // The outer seccomp policy blocks shutdown(2), so a spawnSync input pipe
+  // cannot reliably deliver EOF. Pass an unlinked snapshot at offset zero.
+  const path = join("/tmp", randomUUID());
+  const file = await open(path, "wx+", 0o600);
+  try {
+    await unlink(path);
+    let offset = 0;
+    while (offset < bytes.length) {
+      const { bytesWritten } = await file.write(bytes, offset, bytes.length - offset, offset);
+      if (!bytesWritten) throw new Error("Could not stage XLSX for validation");
+      offset += bytesWritten;
+    }
+    const result = spawnSync("/usr/bin/python3", ["-IB", "/opt/workbench/check-xlsx.py"], {
+      timeout: 10000, killSignal: "SIGKILL", stdio: [file.fd, "ignore", "ignore"],
+    });
+    if (result.error || result.signal) throw new Error("XLSX validation could not complete");
+    if (result.status !== 0) throw new Error("Invalid or unsupported XLSX workbook");
+  } finally {
+    await file.close();
+  }
 }
 
 const maxRead = 64 * 1024;
@@ -62,7 +78,7 @@ async function read(name, limit, memory = false, format) {
     }
     if (format) {
       const snapshot = bytes.subarray(0, count);
-      checkOffice(snapshot, format);
+      await checkOffice(snapshot, format);
       return snapshot.toString("base64");
     }
     if (count > limit || bytes.subarray(0, count).includes(0)) throw new Error("File is not a supported text file");
@@ -75,7 +91,7 @@ async function read(name, limit, memory = false, format) {
 async function write(name, content, createOnly = false, format) {
   if (format) {
     content = Buffer.from(content, "base64");
-    checkOffice(content, format);
+    await checkOffice(content, format);
   } else if (typeof content !== "string" || Buffer.byteLength(content) > maxFile || content.includes("\0")) {
     throw new Error("Expected UTF-8 text up to 256 KiB");
   }

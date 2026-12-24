@@ -1,5 +1,6 @@
 .git
 .github
+.excel-*/
 .p0-runs
 .p1-data
 .next

@@ -119,4 +119,5 @@ sys.stdout.buffer.write(buf.getvalue())`);
   ]);
   assert.equal(failed?.length ?? 0, 0);
   console.log("Corrupt office documents rejected without publication");
+  return { word, pdf };
 }

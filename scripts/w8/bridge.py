@@ -25,15 +25,22 @@ def send(path, obj):
     tmp.replace(path)
 
 
-def reply():
+def reply(request=None):
     with selectors.DefaultSelector() as sel:
         sel.register(proc.stdout, selectors.EVENT_READ)
-        if not sel.select(35):
-            raise TimeoutError()
+        deadline = time.monotonic() + 35
+        while not sel.select(0.1):
+            if request and (not request.exists() or request.with_suffix('.cancel').exists()):
+                subprocess.run(['docker', 'rm', '-f', os.environ['W8_CONTAINER']],
+                               check=True, stdout=subprocess.DEVNULL, timeout=8)
+                proc.wait(timeout=6)
+                return {'status': 'cancelled'}
+            if time.monotonic() >= deadline:
+                raise TimeoutError()
         return json.loads(proc.stdout.readline(2 * 1024 * 1024))
 
 
-def handle(run, op, payload):
+def handle(run, op, payload, request):
     global proc, active
     if op in ('close', 'cleanup'):
         if proc and active == run:
@@ -73,9 +80,11 @@ def handle(run, op, payload):
         return reply()
     if run != active or op not in ('fingerprint', 'inspect', 'read', 'write', 'edit', 'bash', 'export', 'import'):
         raise ValueError('Unsupported operation')
+    if op == 'bash' and os.environ.get('P5_TEST_BASH_MS'):
+        payload['timeoutMs'] = int(os.environ['P5_TEST_BASH_MS'])
     proc.stdin.write((json.dumps(dict(payload, operation=op)) + '\n').encode())
     proc.stdin.flush()
-    return reply()
+    return reply(request)
 
 
 # Docker Desktop cannot bind a Unix socket across the VM boundary. Forward
@@ -113,7 +122,8 @@ while True:
         x = json.loads(f.read_text())
         if x['protocol'] != 7 or x['expiresAt'] <= time.time()*1000:
             raise ValueError('Invalid request')
-        result = handle(f.name.split('.')[0], x['operation'], x.get('payload'))
+        result = handle(f.name.split('.')[0], x['operation'], x.get('payload'), f)
         print(x['operation'], result['status'], result.get('exitCode', ''), flush=True)
-        send(responses / f.name, result)
+        if f.exists():
+            send(responses / f.name, result)
     time.sleep(.04)
