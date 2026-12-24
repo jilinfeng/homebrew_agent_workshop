@@ -2,7 +2,7 @@
 
 自托管的个人 AI 助手。每个普通账号有一个私有工作区，可以跨设备继续聊天、处理项目文件、让定时任务交付结果。管理员用独立账号配置模型、控制用量和排查运行问题。
 
-**[v0.10.0 项目交付验证与沙箱可靠性](plan/0.10-agent.md)** · [本地启动](#本地启动) · [生产部署与恢复](working/gitflow-and-deploy.md) · [工作台计划](plan/README.md#下一阶段落地计划) · [历史归档](archive/README.md)
+**[v0.10.0 项目交付验证与沙箱可靠性](plan/0.10-agent.md)** · [本地启动](#本地启动) · [生产部署与恢复](working/gitflow-and-deploy.md) · [整体路线图](plan/README.md#下一阶段落地计划) · [v0.11.0 办公文件方案](plan/0.11-office.md) · [历史归档](archive/README.md)
 
 ## 用户端
 
