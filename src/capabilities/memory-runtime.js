@@ -11,6 +11,7 @@ import { frameMatch, openFrame } from "./memory-nli.js";
 import { vectorScores } from "./memory-vectors.js";
 import { visibleMemory, recallForRun, saveMemory, searchMemories, searchPlan, outsideScope, subjectHint, validateMemory } from "./memory.js";
 import { memoryEndpoint, memorySettings } from "./memory-settings.js";
+import { supersedesNote } from "./memory-semantic.js";
 import { memoryIntent } from "./memory-intent.js";
 import { limitsOutput } from "../workbench/chat/prompt.js";
 
@@ -42,7 +43,7 @@ function wrap(values) {
 const scope = Type.Union([Type.Literal("project"), Type.Literal("personal")]);
 const id = Type.String({ format: "uuid" });
 
-function visibleNotes(items, topic) {
+function visibleNotes(items, topic, filterTask = false) {
   const unique = new Map();
   const claim = topic && parseClaim(topic);
   const statement = topic && !claim && openFrame(topic);
@@ -60,11 +61,16 @@ function visibleNotes(items, topic) {
         (topic && item.projectId === prior.projectId && item.locked === prior.locked &&
           relevance(item) > relevance(prior))) unique.set(key(item), item);
   }
-  return [...unique.values()];
+  const notes = [...unique.values()];
+  if (!filterTask || !topic) return notes;
+  // Match a whole excluded title, never a substring of another subject.
+  const excluded = new Set(topic.normalize("NFKC").split(/[，,。！？!?；;\n]/u)
+    .map(part => part.trim().match(/^(?:请)?(?:不要|别|无需)提(?:及)?\s*(.+)$/u)?.[1]).filter(Boolean));
+  return notes.filter(note => !excluded.has(note.title.normalize("NFKC")) && !supersedesNote(topic, note));
 }
 
 export function memorySelection(items, topic, vectors) {
-  return selectRanked(searchMemories(visibleNotes(items, topic), topic, true, vectors));
+  return selectRanked(searchMemories(visibleNotes(items, topic, true), topic, true, vectors));
 }
 
 function selectRanked(ranked) {
@@ -157,7 +163,7 @@ async function loadMemory(run, topic, writable, checkpoint, deadline) {
   const overrides = writable && !managing && (
     /(?:这次|本次|临时|this time).{0,40}(?:改为|改成|换成|instead)/iu.test(topic) ||
     (/这次|本次|本轮|this time/iu.test(topic) && limitsOutput(topic)));
-  const visible = overrides ? [] : visibleNotes(items, topic);
+  const visible = overrides ? [] : visibleNotes(items, topic, !managing);
   const scopeKey = settings.semantic && !overrides && [workspace, run.project_id, settings.version];
   const plan = searchPlan(visible, topic);
   const [vectors] = scopeKey && process.env.MEMORY_VECTOR_SOCKET && plan.needsVectors
@@ -182,7 +188,7 @@ async function loadMemory(run, topic, writable, checkpoint, deadline) {
 
   function readable(args) {
     if (overrides) return [];
-    const notes = visibleNotes(items, topic);
+    const notes = visibleNotes(items, topic, !managing);
     return managing || !plan.permitsLookup ? notes : notes.filter(m => plan.permitsLookup(m, args));
   }
   function get(args, notes = visibleNotes(items, topic)) {
