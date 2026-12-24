@@ -81,7 +81,17 @@ export async function testMemory({ http, json, chat, chatRun, eventually, ownerA
   const temp = await run(off, undefined, { temporary: true });
   await finish(temp);
   await finish(await run(off, temp.id));
+  // Seed a real tool result in the previous turn, then inspect the next provider payload.
   const ref = { scope: "personal", id: created.id };
+  const recall = await run({ present: tools, requireMemory: true,
+    steps: [{ name: "memory_read", args: ref, expect: note.content }] });
+  await finish(recall);
+  for (const prompt of ["不使用任何记忆", "不要读取或使用我的长期记忆"]) {
+    const hidden = await finish(await run({ ...off, prompt: "W6 preference " + prompt }, recall.id));
+    assert.deepEqual(hidden.memoryRefs ?? [], []);
+    await finish(await run({ present: tools, requireMemory: true, prompt: "W6 preference" }, recall.id));
+  }
+  console.log("Explicit recall opt-out verified across tool history and next-turn recovery");
   const steps = [
     { name: "memory_search", args: { query: "W6" }, expect: created.id },
     { name: "memory_read", args: ref, expect: note.content },

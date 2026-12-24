@@ -14,7 +14,7 @@ import { vectorScores } from "./memory-vectors.js";
 import { visibleMemory, recallForRun, saveMemory, searchMemories, searchPlan, outsideScope, subjectHint, validateMemory } from "./memory.js";
 import { memoryEndpoint, memorySettings } from "./memory-settings.js";
 import { supersedesNote } from "./memory-semantic.js";
-import { hasDurableUpdateIntent, memoryIntent } from "./memory-intent.js";
+import { disablesMemoryRecall, hasDurableUpdateIntent, memoryIntent } from "./memory-intent.js";
 import { limitsOutput } from "../workbench/chat/prompt.js";
 
 const recallHint = "\nApply relevant field order and exclusions in the answer. Omit excluded fields even from explanations and derived metrics. Search once only for missing past agreements. Read only a matching subject with its exact scope and ID. Respect current overrides. Never mention unrelated notes or print tool markup.";
@@ -123,6 +123,10 @@ export function compatibleHistory(recentRuns, context) {
 }
 
 export function memorySelection(items, topic, vectors, options) {
+  if (disablesMemoryRecall(topic)) {
+    const empty = selectRanked([]);
+    return options ? { ...empty, followup: { status: "none", notes: null } } : empty;
+  }
   const deduped = visibleNotes(items, topic, false);
   const visible = visibleNotes(items, topic, true);
   const omittedIds = new Set(deduped.filter((m) => !visible.some((v) => v.id === m.id)).map((m) => m.id));
@@ -212,6 +216,8 @@ const recallBudget = 80;
 
 export async function prepareMemory(run, topic, writable, checkpoint, options = {}) {
   if (run.temporary || run.project_id === undefined) return disabled(run.temporary ? "temporary" : "disabled");
+  // Stop before storage, vector lookup, sandbox mounts or tool registration.
+  if (disablesMemoryRecall(topic)) return { ...disabled("disabled"), skipHistory: true };
   let timer;
   try {
     return await Promise.race([

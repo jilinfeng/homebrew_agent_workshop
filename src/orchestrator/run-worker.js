@@ -370,7 +370,7 @@ async function runJob(lock, run, releaseSession) {
     );
     // JSONL may contain derived summaries and tool results without block boundaries.
     // Start a fresh context after a knowledge turn, even when only the model changed.
-    const replay = !knowledge.strict && !prior?.kb_state && canReplayMemory(prior?.memory_context, memory.context);
+    const replay = !memory.skipHistory && !knowledge.strict && !prior?.kb_state && canReplayMemory(prior?.memory_context, memory.context);
     usageMeter.describe({
       ...(knowledge.strict ? { memory: "strict" } : memory.diagnostics),
       history: saved ? "resumed" : knowledge.strict || prior?.kb_state ? "knowledge" :
