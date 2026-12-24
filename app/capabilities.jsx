@@ -1,5 +1,6 @@
 "use client";
 
+import SkillMarket from "./skill-market.jsx";
 import Connectors from "./connectors.jsx";
 import Memory from "./memory.jsx";
 import { useEffect, useState } from "react";
@@ -24,7 +25,7 @@ async function encodeAttachments(files, directory) {
   })));
 }
 
-function Skills({ skills, copy, busy, mutate, refresh }) {
+function Skills({ api, skills, copy, busy, mutate, refresh }) {
   const [importing, setImporting] = useState(false);
 
   function submit(event) {
@@ -45,7 +46,7 @@ function Skills({ skills, copy, busy, mutate, refresh }) {
     });
   }
 
-  return <>
+  return <SkillMarket {...{ skills, api, copy, busy, mutate, refresh }}>{show => <>
     <div className="automation-heading capability-subheading">
       <h2>{copy.versions}</h2>
       <button type="button" className="automation-primary" onClick={() => setImporting(!importing)}>
@@ -75,13 +76,21 @@ function Skills({ skills, copy, busy, mutate, refresh }) {
             refresh(`${endpoint}/skills/${skill.name}`, { method: "PATCH", data: { enabled: !skill.enabled } })
           )}>{skill.enabled ? copy.disable : copy.enable}</button>
         </div>
+        {skill.hubSlug && <p>SkillHub · {skill.hubSlug}</p>}
+        {skill.hubSlug && skills.find(item => item.hubSlug === skill.hubSlug).id === skill.id &&
+          <div className="hub-actions">
+            <button className="automation-button" disabled={busy} onClick={() => show(skill.hubSlug)}>{copy.checkHub}</button>
+            <button className="automation-button" disabled={busy} onClick={() => {
+              if (window.confirm(copy.uninstallNotice)) void mutate(() => refresh(endpoint + "/skills/" + skill.name, { method: "DELETE" }));
+            }}>{copy.uninstall}</button>
+          </div>}
         {skill.attachments.length > 0 && <div className="capability-attachments">
           {skill.attachments.map((path) => <a className="automation-button" key={path} download
             href={`${endpoint}/skills/${skill.id}/attachment?path=${encodeURIComponent(path)}`}>{path}</a>)}
         </div>}
       </li>
     ))}</ul> : <p className="automation-empty">{copy.noSkills}</p>}
-  </>;
+  </>}</SkillMarket>;
 }
 
 export default function Capabilities({ api, locale, capabilities, reload, onUse, projects = [] }) {
@@ -135,7 +144,7 @@ export default function Capabilities({ api, locale, capabilities, reload, onUse,
       {error ? <p role="status" className="chat-notice">{copy.errors[error] || copy.capabilityError}</p>
         : message && <p role="status" className="automation-empty">{copy[message]}</p>}
       {tab === "skills" ? (capabilities
-        ? <Skills skills={capabilities.skills} copy={copy} busy={busy} mutate={mutate} refresh={refresh} />
+        ? <Skills api={api} skills={capabilities.skills} copy={copy} busy={busy} mutate={mutate} refresh={refresh} />
         : <p className="automation-empty">{copy.loading}</p>)
         : tab === "connectors" ? <Connectors api={api} copy={copy} onUse={onUse} />
         : memories ? <Memory api={api} locale={locale} projects={projects} project={project} selectProject={(id) => { setMemories(null); setProject(id); }} memories={memories} copy={copy} busy={busy} mutate={mutate} refresh={refresh} /> : !error && <p className="automation-empty">{copy.loading}</p>}

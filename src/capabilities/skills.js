@@ -1,4 +1,5 @@
 import { parseFrontmatter } from "@earendil-works/pi-coding-agent";
+import { gt } from "semver";
 import { Type } from "typebox";
 import { RequestError, uuid } from "../workbench/request.js";
 import { database, transaction } from "../database/client.js";
@@ -36,7 +37,7 @@ function checkPackage(input) {
   return { markdown: input.markdown, version: input.version, keywords, attachments };
 }
 
-export async function importSkill(workspaceId, input) {
+export function parseSkill(input) {
   const { markdown, version, keywords, attachments } = checkPackage(input);
   if (!/^\uFEFF?---[ \t]*\r?\n/.test(markdown) || !/\r?\n---[ \t]*(?:\r?\n|$)/.test(markdown)) throw invalidSkill();
   let parsed;
@@ -51,13 +52,38 @@ export async function importSkill(workspaceId, input) {
       typeof description !== "string" || !description.trim() || description.length > 1024 ||
       typeof manualOnly !== "boolean" || !instructions.trim()) throw invalidSkill();
 
+  return { name, version, description, instructions, keywords, manualOnly, attachments, frontmatter };
+}
+
+export async function importSkill(workspaceId, input, hub = null) {
+  const { name, version, description, instructions, keywords, manualOnly, attachments } = parseSkill(input);
+  const slug = hub?.slug ?? null;
   return transaction(database(), async (client) => {
-    await client.query("INSERT INTO p3_skills(workspace_id, name) VALUES ($1, $2) ON CONFLICT DO NOTHING",
-      [workspaceId, name]);
+    await client.query("INSERT INTO p3_skills(workspace_id, name, hub_slug) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING",
+      [workspaceId, name, slug]);
+    // Serialize installs and upgrades on the same workspace skill, including manual imports.
+    const { rows: [current] } = await client.query(
+      "SELECT hub_slug, uninstalled FROM p3_skills WHERE workspace_id=$1 AND name=$2 FOR UPDATE", [workspaceId, name]);
+    if (!current || current.hub_slug !== slug) throw new RequestError("skillSourceConflict", 409);
+    if (hub) {
+      const { rows: [previous] } = await client.query(
+        "SELECT id, hub_digest FROM p3_skill_versions WHERE workspace_id=$1 AND name=$2 AND version=$3",
+        [workspaceId, name, version]);
+      if (previous && previous.hub_digest !== hub.digest) throw new RequestError("versionExists", 409);
+      if (!previous) {
+        const { rows: [latest] } = await client.query(
+          "SELECT version FROM p3_skill_versions WHERE workspace_id=$1 AND name=$2 ORDER BY created_at DESC, id DESC LIMIT 1",
+          [workspaceId, name]);
+        if (latest && !gt(version, latest.version)) throw new RequestError("hubChanged", 409);
+      }
+      if (current.uninstalled) await client.query(
+        "UPDATE p3_skills SET uninstalled=false, enabled=true WHERE workspace_id=$1 AND name=$2", [workspaceId, name]);
+      if (previous) return { id: previous.id };
+    }
     const { rows: [saved] } = await client.query(`
-      INSERT INTO p3_skill_versions(workspace_id, name, version, description, instructions, keywords, manual_only, attachments)
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT DO NOTHING RETURNING id
-    `, [workspaceId, name, version, description, instructions, keywords, manualOnly, attachments]);
+      INSERT INTO p3_skill_versions(workspace_id, name, version, description, instructions, keywords, manual_only, attachments, hub_digest)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT DO NOTHING RETURNING id
+    `, [workspaceId, name, version, description, instructions, keywords, hub ? true : manualOnly, attachments, hub?.digest ?? null]);
     if (!saved) throw new RequestError("versionExists", 409);
     return saved;
   });
@@ -65,10 +91,10 @@ export async function importSkill(workspaceId, input) {
 
 export async function listSkills(workspaceId, config) {
   const { rows } = await database().query(`
-    SELECT v.id, v.name, v.version, v.description, v.keywords, v.manual_only AS "manualOnly", s.enabled,
+    SELECT v.id, v.name, v.version, v.description, v.keywords, v.manual_only AS "manualOnly", s.enabled, s.hub_slug AS "hubSlug",
       ARRAY(SELECT jsonb_object_keys(v.attachments) ORDER BY 1) AS attachments
     FROM p3_skill_versions v JOIN p3_skills s USING(workspace_id, name)
-    WHERE v.workspace_id = $1 ORDER BY v.name, v.created_at DESC, v.id DESC
+    WHERE v.workspace_id = $1 AND NOT s.uninstalled ORDER BY v.name, v.created_at DESC, v.id DESC
   `, [workspaceId]);
   return config ? rows.map((skill) => ({ ...skill, enabled: skill.enabled && skillAllowed(config, skill) })) : rows;
 }
@@ -80,8 +106,15 @@ function skillAllowed(config, { id, name }) {
 
 export async function toggleSkill(workspaceId, name, enabled) {
   if (!namePattern.test(name) || typeof enabled !== "boolean") throw invalidSkill();
-  const { rowCount } = await database().query("UPDATE p3_skills SET enabled = $3 WHERE workspace_id = $1 AND name = $2",
+  const { rowCount } = await database().query("UPDATE p3_skills SET enabled = $3 WHERE workspace_id = $1 AND name = $2 AND NOT uninstalled",
     [workspaceId, name, enabled]);
+  if (!rowCount) throw new RequestError("notFound", 404);
+}
+
+export async function uninstallSkill(workspaceId, name) {
+  const { rowCount } = await database().query(
+    "UPDATE p3_skills SET enabled=false, uninstalled=true WHERE workspace_id=$1 AND name=$2 AND hub_slug IS NOT NULL",
+    [workspaceId, name]);
   if (!rowCount) throw new RequestError("notFound", 404);
 }
 
@@ -140,7 +173,7 @@ export async function skillAttachment(workspaceId, id, path, { requireEnabled = 
   }
   const { rows: [file] } = await database().query(`
     SELECT v.attachments ->> $3 AS data FROM p3_skill_versions v JOIN p3_skills s USING(workspace_id, name)
-    WHERE v.workspace_id = $1 AND v.id = $2 AND (NOT $4 OR s.enabled)
+    WHERE v.workspace_id = $1 AND v.id = $2 AND NOT s.uninstalled AND (NOT $4 OR s.enabled)
   `, [workspaceId, id, path, requireEnabled]);
   if (file?.data == null) throw new RequestError("notFound", 404);
   return Buffer.from(file.data, "base64");

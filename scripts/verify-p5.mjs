@@ -19,6 +19,7 @@ import { testToolApprovals } from "./verify-tool-approvals.mjs";
 import { testProjects } from "./verify-p5-projects.mjs";
 import { testAdmin } from "./verify-admin.mjs";
 import { testConfiguration } from "./verify-configuration.mjs";
+import { verifySkillHub } from "./verify-skillhub.mjs";
 import { testUsage } from "./verify-usage.mjs";
 import { testNotifications } from "./verify-notifications.mjs";
 
@@ -239,15 +240,22 @@ for (const account of ["owner-a", "owner-b", "fresh"]) {
   assert.ok(cookie, "Expected an HTTP session cookie");
   sessions.set(account, cookie);
 }
+const chatRun = (run, options) => json(`${api}/chats/${run.id}`, options).then((chat) =>
+  chat.runs.find(({ id }) => id === run.runId));
 const ownerA = { account: "owner-a", workspace: a.workspaceId };
 const ownerB = { account: "owner-b", workspace: b.workspaceId };
 
-if (process.env.P5_EXCEL_TEST === "1") {
+if (process.env.P5_EXCEL_TEST === "1" || process.env.P5_HUB_TEST === "1") {
   const { verifyExcel } = await import("./verify-excel.mjs");
   const worker = spawn(process.execPath, ["src/orchestrator/run-worker.js"], { stdio: "inherit",
     env: { ...process.env, PGUSER: "workbench_worker", PGPASSWORD: WORKBENCH_WORKER_DB_PASSWORD } });
   try {
-    await verifyExcel({ http, json, chat, eventually, ownerA, ownerB, cookie: sessions.get(ownerA.account) });
+    const context = { http, json, chat, eventually, ownerA, ownerB, cookie: sessions.get(ownerA.account) };
+    if (process.env.P5_HUB_TEST === "1") {
+      await verifySkillHub({ ...context, chatRun });
+    } else {
+      await verifyExcel(context);
+    }
   } finally {
     if (worker.exitCode === null && worker.kill()) await once(worker, "exit");
   }
@@ -365,8 +373,6 @@ const startWorker = () => spawn(process.execPath, ["--import", "./scripts/p5-fei
   "src/orchestrator/run-worker.js"], { stdio: "inherit", env: workerEnv });
 let worker = startWorker();
 try {
-  const chatRun = (run, options) => json(`${api}/chats/${run.id}`, options).then((chat) =>
-    chat.runs.find(({ id }) => id === run.runId));
   await eventually(() => chatRun(checkoutB, ownerB), ({ status }) => status === "completed");
   const dispatch = spawn(process.execPath, ["--input-type=module", "-e", `
     import { rawDatabase } from "./src/database/client.js";
@@ -499,6 +505,7 @@ try {
     headers: { cookie: [sessions.get("owner-a"), sessions.get("ops")].join("; ") },
   });
   assert.equal(adminConnector.manageUrl, `/admin/configuration?workspace=${a.workspaceId}&tab=mcp`);
+  await verifySkillHub({ http, json, ownerA, ownerB, chat, chatRun, eventually, cookie: sessions.get(ownerA.account) });
   await testConfiguration({ http, json, chat, chatRun, eventually, a, b, ownerA, ownerB });
   await testUsage({ http, json, chat, chatRun, eventually, a, b, ownerA, ownerB, scriptRun: runB.id });
   await evaluate("resourceRecovery", (onEvaluationRun) => testResources({

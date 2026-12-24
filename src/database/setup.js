@@ -272,6 +272,7 @@ try {
       }
       if (!applied.has("excel-artifacts.sql")) await applyMigration(client, "excel-artifacts.sql", "./migrations/excel-artifacts.sql");
       if (!applied.has("document-artifacts.sql")) await applyMigration(client, "document-artifacts.sql", "./migrations/document-artifacts.sql");
+      if (!applied.has("skillhub.sql")) await applyMigration(client, "skillhub.sql", "./migrations/skillhub.sql");
       // PgBoss keeps queue metadata separate from tenant data. Only Worker consumes jobs.
       await client.query(`
         GRANT USAGE ON SCHEMA pgboss TO workbench_web, workbench_worker;

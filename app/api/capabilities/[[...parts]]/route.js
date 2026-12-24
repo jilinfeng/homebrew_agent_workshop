@@ -2,7 +2,8 @@ import { adminSession } from "../../../../src/admin/auth.js";
 import { memorySettings, updateMemorySettings } from "../../../../src/capabilities/memory-settings.js";
 import { RequestError, uuid } from "../../../../src/workbench/request.js";
 import { json, requestJson, workbenchHandler } from "../../../../src/workbench/http.js";
-import { importSkill, listSkills, skillAttachment, toggleSkill } from "../../../../src/capabilities/skills.js";
+import { browseHub, hubPackage } from "../../../../src/capabilities/skillhub.js";
+import { uninstallSkill, importSkill, listSkills, skillAttachment, toggleSkill } from "../../../../src/capabilities/skills.js";
 import { deleteMemory, listMemories, manageMemory, manageScope, saveMemory } from "../../../../src/capabilities/memory.js";
 import { checkContext7, context7Settings } from "../../../../src/capabilities/mcp.js";
 import { scriptSettings } from "../../../../src/capabilities/scripts.js";
@@ -16,6 +17,7 @@ export const GET = workbenchHandler(async (request, workspaceId, { parts = [] })
     return json({ skills: await listSkills(workspaceId, config), scripts: await scriptSettings(), modelOptions: await workbenchModelOptions(config) });
   }
   const [resource, id, action] = parts;
+  if (resource === "skillhub" && parts.length <= 2) return json(await browseHub(new URL(request.url).searchParams, id));
   if (parts.length === 1 && resource === "memory-settings") return json(await memorySettings(workspaceId));
   if (parts.length === 1 && resource === "memory") return json(await listMemories(workspaceId, new URL(request.url).searchParams.get("projectId")));
   if (parts.length === 1 && resource === "context7") {
@@ -38,6 +40,10 @@ export const GET = workbenchHandler(async (request, workspaceId, { parts = [] })
 });
 
 export const POST = workbenchHandler(async (request, workspaceId, { parts = [] }) => {
+  if (parts.length === 2 && parts[0] === "skillhub" && ["preview", "install"].includes(parts[1])) {
+    const install = parts[1] === "install";
+    return json(await hubPackage(workspaceId, await requestJson(request, 1024), install), install ? 201 : 200);
+  }
   if (parts.length === 1 && parts[0] === "skills") return json(await importSkill(workspaceId, await requestJson(request, 400000)), 201);
   if (parts.length === 1 && parts[0] === "memory-scope") return json(await manageScope(workspaceId, await requestJson(request, 1000000)));
   if (parts.length === 1 && parts[0] === "memory") return json(await saveMemory(workspaceId, null, await requestJson(request, 100000)), 201);
@@ -64,6 +70,10 @@ export const PATCH = workbenchHandler(async (request, workspaceId, { parts = [] 
 }, { mutation: true });
 
 export const DELETE = workbenchHandler(async (_request, workspaceId, { parts = [] }) => {
+  if (parts.length === 2 && parts[0] === "skills") {
+    await uninstallSkill(workspaceId, parts[1]);
+    return json({ ok: true });
+  }
   if (parts.length === 2 && parts[0] === "memory" && uuid.test(parts[1])) {
     await deleteMemory(workspaceId, parts[1], await requestJson(_request, 1024));
     return json({ ok: true });

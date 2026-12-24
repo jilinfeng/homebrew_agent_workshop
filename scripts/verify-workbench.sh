@@ -138,6 +138,7 @@ if [[ "${1:-}" = --memory-flow ]]; then
   export P5_MEMORY_FLOW=1 MEMORY_ORGANIZER_MODEL=qwen MEMORY_SEMANTIC=1 MEMORY_EXPAND_BATCH=0 MEMORY_ISOLATED_MODELS=0
   unset MEMORY_NLI_SOCKET MEMORY_VECTOR_SOCKET
 fi
+if [[ "${1:-}" = --skillhub ]]; then export P5_HUB_TEST=1; fi
 stub_port="$(local_port)"
 if [[ "${1:-}" = --excel || "${1:-}" = --office ]]; then
   : "${P3_RUNNER_IMAGE:?Set a locally built sandbox image}"
@@ -182,7 +183,7 @@ export BETTER_AUTH_URL="http://127.0.0.1:$web_port" P5_TEST_URL="http://127.0.0.
 web_sandbox="$P5_CHAT_SANDBOX"
 if [[ -n "${P5_TEST_CHROME:-}" ]]; then web_sandbox=1; fi
 P5_CHAT_SANDBOX="$web_sandbox" PGUSER=workbench_web PGPASSWORD="$WORKBENCH_WEB_DB_PASSWORD" \
-  node --import ./scripts/p5-feishu-fetch.mjs node_modules/next/dist/bin/next start --hostname 127.0.0.1 --port "$web_port" > "$stage/web.log" 2>&1 &
+  node --import ./scripts/p5-feishu-fetch.mjs --import ./scripts/skillhub-fixture.mjs node_modules/next/dist/bin/next start --hostname 127.0.0.1 --port "$web_port" > "$stage/web.log" 2>&1 &
 web_pid=$!
 for attempt in {1..80}; do
   if curl --noproxy '*' --silent --fail "$P5_TEST_URL/" >/dev/null; then break; fi

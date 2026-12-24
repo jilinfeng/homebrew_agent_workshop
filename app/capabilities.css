@@ -201,3 +201,10 @@ button.connector-example:hover { background: var(--soft-green); }
   .memory-services dl > div { grid-template-columns: 1fr; gap: 1px; }
   .memory-note > summary { padding: 12px; gap: 8px; }
 }
+
+.hub-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 12px 0; }
+.hub-actions [aria-pressed="true"] { color: var(--accent); background: var(--soft-green); }
+.hub-actions input { min-width: 0; flex: 1; padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); color: inherit; }
+.skill-market .automation-card { min-width: 0; overflow-wrap: anywhere; }
+.skill-market pre { max-height: 42vh; overflow: auto; white-space: pre-wrap; padding: 12px; border: 1px solid var(--line); border-radius: 10px; }
+.hub-summary { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
