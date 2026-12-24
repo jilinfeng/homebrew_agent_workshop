@@ -3,9 +3,10 @@ import { segments, summarizeContext } from "../../../src/admin/context-summary.j
 
 const labels = {
   included:"已注入", budget:"窗口不足", limit:"数量或字节上限", irrelevant:"未达到相关性要求",
-  filtered:"去重或过滤", excluded:"项目排除", unapproved:"模型未授权",
+  filtered:"去重或过滤", excluded:"项目排除", omitted:"明确排除或已替代",
+  impersonal:"通用问题跳过", ambiguous:"对象歧义", unapproved:"模型未授权",
   disabled:"未开启或未授权", temporary:"临时会话", strict:"仅指定库，不读取记忆", timeout:"超时",
-  override:"用户本轮覆盖", enabled:"已启用", recovery:"失败恢复，未注入记忆",
+  override:"用户本轮覆盖", partial_override:"本轮局部覆盖", enabled:"已启用", recovery:"失败恢复，未注入记忆",
   permission:"记忆授权或版本变化，未复用", knowledge:"知识库隔离，未复用", continued:"允许复用",
   fresh:"新会话", resumed:"审批恢复", rate:"服务限流", authorization:"授权失败", network:"网络错误",
   aborted:"已中止", overflow:"上下文溢出", threshold:"达到压缩阈值", manual:"手动压缩",
