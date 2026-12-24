@@ -4,6 +4,8 @@ import os
 import re
 import selectors
 import subprocess
+import socketserver
+import threading
 import time
 from pathlib import Path
 
@@ -75,6 +77,31 @@ def handle(run, op, payload):
     proc.stdin.flush()
     return reply()
 
+
+# Docker Desktop cannot bind a Unix socket across the VM boundary. Forward
+# the same length-prefixed request to the real isolated parser over docker exec.
+class ParserProxy(socketserver.StreamRequestHandler):
+    def handle(self):
+        header = self.rfile.readline(40)
+        size = int(header.split()[1])
+        if not 0 < size <= 1048576:
+            return
+        script = """
+import socket, sys
+with socket.socket(socket.AF_UNIX) as s:
+    s.connect('/run/parser/parse.sock')
+    s.sendall(sys.stdin.buffer.read())
+    sys.stdout.buffer.write(s.makefile('rb').read())
+"""
+        result = subprocess.run(['docker', 'exec', '-i', os.environ['P5_PARSER_CONTAINER'],
+                                 'python', '-I', '-c', script], input=header + self.rfile.read(size),
+                                stdout=subprocess.PIPE, timeout=65, check=True)
+        self.wfile.write(result.stdout)
+
+
+if os.environ.get('P5_PARSER_CONTAINER'):
+    proxy = socketserver.UnixStreamServer(os.environ['W7_PARSER_SOCKET'], ParserProxy)
+    threading.Thread(target=proxy.serve_forever, daemon=True).start()
 
 seen = set()
 while True:

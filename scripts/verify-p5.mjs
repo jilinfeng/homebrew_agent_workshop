@@ -35,7 +35,7 @@ const api = "/api/workbench";
 const automations = "/api/automations";
 const sessions = new Map();
 const httpTimeout = process.env.P5_TEST_REAL_SANDBOX === "1" ? 45000 : 15000;
-const settleTimeout = process.env.P5_TEST_REAL_SANDBOX === "1" ? 120000 : 30000;
+const settleTimeout = process.env.P5_TEST_REAL_SANDBOX === "1" || process.env.P5_PARSER_CONTAINER ? 120000 : 30000;
 
 async function http(path, { account, data, body, method, expect = 200, headers: extra } = {}) {
   const headers = { ...extra };

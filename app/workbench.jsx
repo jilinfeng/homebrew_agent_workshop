@@ -1,6 +1,6 @@
 "use client";
 
-import { excelLimit, excelName } from "../src/workbench/excel.js";
+import { officeLimit, officeFormat } from "../src/workbench/office.js";
 import { useEffect, useRef, useState } from "react";
 import { StorageSummary } from "./storage-summary.jsx";
 import ReactMarkdown from "react-markdown";
@@ -245,7 +245,7 @@ function statusLabel(copy, error) {
 
 const workspaceFileUrl = (name) => "/api/workbench/files?name=" + encodeURIComponent(name);
 
-function FilesDialog({ locale, copy, onClose, api, onUse, onExcel, disabled }) {
+function FilesDialog({ locale, copy, onClose, api, onUse, onOffice, disabled }) {
   const [preview, setPreview] = useState(null);
   const dialog = useRef(null);
   const [files, setFiles] = useState([]);
@@ -315,11 +315,11 @@ function FilesDialog({ locale, copy, onClose, api, onUse, onExcel, disabled }) {
           {files.length ? <ul className="file-list">{files.map(({ name, size }) => (
             <li key={name}>
               <a href={workspaceFileUrl(name)} download>{name}</a>
-              {onExcel && /\.xlsx$/i.test(name) && (size > excelLimit
-                ? <small>{zh ? "聊天仅支持 1 MiB 以内的 Excel 文件" : "Excel chat limit is 1 MiB"}</small>
-                : !excelName(name) ? <small>{zh ? "请简化文件名后重新上传" : "Use a simpler filename"}</small>
+              {onOffice && /\.(xlsx|docx|pdf)$/i.test(name) && (size > officeLimit
+                ? <small>{zh ? "聊天仅支持 1 MiB 以内的办公文件" : "Office file chat limit is 1 MiB"}</small>
+                : !officeFormat(name) ? <small>{zh ? "请简化文件名后重新上传" : "Use a simpler filename"}</small>
                 : <button type="button" className="artifact-action" disabled={disabled || uploading}
-                    onClick={() => { onClose(); onExcel(name); }}>{zh ? "添加到对话" : "Add to chat"}</button>)}
+                    onClick={() => { onClose(); onOffice(name); }}>{zh ? "添加到对话" : "Add to chat"}</button>)}
               {imageFileName(name) && <button type="button" className="artifact-action"
                 aria-label={copy.previewImage(name)} onClick={() => setPreview(name)}>{copy.previewFile}</button>}
             </li>
@@ -1123,7 +1123,7 @@ function PersonalWorkbench({ workspaceId, chatSandbox, locale, toggleLanguage, e
       {knowledge && <Knowledge api={api} projects={projectDirectory.items} locale={locale}
         initial={knowledge.document_id||knowledge.ima ? knowledge : null} onClose={() => setKnowledge(null)} />}
       {filesOpen && <FilesDialog locale={locale} api={api} copy={copy} disabled={busy} onUse={useImage}
-        onExcel={chatSandbox && canAttach ? (name) => {
+        onOffice={chatSandbox && canAttach ? (name) => {
           const reference = locale === "en" ? `Workspace file: “${name}”` : `工作区文件「${name}」`;
           setDraft([draft, reference].filter(Boolean).join("\n") + "\n");
           requestAnimationFrame(() => inputRef.current?.focus());

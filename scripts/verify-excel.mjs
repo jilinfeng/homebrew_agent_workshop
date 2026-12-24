@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { excelMime } from "../src/workbench/excel.js";
+import { officeMime } from "../src/workbench/office.js";
 
 function python(script, input) {
   const result = spawnSync("docker", ["run", "--rm", "--pull=never", "-i", "--network=none",
@@ -66,7 +66,7 @@ PY`),
   assert.equal(artifact.format, "xlsx");
   const url = api + "/artifacts/" + artifact.id;
   const download = await http(url + "/download", ownerA);
-  assert.equal(download.headers.get("content-type"), excelMime);
+  assert.equal(download.headers.get("content-type"), officeMime.xlsx);
   const bytes = Buffer.from(await download.arrayBuffer());
   assert.equal(artifact.size, bytes.length);
   const hash = createHash("sha256").update(bytes).digest("hex");
@@ -110,13 +110,17 @@ with ZipFile(data, 'a') as z:
     z.writestr('padding', bytes(1048576 - len(data.getvalue()) - 76 - 2*len('padding')))
 sys.stdout.buffer.write(data.getvalue())`, bytes);
   assert.equal(edge.length, 1048576);
-  const upload = (name, body) => http(api + "/files?name=" + name, { ...ownerA, body,
+  const upload = (name, body) => http(api + "/files?name=" + encodeURIComponent(name), { ...ownerA, body,
     headers: { "Content-Type": "application/octet-stream" } });
   await upload("edge.xlsx", edge);
   await upload("bad.xlsx", Buffer.from("not a workbook"));
   await upload("large.xlsx", Buffer.concat([edge, Buffer.alloc(1)]));
   const names = await json(api + "/files?sizes", ownerA);
   assert.equal(names.find(f => f.name === "large.xlsx").size, 1048577);
+  if (process.env.P5_PARSER_CONTAINER) {
+    const { verifyDocuments } = await import("./verify-documents.mjs");
+    await verifyDocuments({ scenario, python, bash, upload, http, ownerA, ownerB, project, artifact });
+  }
   if (process.env.P5_TEST_CHROME) await verifyPicker(cookie);
   const [copy] = await scenario([
     { name: "import_artifact", args: { name: "汇总.xlsx" }, expect: path },
@@ -139,13 +143,18 @@ async function verifyPicker(cookie) {
     await call("Network.setCookie", { url: process.env.P5_TEST_URL, name: cookie.slice(0, split),
       value: cookie.slice(split + 1), path: "/", httpOnly: true });
     await call("Page.navigate", { url: process.env.P5_TEST_URL });
-    await wait(() => evaluate(`Boolean(document.querySelector('.topbar button[aria-label="工作区文件"], .topbar button[aria-label="Workspace files"]'))`), "files");
-    await evaluate(`document.querySelector('.topbar button[aria-label="工作区文件"], .topbar button[aria-label="Workspace files"]').click()`);
-    await wait(() => evaluate(`document.querySelector('.file-list')?.innerText.includes("1 MiB")`), "size warning");
-    await evaluate(`[...document.querySelectorAll('.file-list li')].find(li =>
-      li.querySelector('a').textContent === '订单.xlsx').querySelector('button').click()`);
-    await wait(() => evaluate(`document.querySelector('.composer textarea')?.value.includes('订单.xlsx')`),
-      "Excel reference in draft");
-    console.log("Mobile Chrome Excel picker and oversize notice verified");
+    const selector = '.topbar button[aria-label="工作区文件"], .topbar button[aria-label="Workspace files"]';
+    const button = `document.querySelector(${JSON.stringify(selector)})`;
+    await wait(() => evaluate(`Boolean(${button})`), "files");
+    const names = process.env.P5_PARSER_CONTAINER ? ["订单.xlsx", "月报.docx", "月报.pdf"] : ["订单.xlsx"];
+    for (const name of names) {
+      const quoted = JSON.stringify(name);
+      await evaluate(`${button}.click()`);
+      await wait(() => evaluate(`document.querySelector('.file-list')?.innerText.includes("1 MiB")`), "size warning");
+      await evaluate(`[...document.querySelectorAll('.file-list li')].find(li =>
+        li.querySelector('a').textContent === ${quoted}).querySelector('button').click()`);
+      await wait(() => evaluate(`document.querySelector('.composer textarea')?.value.includes(${quoted})`), name + " in draft");
+    }
+    console.log("Mobile Chrome office picker and oversize notice verified");
   });
 }

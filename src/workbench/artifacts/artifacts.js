@@ -7,7 +7,7 @@ import Type from "typebox";
 import { RequestError } from "../request.js";
 import { database } from "../../database/client.js";
 import { budgetLimitErrors } from "../../usage/limits.js";
-import { excelLimit, excelMime, excelName } from "../excel.js";
+import { isOffice, officeLimit, officeMime, officeFormat } from "../office.js";
 import { checkCSV, checkStaticHTML, csvPreview, htmlPreviewPolicy } from "./preview.js";
 
 const maxBytes = 256 * 1024;
@@ -28,17 +28,19 @@ function digest(bytes) {
 }
 
 export function stageArtifact(staged, { name, content, sourcePath }, id, key = name) {
-  const format = sourcePath && excelName(name) ? "xlsx" : typeof name === "string" && namePattern.exec(name)?.[1].toLowerCase();
+  const format = (sourcePath && officeFormat(name)) || (typeof name === "string" && namePattern.exec(name)?.[1].toLowerCase());
   if (!format) throw new Error("Use a simple file name ending in .html, .csv, .md, .txt or .json.");
   if (typeof content !== "string" || !content.length || content.includes("\0")) {
     throw new Error("Use nonempty UTF-8 text up to 256 KiB per file.");
   }
-  const excel = format === "xlsx";
-  const bytes = Buffer.from(content, excel ? "base64" : "utf8");
-  if (excel && (bytes.length > excelLimit || bytes.toString("base64") !== content || bytes.toString("hex", 0, 4) !== "504b0304")) {
-    throw new Error("Expected an XLSX workbook up to 1 MiB");
+  const binary = isOffice(format);
+  const bytes = Buffer.from(content, binary ? "base64" : "utf8");
+  const signature = format === "pdf" ? "%PDF-" : "PK\x03\x04";
+  if (binary && (bytes.length > officeLimit || bytes.toString("base64") !== content ||
+      bytes.toString("latin1", 0, signature.length) !== signature)) {
+    throw new Error("Expected a " + format.toUpperCase() + " file up to 1 MiB");
   }
-  if (!excel && (bytes.length > maxBytes || bytes.toString("utf8") !== content)) {
+  if (!binary && (bytes.length > maxBytes || bytes.toString("utf8") !== content)) {
     throw new Error("Use nonempty UTF-8 text up to 256 KiB per file.");
   }
   const existing = staged.get(key);
@@ -147,7 +149,7 @@ export async function getArtifact(workspaceId, id, client = database()) {
 }
 
 export async function findArtifactByName(workspaceId, projectId, name, client) {
-  if (typeof name !== "string" || (!namePattern.test(name) && !excelName(name))) throw new RequestError("notFound", 404);
+  if (typeof name !== "string" || (!namePattern.test(name) && !officeFormat(name))) throw new RequestError("notFound", 404);
   const { rows: [artifact] } = await client.query(`${publishedArtifact}
     AND a.name = $3 AND (${artifactProject} = $4 OR ${artifactProject} IS NULL)
     ORDER BY (${artifactProject} IS NULL), a.created_at DESC, a.id LIMIT 1`,
@@ -198,7 +200,7 @@ export async function readArtifact(artifact) {
 export async function artifactResponse(artifact, action) {
   const headers = { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" };
   if (action === "download") {
-    headers["Content-Type"] = artifact.format === "xlsx" ? excelMime : "application/octet-stream";
+    headers["Content-Type"] = isOffice(artifact.format) ? officeMime[artifact.format] : "application/octet-stream";
     headers["Content-Disposition"] = `attachment; filename*=UTF-8''${encodeURIComponent(artifact.name)}`;
     if (process.env.P1_ARTIFACT_ACCEL === "1") {
       headers["X-Accel-Redirect"] = `/_internal/artifacts/${storageKey(artifact)}/${artifact.id}`;
@@ -206,7 +208,7 @@ export async function artifactResponse(artifact, action) {
     }
     return new Response(await readArtifact(artifact), { headers });
   }
-  if (artifact.format === "xlsx") return new Response(null, { status: 415, headers });
+  if (isOffice(artifact.format)) return new Response(null, { status: 415, headers });
   const content = (await readArtifact(artifact)).toString("utf8");
   if (artifact.format === "html") {
     headers["Content-Type"] = "text/html; charset=utf-8";

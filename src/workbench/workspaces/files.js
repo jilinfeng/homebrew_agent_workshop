@@ -1,4 +1,4 @@
-import { excelLimit, excelName } from "../excel.js";
+import { officeLimit, officeFormat } from "../office.js";
 import { allowGrowth, lockStorage } from "../../resources/storage.js";
 import { imageFileName } from "../chat/image-limits.js";
 import { inDirectory, projectEntries, readProjectBytes } from "../projects/files.js";
@@ -47,15 +47,15 @@ async function filePath(workspaceId, name) {
   return join(await fileDirectory(workspaceId), name);
 }
 
-export async function listFiles(workspaceId, { uploads = false, excel = false, sizes = false } = {}) {
+export async function listFiles(workspaceId, { uploads = false, office = false, sizes = false } = {}) {
   const entries = await readdir(/* turbopackIgnore: true */ await fileDirectory(workspaceId), { withFileTypes: true });
   const names = [];
   for (const entry of entries) {
     if (!entry.isFile() || !safeName(entry.name)) continue;
-    const workbook = excel && excelName(entry.name);
-    if (!uploads && !workbook && !validFileName(entry.name)) continue;
+    const officeFile = office && officeFormat(entry.name);
+    if (!uploads && !officeFile && !validFileName(entry.name)) continue;
     const size = sizes || !uploads ? (await lstat(join(entry.parentPath, entry.name))).size : undefined;
-    if (!uploads && size > (workbook ? excelLimit : maxFileBytes)) continue;
+    if (!uploads && size > (officeFile ? officeLimit : maxFileBytes)) continue;
     names.push(sizes ? { name: entry.name, size } : entry.name);
   }
   if (uploads) {
@@ -104,9 +104,9 @@ export async function downloadWorkspaceFile(workspaceId, name) {
   return (await snapshot(workspaceId, name, workspaceUploadBytes)).bytes;
 }
 
-export async function workspaceExcel(workspaceId, name) {
-  if (!excelName(name)) throw new InvalidFile("Use a simple XLSX filename");
-  return (await snapshot(workspaceId, name, excelLimit, "XLSX exceeds 1 MiB")).bytes;
+export async function workspaceOffice(workspaceId, name) {
+  if (!officeFormat(name)) throw new InvalidFile("Use a simple office filename");
+  return (await snapshot(workspaceId, name, officeLimit, "Office file exceeds 1 MiB")).bytes;
 }
 
 export async function workspaceFileSnapshot(workspaceId, name) {

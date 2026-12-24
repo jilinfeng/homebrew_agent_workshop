@@ -8,10 +8,12 @@ import { createInterface } from "node:readline";
 
 const directory = "/work";
 const maxFile = 256 * 1024;
-const maxExcel = 1024 * 1024;
+const maxOffice = 1024 * 1024;
 
-function checkExcel(bytes) {
-  if (!bytes.length || bytes.length > maxExcel) throw new Error("Expected an XLSX file up to 1 MiB");
+function checkOffice(bytes, format) {
+  if (!bytes.length || bytes.length > maxOffice) throw new Error("Expected an office file up to 1 MiB");
+  // Word and PDF snapshots are parsed by the isolated W7 service in the Worker flow.
+  if (format !== "xlsx") return;
   const result = spawnSync("/usr/bin/python3", ["-IB", "/opt/workbench/check-xlsx.py"], {
     input: bytes, timeout: 10000, killSignal: "SIGKILL", stdio: ["pipe", "ignore", "ignore"],
   });
@@ -45,11 +47,11 @@ async function pathFor(name, create = false, memory = false) {
   return join(root, leaf);
 }
 
-async function read(name, limit, memory = false, excel = false) {
+async function read(name, limit, memory = false, format) {
   const handle = await open(await pathFor(name, false, memory), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const info = await handle.stat();
-    if (excel && info.size > limit) throw new Error("Expected an XLSX file up to 1 MiB");
+    if (format && info.size > limit) throw new Error("Expected an office file up to 1 MiB");
     if (!info.isFile() || info.nlink !== 1 || info.size > limit) throw new Error("File is not a supported text file");
     const bytes = Buffer.alloc(limit + 1);
     let count = 0;
@@ -58,9 +60,9 @@ async function read(name, limit, memory = false, excel = false) {
       if (!bytesRead) break;
       count += bytesRead;
     }
-    if (excel) {
+    if (format) {
       const snapshot = bytes.subarray(0, count);
-      checkExcel(snapshot);
+      checkOffice(snapshot, format);
       return snapshot.toString("base64");
     }
     if (count > limit || bytes.subarray(0, count).includes(0)) throw new Error("File is not a supported text file");
@@ -70,10 +72,10 @@ async function read(name, limit, memory = false, excel = false) {
   }
 }
 
-async function write(name, content, createOnly = false, excel = false) {
-  if (excel) {
+async function write(name, content, createOnly = false, format) {
+  if (format) {
     content = Buffer.from(content, "base64");
-    checkExcel(content);
+    checkOffice(content, format);
   } else if (typeof content !== "string" || Buffer.byteLength(content) > maxFile || content.includes("\0")) {
     throw new Error("Expected UTF-8 text up to 256 KiB");
   }
@@ -162,14 +164,15 @@ async function workFingerprint() {
 const checkDelivery = deliveryChecker();
 
 async function execute({ operation, format, check, name, content, oldText, newText, command, expected, timeoutMs }) {
+  const binary = ["xlsx", "docx", "pdf"].includes(format) ? format : undefined;
   switch (operation) {
     case "inspect": return { content: await inspect(name) };
     case "fingerprint": return { version: await workFingerprint() };
     case "read":
       if (check === true) return { check: await checkDelivery(() => pathFor(name)) };
       return { content: await read(name, maxRead, true) };
-    case "export": return { content: format === "xlsx" ? await read(name, maxExcel, false, true) : await read(name, maxFile) };
-    case "import": await write(name, content, true, format === "xlsx"); return {};
+    case "export": return { content: binary ? await read(name, maxOffice, false, binary) : await read(name, maxFile) };
+    case "import": await write(name, content, true, binary); return {};
     case "write":
       if (typeof expected === "string" && await inspect(name) !== expected) throw new Error("Approval target changed");
       await write(name, content, expected === null); return {};
