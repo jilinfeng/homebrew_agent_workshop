@@ -15,6 +15,7 @@ services:
         read_only: true
   worker:
     environment:
+      AGENT_PROJECT_DELIVERY: ${AGENT_PROJECT_DELIVERY:-0}
       P3_SANDBOX_SPOOL: /p3-spool
       P5_CHAT_SANDBOX: ${P5_CHAT_SANDBOX:-1}
     volumes:

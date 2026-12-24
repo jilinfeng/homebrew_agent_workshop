@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, unlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import pg from "pg";
@@ -12,6 +12,44 @@ const admin = { account: "ops" };
 const root = "/api/admin/operations";
 const terminal = ["failed", "completed", "cancelled"];
 const fakeHost = process.env.P5_CHAT_SANDBOX !== "1";
+
+async function testDeferredDelivery(database, workspace, eventually, action) {
+  const blocked = randomUUID(), healthy = randomUUID();
+  const conflict = join(process.env.P1_ARTIFACT_DIR, workspace, "automation", blocked);
+  const files = [{ name: "retry.txt", content: "one delivery" }];
+  const state = async id => (await database.query(`
+    SELECT status,error,artifact_delivery,deferred_failures,deferred_retry_at,
+      id IN (SELECT id FROM workbench_scope.deferred_automations()) AS eligible
+    FROM p2_runs WHERE id=$1`, [id])).rows[0];
+  await mkdir(dirname(conflict), { recursive: true });
+  await writeFile(conflict, "file in place of a directory", { flag: "wx" });
+  try {
+    await database.query(`
+      INSERT INTO p2_runs(id,workspace_id,title,topic,model,source,status,artifact_delivery,resource_deferred,created_at)
+      VALUES ($1,$3,'blocked','','qwen','manual','publishing',$4,true,now()-interval '2 minutes'),
+             ($2,$3,'healthy','','qwen','manual','publishing',$4,true,now()-interval '1 minute')`,
+    [blocked, healthy, workspace, JSON.stringify(files)]);
+    await eventually(() => state(healthy), row => row.status === "completed");
+    for (const n of [1, 2, 3]) {
+      const waiting = await eventually(() => state(blocked), row => row.deferred_failures === n);
+      assert.equal(waiting.status, "publishing");
+      assert.ok(waiting.deferred_retry_at);
+      assert.equal(waiting.eligible, false);
+      // Fast-forward only the retry deadline, leaving the persisted attempt count intact.
+      await database.query("UPDATE p2_runs SET deferred_retry_at=now() WHERE id=$1", [blocked]);
+    }
+    const failed = await eventually(() => state(blocked), row => row.status === "failed");
+    assert.equal(failed.error, "publishFailed");
+    assert.deepEqual(failed.artifact_delivery, files);
+    assert.equal(failed.deferred_failures, 0);
+    assert.equal(failed.deferred_retry_at, null);
+  } finally {
+    await unlink(conflict);
+  }
+  await action("automation", blocked, "retryDelivery");
+  await eventually(() => state(blocked), row => row.status === "completed");
+  assert.equal((await database.query("SELECT FROM artifacts WHERE automation_run_id=$1", [blocked])).rowCount, 1);
+}
 
 export async function testOperations({ http, json, chat, chatRun, eventually, a, b, ownerA, onEvaluationRun }) {
   const api = (kind, id, workspace = a.workspaceId) => `${root}/${workspace}/${kind}/${id}`;
@@ -96,6 +134,7 @@ export async function testOperations({ http, json, chat, chatRun, eventually, a,
     assert.equal(await sessionPath(), currentSession);
     assert.equal((await database.query("SELECT count(*) FROM workbench_usage.ledger WHERE run_id=$1", [delivery.runId])).rows[0].count, callCount);
     await action("chat", delivery.runId, "retryDelivery", { expect: 409 });
+    await testDeferredDelivery(database, a.workspaceId, eventually, action);
 
     const uncertain = randomUUID();
     const session = randomUUID();

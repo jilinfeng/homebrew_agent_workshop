@@ -1,6 +1,6 @@
 # W8 三题试跑
 
-[选型与范围](../plan/0.8.4通用Agent评测选型.md) · [执行入口](../../scripts/w8/run.sh) · [判题规则](../../scripts/w8/cases.mjs)
+[选型与范围](../archive/0.8.4通用Agent评测选型.md) · [执行入口](../../scripts/w8/run.sh) · [判题规则](../../scripts/w8/cases.mjs)
 
 2026-12-16，在提交 `1112b2a` 使用 DeepSeek Flash（deepseek-flash）逐题各执行一次。v0.8.3 工作台应用代码未改。三题都通过实际下载验收。样本极小，不能推断稳定性，也不能对外报告为 Terminal-Bench 或 WildClawBench 原版成绩。
 
@@ -15,7 +15,7 @@
 
 ## 本地复现
 
-使用 Node 22、Python 3、Docker，准备 node:22.22.0-bookworm-slim 和 postgres:17.12-bookworm 镜像。需空闲 39541 端口，工作树需允许 Docker 挂载。按仓库约定检查并配置代理后，从 [Terminal-Bench 2.0 固定目录](https://github.com/harbor-framework/terminal-bench-2/tree/2fd12b88aafdd04a52c298e3940bcb189f9766d6/log-summary-date-ranges) 分别获取环境生成器和测试文件。仅解析固定摘要的常量，不执行下载的脚本。改动包括使用本地生成器重建数据、中文题面、项目目录和下载验收。遵守[上游许可](https://github.com/harbor-framework/terminal-bench-2/blob/main/LICENSE)，不得将基准数据用于训练。
+使用 Node 22、Python 3、Docker，准备 node:22.22.0-bookworm-slim 和 postgres:17.12-bookworm 镜像。脚本默认构建当前 sandbox 镜像，也可以设置 P3_RUNNER_IMAGE 使用本地已构建的镜像。需空闲 39541 端口，工作树需允许 Docker 挂载。按仓库约定检查并配置代理后，从 [Terminal-Bench 2.0 固定目录](https://github.com/harbor-framework/terminal-bench-2/tree/2fd12b88aafdd04a52c298e3940bcb189f9766d6/log-summary-date-ranges) 分别获取环境生成器和测试文件。仅解析固定摘要的常量，不执行下载的脚本。改动包括使用本地生成器重建数据、中文题面、项目目录和下载验收。遵守[上游许可](https://github.com/harbor-framework/terminal-bench-2/blob/main/LICENSE)，不得将基准数据用于训练。
 
 ```bash
 base=https://raw.githubusercontent.com/harbor-framework/terminal-bench-2/2fd12b88aafdd04a52c298e3940bcb189f9766d6/log-summary-date-ranges

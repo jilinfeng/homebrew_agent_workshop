@@ -201,3 +201,26 @@ button.connector-example:hover { background: var(--soft-green); }
   .memory-services dl > div { grid-template-columns: 1fr; gap: 1px; }
   .memory-note > summary { padding: 12px; gap: 8px; }
 }
+
+.hub-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 12px 0; }
+.hub-actions [aria-pressed="true"] { color: var(--accent); background: var(--soft-green); }
+.hub-actions input { min-width: 0; flex: 1; padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); color: inherit; }
+.skill-market .automation-card { min-width: 0; overflow-wrap: anywhere; }
+.skill-market pre { max-height: 42vh; overflow: auto; white-space: pre-wrap; padding: 12px; border: 1px solid var(--line); border-radius: 10px; }
+.hub-more { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px; margin: 16px 0; color: var(--muted); font-size: 13px; }
+.hub-summary { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.skill-use { margin-block: 10px; font-size: 14px; }
+.skill-use summary { cursor: pointer; color: var(--accent); }
+.skill-use form { display: grid; gap: 10px; padding-block: 12px 2px; }
+.skill-use input[type=text] { display: block; width: 100%; min-width: 0; margin-top: 4px; padding: 8px; border-radius: 8px; border: 1px solid var(--line); color: inherit; background: var(--paper); }
+.skill-use input[type=checkbox] { margin-right: 6px; }
+.skill-use small, .skill-matches small { color: var(--muted); }
+.skill-matches { align-items: center; }
+
+.remote-mcp { margin-top: 16px; overflow-wrap: anywhere; }
+.remote-mcp article, .remote-mcp details { margin-top: 16px; }
+.remote-mcp summary { cursor: pointer; }
+.remote-mcp form, .remote-mcp label { display: grid; gap: 8px; min-width: 0; }
+.remote-mcp form { max-width: 580px; margin-top: 12px; gap: 14px; }
+.remote-mcp input { min-width: 0; padding: 9px; border: 1px solid #8886; border-radius: 8px; color: inherit; background: transparent; }
+.remote-mcp button { justify-self: start; }

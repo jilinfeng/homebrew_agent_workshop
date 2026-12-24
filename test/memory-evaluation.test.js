@@ -15,7 +15,8 @@ const run = (...args) =>
 test("memory benchmark uses separate pilot inputs and counts both arms before dispatch", () => {
   const manifest = JSON.parse(run());
   assert.equal(manifest.samples, 100);
-  assert.equal(manifest.calls, 90);
+  // Basic selection now considers the 15 exact updates as well.
+  assert.equal(manifest.calls, 105);
   assert.equal(cases.filter((c) => c.group === "REINFORCE").length, 30);
   const prompts = new Set(cases.flatMap((c) => c.prompts));
   assert.ok(pilot.every((c) => c.prompts.every((p) => !prompts.has(p))));
@@ -40,6 +41,11 @@ test("matching a paraphrase is distinct from clearing write validation", async (
       }
     }
     const output = run("score", "full", dir);
+    const basic = JSON.parse(output.split("\n").find(line => line.startsWith('{"arm":"basic"')));
+    assert.equal(basic.wrong, 0);
+    const missed = Object.values(basic.missedCases).flat();
+    for (const [i, sample] of cases.entries())
+      if (sample.group === "UPDATE") assert.ok(!missed.includes(i + 1));
     const score = JSON.parse(output.split("\n").find((line) => line.startsWith('{"arm":"semantic"')));
     assert.equal(score.matched, 30);
     assert.equal(score.validatedMatches, 6);

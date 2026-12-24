@@ -282,3 +282,48 @@
 .context-operation:target > details { outline:2px solid #357b88; }
 .context-event { margin:10px 0; border-left:4px solid #357b88; }
 .context-diff { margin-top:10px; }
+
+/* Storage uses the resource page's existing navigation and quota controls. */
+.admin .resource-storage { margin:17px 0; }
+.resource-storage .storage-heading { display:flex; justify-content:space-between; align-items:center; gap:12px; }
+.resource-storage p { color:var(--admin-muted); margin-top:10px; }
+.resource-storage h3 { font-size:15px; margin:21px 0 10px; }
+.storage-ranking { max-height:420px; overflow:auto; border:1px solid var(--admin-line); border-radius:8px; }
+.storage-ranking th { position:sticky; top:0; }
+.storage-ranking td { overflow-wrap:anywhere; font-variant-numeric:tabular-nums; }
+.storage-ranking td:not(:first-child), .storage-ranking th:not(:first-child) { text-align:right; }
+@media(max-width:999px) {
+  .admin-shell:has(.resource-storage) { min-width:0; display:block; }
+  .admin-shell:has(.resource-storage) .admin-sidebar { position:static; height:auto; display:grid; grid-template-columns:1fr auto; padding:12px; gap:10px; }
+  .admin-shell:has(.resource-storage) .admin-brand { padding:0; }
+  .admin-shell:has(.resource-storage) .admin-account { grid-area:1/2; margin:0; padding:0; border:0; align-self:center; }
+  .admin-shell:has(.resource-storage) .admin-account > span,
+  .admin-shell:has(.resource-storage) .admin-sidebar nav h2 { display:none; }
+  .admin-shell:has(.resource-storage) .admin-sidebar nav { grid-column:1/-1; display:flex; gap:0; overflow:auto; margin:0; white-space:nowrap; }
+  .admin-shell:has(.resource-storage) .admin-sidebar nav section { display:flex; }
+  .admin-main:has(.resource-storage) { padding:20px 12px; }
+  .admin-main:has(.resource-storage) .admin-header { flex-wrap:wrap; }
+  .admin-main:has(.resource-storage) .admin-workspace-nav { overflow:auto; white-space:nowrap; }
+  .admin-main:has(.resource-storage) .admin-panel { overflow:auto; }
+  .admin-main:has(.resource-storage) .admin-filters label { flex:1; }
+  .admin-main:has(.resource-storage) .admin-usage-budget-fields { min-width:0; grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+@media(max-width:600px) {
+  .admin-main:has(.resource-storage) .admin-usage-budget-fields { grid-template-columns:1fr; }
+  .admin-main:has(.resource-storage) [aria-label="当前资源用量"] .admin-table :is(th,td) { padding:10px 8px; font-size:12px; }
+  .admin-main:has(.resource-storage) [aria-label="当前资源用量"] td { word-break:keep-all; }
+  .admin-main:has(.resource-storage) .admin-filters { flex-wrap:wrap; padding:12px; }
+  .admin-main:has(.resource-storage) .admin-filters label { min-width:115px; }
+  .storage-ranking thead { position:absolute; clip-path:inset(50%); }
+  .storage-ranking tbody,.storage-ranking table { display:block; }
+  .storage-ranking tr { display:grid; gap:6px; padding:12px; border-bottom:1px solid var(--admin-line); }
+  .storage-ranking .admin-table tr td { display:block; padding:0; border:0; font-size:13px; }
+  .storage-ranking td::before { content:attr(data-label); float:left; color:var(--admin-muted); }
+}
+.retention-actions { display:flex; align-items:end; flex-wrap:wrap; gap:12px; margin-top:14px; }
+.retention-actions select { font:inherit; color:var(--admin-ink); background:white; padding:8px; min-height:40px; border:1px solid var(--admin-line); border-radius:7px; max-width:100%; }
+.cleanup-preview { background:var(--admin-bg); padding:16px; border-radius:8px; margin-top:16px; }
+.cleanup-preview details,.cleanup-history { margin-top:16px; }
+.cleanup-preview ul { max-height:220px; overflow:auto; }
+.cleanup-history { border-top:1px solid var(--admin-line); padding-top:14px; font-size:13px; }
+.cleanup-history > a { margin-left:12px; }

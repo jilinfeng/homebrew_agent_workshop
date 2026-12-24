@@ -3,7 +3,12 @@ set -euo pipefail
 umask 077
 
 cd "$(git rev-parse --show-toplevel)"
-stage="$(mktemp -d)"
+if [[ "${1:-}" = --excel || "${1:-}" = --office ]]; then
+  # Docker Desktop can mount the checkout even when the host temp directory is private.
+  stage="$(mktemp -d "$(pwd -P)/.excel-XXXXXXXX")"
+else
+  stage="$(mktemp -d)"
+fi
 postgres_container="p5-private-$(node -p 'require("node:crypto").randomBytes(6).toString("hex")')"
 web_pid=
 stub_pid=
@@ -18,6 +23,8 @@ cleanup() {
   fi
   if [[ -n "$web_pid" ]]; then kill "$web_pid" 2>/dev/null || true; wait "$web_pid" 2>/dev/null || true; fi
   if [[ -n "$stub_pid" ]]; then kill "$stub_pid" 2>/dev/null || true; wait "$stub_pid" 2>/dev/null || true; fi
+  if [[ -n "${parser_container:-}" ]]; then docker rm -f "$parser_container" >/dev/null 2>&1 || true; fi
+  if [[ -n "${excel_container:-}" ]]; then docker rm -f "$excel_container" >/dev/null 2>&1 || true; fi
   if [[ -n "$sandbox_pid" ]]; then
     kill "$sandbox_pid" 2>/dev/null || true
     wait "$sandbox_pid" 2>/dev/null || true
@@ -131,8 +138,25 @@ if [[ "${1:-}" = --memory-flow ]]; then
   export P5_MEMORY_FLOW=1 MEMORY_ORGANIZER_MODEL=qwen MEMORY_SEMANTIC=1 MEMORY_EXPAND_BATCH=0 MEMORY_ISOLATED_MODELS=0
   unset MEMORY_NLI_SOCKET MEMORY_VECTOR_SOCKET
 fi
+if [[ "${1:-}" = --skillhub ]]; then export P5_HUB_TEST=1; fi
 stub_port="$(local_port)"
-if [[ "$P5_CHAT_SANDBOX" = 1 ]]; then
+if [[ "${1:-}" = --excel || "${1:-}" = --office ]]; then
+  : "${P3_RUNNER_IMAGE:?Set a locally built sandbox image}"
+  export P5_CHAT_SANDBOX=1 P5_EXCEL_TEST=1 AGENT_PROJECT_DELIVERY=1
+  unset W7_PARSER_SOCKET P5_PARSER_CONTAINER
+  excel_container="excel-$postgres_container"
+  if [[ "$1" = --office ]]; then
+    : "${P5_PARSER_IMAGE:?Set a locally built W7 parser image}"
+    parser_container="parser-$postgres_container"
+    docker run -d --rm --pull=never --name "$parser_container" --network none --read-only \
+      --cap-drop=ALL --memory=1536m --tmpfs /tmp:size=320m --tmpfs /run/parser:uid=1000,mode=700 "$P5_PARSER_IMAGE" >/dev/null
+    export P5_TEST_BASH_MS=5000 P5_TEST_CONTAINER="$excel_container"
+    export P5_PARSER_CONTAINER="$parser_container" W7_PARSER_SOCKET="$stage/parse.sock"
+  fi
+  W8_CONTAINER="$excel_container" python3 scripts/w8/bridge.py > "$stage/sandbox.log" 2>&1 &
+  sandbox_pid=$!
+  model_only=model-only
+elif [[ "$P5_CHAT_SANDBOX" = 1 ]]; then
   mkdir -m 700 "$P3_SANDBOX_SPOOL"
   export P5_ARTIFACT_STAGING_DIR="$stage/sandbox-artifact-staging"
   export P5_WORKSPACE_HOST_ROOT="$P1_DATA_DIR"
@@ -159,7 +183,7 @@ export BETTER_AUTH_URL="http://127.0.0.1:$web_port" P5_TEST_URL="http://127.0.0.
 web_sandbox="$P5_CHAT_SANDBOX"
 if [[ -n "${P5_TEST_CHROME:-}" ]]; then web_sandbox=1; fi
 P5_CHAT_SANDBOX="$web_sandbox" PGUSER=workbench_web PGPASSWORD="$WORKBENCH_WEB_DB_PASSWORD" \
-  node --import ./scripts/p5-feishu-fetch.mjs node_modules/next/dist/bin/next start --hostname 127.0.0.1 --port "$web_port" > "$stage/web.log" 2>&1 &
+  node --import ./scripts/p5-feishu-fetch.mjs --import ./scripts/skillhub-fixture.mjs --import ./scripts/mcp-fixture.mjs node_modules/next/dist/bin/next start --hostname 127.0.0.1 --port "$web_port" > "$stage/web.log" 2>&1 &
 web_pid=$!
 for attempt in {1..80}; do
   if curl --noproxy '*' --silent --fail "$P5_TEST_URL/" >/dev/null; then break; fi

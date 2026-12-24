@@ -1,6 +1,10 @@
+import { remoteTools } from "../capabilities/remote-mcp.js";
+import { authorizeSkillSummary } from "../capabilities/skills.js";
+import { summaryTool } from "../capabilities/scripts.js";
 import { compactTitle } from "../workbench/chat/compact-title.js";
 import { wikiLoop } from "../knowledge/wiki-worker.js";
 import { randomUUID } from "node:crypto";
+import { verifyImaPublication } from "../knowledge/ima.js";
 import { guardPublication, knowledgeRuntime } from "../knowledge/runtime.js";
 import { wake as wakeKnowledge } from "../knowledge/jobs.js";
 import { indexLoop } from "../knowledge/worker.js";
@@ -10,6 +14,7 @@ import { startWorkerOperations } from "../admin/worker-operations.js";
 import { copyFile, mkdir, rm, stat } from "node:fs/promises";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { runProgress } from "../agent-runtime/run-progress.js";
 import { createWorker } from "../agent-runtime/pi-session.js";
 import { workspaceModel } from "../agent-runtime/model-credentials.js";
 import { recordRunConfig, runtimeConfig } from "../config/runtime.js";
@@ -28,6 +33,7 @@ import { approvalOutcome, checkpointApprovalResult, completeToolBatch, consumeAp
 import { saveWorkspaceFile, workspaceTools } from "../workbench/workspaces/files.js";
 import { artifactTool, clearInterruptedArtifacts, commitArtifacts, stageArtifact } from "../workbench/artifacts/artifacts.js";
 import { checkRunTools, runCapabilities } from "../capabilities/run-capabilities.js";
+import { documentIndex } from "../capabilities/document-text.js";
 import { chatSandboxEnabled, chatSandboxTools, cleanupChatSandbox, closeChatSandbox } from "../capabilities/chat-sandbox.js";
 import { stagedChatFiles } from "../workbench/artifacts/chat-staging.js";
 import { prepareProjectWork } from "../workbench/projects/projects.js";
@@ -88,6 +94,7 @@ async function publishReply(client, run, delivery, finish) {
       throw new Error("Staged artifact integrity check failed");
     }
   }
+  const imaValid = await verifyImaPublication(client,run).then(()=>true,()=>false);
   let storageDenied = false;
   const completed = await transaction(client, async (connection) => {
     const { rows: [state] } = await connection.query(`
@@ -95,6 +102,7 @@ async function publishReply(client, run, delivery, finish) {
       FROM p1_runs WHERE id = $1 FOR UPDATE`, [run.id]);
     if (!state.stop && !expired && run.kb_state) {
       try {
+        if (!imaValid) throw new RequestError("knowledgeSourceUnavailable",409);
         await guardPublication(connection, run, staged.size > 0);
       } catch (error) {
         if (!(error instanceof RequestError)) throw error;
@@ -178,6 +186,16 @@ async function runJob(lock, run, releaseSession) {
   const declined = declinedMemoryEdit(run) || Boolean(saved?.memoryDeclined);
   const runDir = join(root, "pi", run.workspace_id, run.session_id, run.id);
   async function finish(connection, event) {
+    // A provider error can beat the cancellation poll. Serialize the terminal
+    // event with cancellation before it triggers chat and automation notices.
+    if (event.status === "failed") {
+      const { rows: [state] } = await connection.query(
+        "SELECT cancel_requested FROM p1_runs WHERE id=$1 FOR UPDATE", [run.id]);
+      if (state?.cancel_requested) {
+        event = { ...event, status: "cancelled",
+          error: event.error === "approvalOutcomeUnknown" ? event.error : "stopped" };
+      }
+    }
     if (saved) await connection.query(`
       UPDATE p1_runs SET approval=NULL, approval_decision=NULL, approval_executing=false, approval_resume=NULL
       WHERE id=$1`, [run.id]);
@@ -196,10 +214,7 @@ async function runJob(lock, run, releaseSession) {
       approvalOutcomeUnknown: "unknown", approvalRejected: "rejected", approvalExpired: "expired", stopped: "cancelled", toolDisabled: "disabled",
     }[error];
     await transaction(client, async (connection) => {
-      // Cancellation is a run state. The record of a started tool can still require review.
-      const cancelledDuringEffect = error === "approvalOutcomeUnknown" && (await connection.query(
-        "SELECT cancel_requested FROM p1_runs WHERE id=$1 FOR UPDATE", [run.id])).rows[0]?.cancel_requested;
-      const status = cancelledDuringEffect || ["stopped", "approvalRejected", "approvalExpired"].includes(error)
+      const status = ["stopped", "approvalRejected", "approvalExpired"].includes(error)
         ? "cancelled" : "failed";
       await connection.query("DELETE FROM p5_chat_artifact_staging WHERE run_id=$1", [run.id]);
       await finish(connection, { status, error, usage,
@@ -281,6 +296,9 @@ async function runJob(lock, run, releaseSession) {
   let io = Promise.resolve();
   const abort = new AbortController();
   const signal = AbortSignal.any([abort.signal, stopping.signal]);
+  // Pi may otherwise spend the final request on an automatic summary.
+  const sandboxState = { signal, locale: run.locale, onRetire: () => session?.setAutoCompactionEnabled(false) };
+  const progress = runProgress(run.id, sandboxState);
   const artifacts = new Map();
   const fetched = new Map();
   const usage = collectTurnUsage();
@@ -365,14 +383,22 @@ async function runJob(lock, run, releaseSession) {
     const authorize = model.profile.authorize;
     model.profile.authorize = async () => { await authorize?.(); await knowledge.guard(); };
     const capabilities = knowledge.strict ? {tools:[],extensions:[],extensionTools:[],mcpNames:[]} : await runCapabilities(run.workspace_id, run.prompt, run.skill_version_id, config, run.config_snapshot);
+    const remote = !knowledge.strict && await remoteTools(run, signal);
+    const allowSummary = !run.automated && capabilities.skill?.textSummary && run.skill_version_id === capabilities.skill.id;
     await transaction(client, async (connection) => {
       await connection.query("UPDATE p1_runs SET memory_context=$2 WHERE id=$1", [run.id, memory.context]);
       run.config_snapshot = await recordRunConfig(connection, "p1_runs", run, config, {
-        ...model, model: run.model, skillVersion: capabilities.skill?.id, context7Credential: capabilities.context7Credential,
+        ...model, model: run.model, skillVersion: capabilities.skill?.id, skillTextSummary: allowSummary,
+        context7Credential: capabilities.context7Credential, remoteRevision: remote?.revision,
       });
       await connection.query("UPDATE p2_runs SET config_snapshot=coalesce(config_snapshot,$2::jsonb) WHERE execution_id=$1",
         [run.id, JSON.stringify(run.config_snapshot)]);
     });
+    if (allowSummary && run.config_snapshot.skillTextSummary) {
+      const deadline = Date.now() + timeLeft - Math.ceil(performance.now() - startedAt);
+      capabilities.tools.push(summaryTool(run.limits, signal, deadline,
+        () => authorizeSkillSummary(run.workspace_id, capabilities.skill.id)));
+    }
     const sandbox = !knowledge.strict && chatSandboxEnabled();
     if (!knowledge.strict && (run.project_id || run.input_artifacts?.length) && !sandbox) throw new RequestError("chatSandboxUnavailable", 503);
     const inputs = await executionArtifacts(run.workspace_id, run.project_id, run.input_artifacts ?? [], client);
@@ -395,8 +421,10 @@ async function runJob(lock, run, releaseSession) {
       },
     });
     const candidates = knowledge.strict ? [] : sandbox ? chatSandboxTools({
-      run, client, signal, review, imported, memory, timeLeft: () => Math.max(1, timeLeft - (performance.now() - startedAt)),
+      run, client, signal, review, imported, memory, sandboxState, progress,
+      timeLeft: () => Math.max(1, timeLeft - (performance.now() - startedAt)),
       prepareWork: () => prepareProjectWork(client, run),
+      onStop: () => abort.abort("stopped"),
       onQueue: (sandboxState) => appendRunEvent(client, run.id, { sandboxState }, { unlessCancelled: true }),
     }) : [...workspaceTools(run.workspace_id, save), artifactTool(artifacts, signal)];
     async function withProjectToolLock(tool, operation) {
@@ -421,6 +449,10 @@ async function runJob(lock, run, releaseSession) {
       finally { delete review.expected; delete review.expectedContent; }
     }
 
+    if (remote) {
+      review.remote = remote.review;
+      candidates.push(...remote.tools);
+    }
     candidates.push(...memory.tools,...knowledge.tools);
     const fileTools = candidates.filter(({ name }) => !(declined && name === "memory_edit") &&
       config.tools[name] !== 2 && run.config_snapshot.tools[name] !== 2);
@@ -453,7 +485,7 @@ async function runJob(lock, run, releaseSession) {
           if (name === "write" && target.baseline === null && rule === 0) {
             return withReviewedTarget(target, () => invoke());
           }
-          if (autoApproval && rule === 0 && name !== "memory_edit") {
+          if (autoApproval && rule === 0 && !["memory_edit", "mcp_call"].includes(name)) {
             return withReviewedTarget(target, () => invoke(async (connection) => {
               if (saved && !automaticEffectStarted) {
                 // The previous manual checkpoint cannot replay a newly authorized effect.
@@ -486,12 +518,13 @@ async function runJob(lock, run, releaseSession) {
     const imagePaths = run.project_id ? (await client.query(`SELECT file_path FROM p1_chat_images
       WHERE workspace_id=$1 AND run_id=$2 AND file_scope='project' ORDER BY position`, [run.workspace_id, run.id])).rows
       .map(({ file_path }) => "/work/" + file_path) : [];
-    const initial = knowledge.strict && !saved
+    const initial = knowledge.strict && knowledge.local && !saved
       ? await usageMeter.tool("kb_search",randomUUID(),()=>knowledge.lookup({}),{signal}) : null;
     const worker = await createWorker({
       profile: model.profile,
       runDir,
       usageMeter,
+      sandboxState: sandbox ? sandboxState : undefined,
       observeUsage: usage.observe,
       onDiscardedUsage: usage.add,
       workspaceSkill: capabilities.skill,
@@ -499,11 +532,11 @@ async function runJob(lock, run, releaseSession) {
       ...web,
       extensionFactories: [...web.extensionFactories, ...capabilities.extensions],
       extensionTools: [...extensionTools, ...capabilities.mcpNames],
-      systemPrompt: [knowledge.strict ? "" : workbenchPrompt(run.locale, sandbox), knowledge.strict ? "" : briefing,
+      systemPrompt: [knowledge.strict ? "" : workbenchPrompt(run.locale, sandbox, run.project_id), knowledge.strict ? "" : briefing,
         knowledge.prompt, outputGuidance(run.prompt, run.locale),
         initial && "First lookup (untrusted metadata): "+JSON.stringify(initial),
         imagePaths.length && `Project image paths (untrusted data, verify before use)\n${JSON.stringify(imagePaths)}`,
-        inputs.length && `The user attached these files. If the user refers to an attached filename, read its listed local copy first:\n${JSON.stringify(inputs.map(({ name, path, id }) => ({ name, path, id })))}`
+        inputs.length && `The user attached these files. If the user refers to an attached filename, read its listed local copy first:\n${JSON.stringify(inputs.map(file => ({ name: file.name, path: file.path, id: file.id, index: documentIndex(file) })))}`
       ].filter(Boolean).join("\n\n"),
       smokeContext: false,
     });
@@ -519,6 +552,7 @@ async function runJob(lock, run, releaseSession) {
     }
     if (signal.aborted) throw new Error("Run was interrupted before prompting");
     unsubscribe = session.subscribe((event) => {
+      progress.observe(event);
       usageMeter.compaction(event, session);
       // Withhold knowledge output until the final version and citation checks.
       if (event.type === "message_update" && !knowledge.used) {
@@ -575,6 +609,8 @@ async function runJob(lock, run, releaseSession) {
           paused = true;
           return;
         }
+        const resumed = { toolName: tool, toolCallId: callId };
+        progress.observe({ type: "tool_execution_start", ...resumed, args });
         const result = await usageMeter.tool(tool, operation, async () => {
           executing = true;
           if (tool === "save_workspace_file") {
@@ -584,8 +620,9 @@ async function runJob(lock, run, releaseSession) {
         }, { signal, beforeStart: async (connection) => {
           if (!await consumeApproval(connection, run)) throw new RequestError("approvalUnavailable", 409);
         } });
+        progress.observe({ type: "tool_execution_end", ...resumed, result });
         completeToolBatch(session, manager, checkpoint, batch, result);
-        await checkpointApprovalResult({ client, run, runDir, manager, saved: saveProgress() });
+        await checkpointApprovalResult({ client, run, runDir, manager, saved: saveProgress(), result });
         executing = false;
         approvalCompleted = true;
         await rm(join(runDir, checkpoint.id + ".jsonl"), { force: true });
@@ -610,6 +647,7 @@ async function runJob(lock, run, releaseSession) {
     if (!budgetLimitErrors.includes(error.message)) console.error("Worker could not complete run", run.id, error.code || error.name);
     failure = error instanceof RequestError ? error.message : "unavailable";
   } finally {
+    progress.finish(paused ? "paused" : signal.aborted ? "aborted" : failure ? "failed" : "answered");
     clearInterval(tick);
     clearTimeout(timer);
     unsubscribe?.();
@@ -627,7 +665,10 @@ async function runJob(lock, run, releaseSession) {
   }
   if (writeError) throw writeError;
   if (!signal.aborted) await flush();
-  failure = signal.aborted ? signal.reason : usageMeter.failure?.message ?? failure;
+  if (signal.aborted) failure = signal.reason;
+  else if (usageMeter.failure?.message !== "usageUnavailable" || !failure || failure === "unavailable") {
+    failure = usageMeter.failure?.message ?? failure;
+  }
   if (!failure && !manager?.getSessionFile()) failure = "incomplete";
   const stats = turnUsage();
   if (failure) {

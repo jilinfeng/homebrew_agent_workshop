@@ -46,27 +46,31 @@ export async function configureContext7(workspaceId, input) {
   return { enabled, hasCredential: Boolean((await getConnection(workspaceId)).credential), tools: context7Tools };
 }
 
-function transport(credential, allowed) {
+export function mcpTransport(url, credential, send) {
   return new StreamableHttpTransport({
-    url: endpoint,
+    url,
     headers: credential ? { Authorization: `Bearer ${credential}` } : {},
     openGetStream: false,
     maxMessageBytes: 512000,
-    fetch: async (url, options) => {
-      if (allowed && !await allowed()) throw new RequestError("connectionDisabled", 409);
-      try {
-        const response = await fetch(url, { ...options, redirect: "error" });
-        if (allowed && options?.method === "POST") {
-          await observeConnector(database(), "context7", response.ok);
-        }
-        return response;
-      } catch (error) {
-        if (allowed && options?.method === "POST" && !options?.signal?.aborted) {
-          await observeConnector(database(), "context7", false);
-        }
-        throw error;
+    fetch: send,
+  });
+}
+
+function transport(credential, allowed) {
+  return mcpTransport(endpoint, credential, async (url, options) => {
+    if (allowed && !await allowed()) throw new RequestError("connectionDisabled", 409);
+    try {
+      const response = await fetch(url, { ...options, redirect: "error" });
+      if (allowed && options?.method === "POST") {
+        await observeConnector(database(), "context7", response.ok);
       }
-    },
+      return response;
+    } catch (error) {
+      if (allowed && options?.method === "POST" && !options?.signal?.aborted) {
+        await observeConnector(database(), "context7", false);
+      }
+      throw error;
+    }
   });
 }
 

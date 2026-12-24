@@ -19,6 +19,7 @@ import { testToolApprovals } from "./verify-tool-approvals.mjs";
 import { testProjects } from "./verify-p5-projects.mjs";
 import { testAdmin } from "./verify-admin.mjs";
 import { testConfiguration } from "./verify-configuration.mjs";
+import { verifySkillHub } from "./verify-skillhub.mjs";
 import { testUsage } from "./verify-usage.mjs";
 import { testNotifications } from "./verify-notifications.mjs";
 
@@ -35,7 +36,7 @@ const api = "/api/workbench";
 const automations = "/api/automations";
 const sessions = new Map();
 const httpTimeout = process.env.P5_TEST_REAL_SANDBOX === "1" ? 45000 : 15000;
-const settleTimeout = process.env.P5_TEST_REAL_SANDBOX === "1" ? 120000 : 30000;
+const settleTimeout = process.env.P5_TEST_REAL_SANDBOX === "1" || process.env.P5_PARSER_CONTAINER ? 120000 : 30000;
 
 async function http(path, { account, data, body, method, expect = 200, headers: extra } = {}) {
   const headers = { ...extra };
@@ -239,8 +240,29 @@ for (const account of ["owner-a", "owner-b", "fresh"]) {
   assert.ok(cookie, "Expected an HTTP session cookie");
   sessions.set(account, cookie);
 }
+const chatRun = (run, options) => json(`${api}/chats/${run.id}`, options).then((chat) =>
+  chat.runs.find(({ id }) => id === run.runId));
 const ownerA = { account: "owner-a", workspace: a.workspaceId };
 const ownerB = { account: "owner-b", workspace: b.workspaceId };
+
+if (process.env.P5_EXCEL_TEST === "1" || process.env.P5_HUB_TEST === "1") {
+  const { verifyExcel } = await import("./verify-excel.mjs");
+  const worker = spawn(process.execPath, ["--import", "./scripts/mcp-fixture.mjs", "src/orchestrator/run-worker.js"], { stdio: "inherit",
+    env: { ...process.env, PGUSER: "workbench_worker", PGPASSWORD: WORKBENCH_WORKER_DB_PASSWORD } });
+  try {
+    const context = { http, json, chat, eventually, ownerA, ownerB, cookie: sessions.get(ownerA.account) };
+    if (process.env.P5_HUB_TEST === "1") {
+      await verifySkillHub({ ...context, chatRun });
+      const { verifyRemote } = await import("./verify-remote-mcp.mjs");
+      await verifyRemote({ ...context, chatRun });
+    } else {
+      await verifyExcel(context);
+    }
+  } finally {
+    if (worker.exitCode === null && worker.kill()) await once(worker, "exit");
+  }
+  process.exit(0);
+}
 
 await http("/api/workspace", { expect: 401 });
 const initialized = await Promise.all(Array.from({ length: 4 }, () => json("/api/workspace", { account: "fresh" })));
@@ -349,12 +371,10 @@ const { id: cronId } = await json(`${automations}/tasks`, {
 });
 
 const workerEnv = { ...process.env, PGUSER: "workbench_worker", PGPASSWORD: WORKBENCH_WORKER_DB_PASSWORD };
-const startWorker = () => spawn(process.execPath, ["--import", "./scripts/p5-feishu-fetch.mjs",
+const startWorker = () => spawn(process.execPath, ["--import", "./scripts/p5-feishu-fetch.mjs", "--import", "./scripts/mcp-fixture.mjs",
   "src/orchestrator/run-worker.js"], { stdio: "inherit", env: workerEnv });
 let worker = startWorker();
 try {
-  const chatRun = (run, options) => json(`${api}/chats/${run.id}`, options).then((chat) =>
-    chat.runs.find(({ id }) => id === run.runId));
   await eventually(() => chatRun(checkoutB, ownerB), ({ status }) => status === "completed");
   const dispatch = spawn(process.execPath, ["--input-type=module", "-e", `
     import { rawDatabase } from "./src/database/client.js";
@@ -487,6 +507,11 @@ try {
     headers: { cookie: [sessions.get("owner-a"), sessions.get("ops")].join("; ") },
   });
   assert.equal(adminConnector.manageUrl, `/admin/configuration?workspace=${a.workspaceId}&tab=mcp`);
+  await verifySkillHub({ http, json, ownerA, ownerB, chat, chatRun, eventually, cookie: sessions.get(ownerA.account) });
+  if (process.env.P5_CHAT_SANDBOX !== "1") {
+    const { verifyRemote } = await import("./verify-remote-mcp.mjs");
+    await verifyRemote({ http, json, chat, chatRun, eventually, ownerA, ownerB });
+  }
   await testConfiguration({ http, json, chat, chatRun, eventually, a, b, ownerA, ownerB });
   await testUsage({ http, json, chat, chatRun, eventually, a, b, ownerA, ownerB, scriptRun: runB.id });
   await evaluate("resourceRecovery", (onEvaluationRun) => testResources({

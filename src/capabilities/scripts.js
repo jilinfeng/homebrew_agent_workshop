@@ -1,3 +1,4 @@
+import { Type } from "typebox";
 import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
 import { open, rename, unlink, writeFile } from "node:fs/promises";
@@ -67,13 +68,40 @@ export async function draftScript(run, signal, deadline) {
   } catch {
     throw new ScriptError("scriptInputUnavailable");
   }
+  return runSummary(text, run.limits, signal, deadline);
+}
+
+// This tool accepts literal text only. The Skill cannot name a program or access a file.
+export function summaryTool(limits, signal, deadline, authorize) {
+  return {
+    name: "skill_text_summary", label: "Text statistics",
+    description: "Count lines, Unicode characters and UTF-8 bytes in the supplied literal text with the registered offline text-summary script. Use only for requested statistics.",
+    parameters: Type.Object({ text: Type.String({ minLength: 1, maxLength: 12000 }) }, { additionalProperties: false }),
+    async execute(_id, args, toolSignal) {
+      const active = toolSignal ? AbortSignal.any([signal, toolSignal]) : signal;
+      if (typeof args?.text !== "string" || !args.text || args.text.length > 12000 || Object.keys(args).length !== 1)
+        throw new RequestError("invalidSkill", 400);
+      active.throwIfAborted();
+      await authorize();
+      if (!(await scriptSettings()).includes(script)) throw new ScriptError("scriptUnavailable");
+      const { artifacts } = await runSummary(args.text, limits, active, deadline);
+      const [report] = artifacts;
+      if (artifacts.length !== 1 || report?.name !== "text-summary.md" || typeof report.content !== "string" ||
+          report.content.length > 512) throw new ScriptError("scriptFailed");
+      return { content: [{ type: "text", text: report.content }] };
+    },
+  };
+}
+
+async function runSummary(text, limits, signal, deadline) {
+  const spool = process.env.P3_SANDBOX_SPOOL;
   signal.throwIfAborted();
   const token = randomUUID();
   const request = join(spool, "requests", `${token}.json`);
   const response = join(spool, "responses", `${token}.json`);
   const temporary = `${request}.tmp`;
   const expiresAt = Date.now() + runWindow;
-  const { cpuMillis, memoryMiB, pids } = run.limits;
+  const { cpuMillis, memoryMiB, pids } = limits;
   try {
     await writeFile(temporary, JSON.stringify({ protocol: runnerProtocol, script, expiresAt, text,
       limits: { cpuMillis, memoryMiB, pids }, deadline }), { flag: "wx", mode: 0o600 });

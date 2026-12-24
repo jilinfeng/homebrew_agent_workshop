@@ -255,6 +255,26 @@ try {
       if (!applied.has("context-tools.sql")) {
         await applyMigration(client, "context-tools.sql", "./migrations/context-tools.sql");
       }
+      if (!applied.has("storage-inventory.sql")) {
+        await applyMigration(client, "storage-inventory.sql", "./migrations/storage-inventory.sql");
+      }
+      if (!applied.has("storage-cleanup.sql")) {
+        await applyMigration(client, "storage-cleanup.sql", "./migrations/storage-cleanup.sql");
+      }
+      if (!applied.has("ima.sql")) await applyMigration(client, "ima.sql", "./migrations/ima.sql");
+      if (!applied.has("chat-sandbox-limits.sql")) await applyMigration(client, "chat-sandbox-limits.sql", "./migrations/chat-sandbox-limits.sql");
+      if (!applied.has("telegram.sql")) await applyMigration(client, "telegram.sql", "./migrations/telegram.sql");
+      if (!applied.has("automation-deferred-retries.sql")) {
+        await applyMigration(client, "automation-deferred-retries.sql", "./migrations/automation-deferred-retries.sql");
+      }
+      if (!applied.has("context-settlement-failure.sql")) {
+        await applyMigration(client, "context-settlement-failure.sql", "./migrations/context-settlement-failure.sql");
+      }
+      if (!applied.has("excel-artifacts.sql")) await applyMigration(client, "excel-artifacts.sql", "./migrations/excel-artifacts.sql");
+      if (!applied.has("document-artifacts.sql")) await applyMigration(client, "document-artifacts.sql", "./migrations/document-artifacts.sql");
+      if (!applied.has("skillhub.sql")) await applyMigration(client, "skillhub.sql", "./migrations/skillhub.sql");
+      if (!applied.has("skill-use.sql")) await applyMigration(client, "skill-use.sql", "./migrations/skill-use.sql");
+      if (!applied.has("remote-mcp.sql")) await applyMigration(client, "remote-mcp.sql", "./migrations/remote-mcp.sql");
       // PgBoss keeps queue metadata separate from tenant data. Only Worker consumes jobs.
       await client.query(`
         GRANT USAGE ON SCHEMA pgboss TO workbench_web, workbench_worker;

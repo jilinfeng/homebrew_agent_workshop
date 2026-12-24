@@ -174,8 +174,8 @@ export async function testChatSandbox({ http, json, chat, chatRun, eventually, o
 
   const project = await json("/api/projects", { ...ownerA, data: { name: "Versioned output" }, expect: 201 });
   const versions = await scenario(ownerA, "a", [
-    step("bash", { command: "if failure=$(dd if=/dev/zero of=/output/fill bs=1M count=8 2>&1); then exit 1; fi; [[ $failure == *'No space left on device'* ]] && test -s /output/fill && rm /output/fill && printf 'byte limit'" }, "byte limit"),
-    step("bash", { command: "for ((n=0;n<120;n++)); do if ! ( : > /output/inode-$n ) 2>/dev/null; then break; fi; done; rm -f /output/inode-* && (( n > 16 && n < 120 )) && printf 'inode limit'" }, "inode limit"),
+    step("bash", { command: "if failure=$(dd if=/dev/zero of=/output/fill bs=1M count=130 2>&1); then exit 1; fi; [[ $failure == *'No space left on device'* ]] && test -s /output/fill && rm /output/fill && printf 'byte limit'" }, "byte limit"),
+    step("bash", { command: "for ((n=0;n<4200;n++)); do if ! : > /output/inode-$n; then break; fi; done; rm -f /output/inode-* && (( n > 3800 && n < 4096 )) && printf 'inode limit'" }, "inode limit"),
     step("bash", { command: "printf 'regular text' > /output/original.txt && ln /output/original.txt /output/hard.txt && ln -s original.txt /output/link.txt" }, '"exitCode":0'),
     step("publish_artifact", { path: "/output/hard.txt", name: "hard.txt" }, "not a supported text file"),
     step("publish_artifact", { path: "/output/link.txt", name: "link.txt" }, "Sandbox file operation failed"),
@@ -207,10 +207,12 @@ export async function testChatSandbox({ http, json, chat, chatRun, eventually, o
   assert.equal(cancelled.error, "approvalOutcomeUnknown");
   assert.equal(cancelled.approvalRecords.at(-1).outcome, "unknown");
   await eventually(() => stat("/proc/" + cancelPid).catch(() => null), (entry) => !entry);
+  await finish(await scenario(ownerB, "b", [
+    step("bash", { command: "sleep 10" }, '"exitCode":0'),
+  ]), ownerB);
   const timed = await scenario(ownerB, "b", [
     step("bash", { command: "sleep 60" }, '"timedOut":true'),
-    step("read", { name: "probe.txt" }, "chatSandboxUnavailable"),
-  ]);
+  ], { finalWithoutTools: true });
   const timeoutPid = await eventually(() => childPid(timed), Boolean);
   await finish(timed, ownerB);
   await eventually(() => stat("/proc/" + timeoutPid).catch(() => null), (entry) => !entry);

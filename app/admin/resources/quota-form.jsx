@@ -42,6 +42,7 @@ export function QuotaForm({ workspace, policy }) {
   return <section className="admin-panel admin-usage-budget">
     <h2>{workspace ? "工作区覆盖值" : "平台默认值"}</h2>
     <p>{workspace ? "留空继承平台默认值。" : "清空已修改的值可恢复内置默认值。全局排队和工作区存储默认不设上限。"}</p>
+    <p>临时容量、inode 数和单条 Bash 时长仅用于聊天。inode 数按文件系统分组向下取整。定时任务未覆盖时使用 256 MiB 内存和 64 个进程及线程。</p>
     <form method="post" onSubmit={save}>
       <fieldset className="admin-usage-budget-fields" disabled={busy}>
         {fields.map(([key, label, min, max]) => <label key={key}>{label}

@@ -5,12 +5,13 @@ import json
 import resource
 import subprocess
 import sys
+from copy import copy
 from functools import cache
 from io import BytesIO
 from pathlib import Path
-from zipfile import ZipFile
+from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile
 
-from defusedxml.ElementTree import fromstring
+from defusedxml.ElementTree import DefusedXMLParser
 from PIL import Image
 
 Image.MAX_IMAGE_PIXELS = 12000000
@@ -19,9 +20,16 @@ images = []
 coverage = {"missing": [], "ocr": [], "uncertain": []}
 characters = 0
 image_bytes = 0
+MAX_EXPANDED = 96 << 20
+CHUNK = 64 << 10
 
 
 def limits():
+    # Leave headroom for the server and tmpfs inside the 1536 MiB cgroup.
+    resource.setrlimit(resource.RLIMIT_AS, (1200 << 20, 1200 << 20))
+    # NPROC counts all threads with the same host UID. The cgroup enforces
+    # the tighter limit of 96 for this container alone.
+    resource.setrlimit(resource.RLIMIT_NPROC, (1024, 1024))
     resource.setrlimit(resource.RLIMIT_CPU, (45, 50))
     resource.setrlimit(resource.RLIMIT_FSIZE, (32 << 20, 32 << 20))
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
@@ -32,12 +40,37 @@ class Limit(Exception):
     pass
 
 
+class CheckXML:
+    """Validate XML incrementally without building a second document tree."""
+
+    def __init__(self, relationships):
+        self.relationships = relationships
+
+    def start(self, tag, attributes):
+        if (
+            self.relationships
+            and attributes.get("TargetMode", "").lower() == "external"
+            and not attributes.get("Type", "").endswith("/hyperlink")
+        ):
+            raise ValueError()
+
+    def end(self, tag):
+        pass
+
+    def data(self, text):
+        pass
+
+    def close(self):
+        pass
+
+
 def preflight(path):
     with ZipFile(path) as z:
         entries = z.infolist()
-        if len(entries) > 4000 or sum(f.file_size for f in entries) > 96 << 20:
+        if len(entries) > 4000 or sum(f.file_size for f in entries) > MAX_EXPANDED:
             raise Limit()
         names = set()
+        total = 0
         for f in entries:
             name = f.filename.lower()
             if (
@@ -46,22 +79,35 @@ def preflight(path):
                 or ".." in name.split("/")
                 or "\\" in name
                 or f.flag_bits & 1
+                or f.compress_type not in (ZIP_STORED, ZIP_DEFLATED)
                 or "vbaproject" in name
                 or "/embeddings/" in name
                 or "/activex/" in name
             ):
                 raise ValueError()
             names.add(name)
+            parser = None
             if name.endswith((".xml", ".rels")):
-                root = fromstring(z.read(f), forbid_dtd=True)
-                if name.endswith(".rels"):
-                    for link in root:
-                        if link.get(
-                            "TargetMode", ""
-                        ).lower() == "external" and not link.get("Type", "").endswith(
-                            "/hyperlink"
-                        ):
-                            raise ValueError()
+                parser = DefusedXMLParser(
+                    target=CheckXML(name.endswith(".rels")), forbid_dtd=True
+                )
+            # ZipExtFile normally truncates at the declared size. Probe one
+            # byte further so a short declaration cannot hide excess output.
+            probe = copy(f)
+            probe.file_size += 1
+            size = 0
+            with z.open(probe) as stream:
+                while chunk := stream.read(CHUNK):
+                    size += len(chunk)
+                    total += len(chunk)
+                    if size > f.file_size or total > MAX_EXPANDED:
+                        raise Limit()
+                    if parser:
+                        parser.feed(chunk)
+            if size != f.file_size:
+                raise ValueError()
+            if parser:
+                parser.close()
 
 
 def add(body, heading, kind, **location):
@@ -251,7 +297,6 @@ def parse(path):
 if __name__ == "__main__":
     limits()
     try:
-        result = parse(Path(sys.argv[1]))
-    except (Limit, subprocess.TimeoutExpired):
-        result = {"error": "parserLimit"}
-    print(json.dumps(result, ensure_ascii=False))
+        print(json.dumps(parse(Path(sys.argv[1])), ensure_ascii=False))
+    except (Limit, MemoryError, subprocess.TimeoutExpired):
+        print('{"error":"parserLimit"}')

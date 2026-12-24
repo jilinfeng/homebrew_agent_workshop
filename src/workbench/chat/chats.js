@@ -1,3 +1,5 @@
+import { captureIma } from "../../knowledge/ima.js";
+import { memoryEndpoint } from "../../capabilities/memory-settings.js";
 import { captureScope } from "../../knowledge/scope.js";
 import { queueErrors, queueLimit, recordResourceDenial } from "../../resources/limits.js";
 import { database, transaction } from "../../database/client.js";
@@ -92,7 +94,7 @@ export async function chatHistory(workspaceId, id) {
 }
 
 export async function createRun(workspaceId, { id, runId, model, locale, prompt, skillVersionId, thinkingLevel,
-  temporary, knowledge, projectId = null, workDir, artifactIds, approvalMode = defaultApprovalMode, images = [] }) {
+  temporary, knowledge, externalKnowledge, projectId = null, workDir, artifactIds, approvalMode = defaultApprovalMode, images = [] }) {
   if (temporary !== undefined && typeof temporary !== "boolean") throw new RequestError("invalidMessage", 400);
   if (!approvalModes.includes(approvalMode)) throw new RequestError("invalidApprovalMode", 400);
   const reference = images[0]?.source?.path;
@@ -127,7 +129,11 @@ export async function createRun(workspaceId, { id, runId, model, locale, prompt,
       if (bindings[model] !== true) throw new RequestError("modelCredentialUnavailable", 503);
     }
     const skill = await checkedSkillVersion(client, workspaceId, skillVersionId, config);
-    const scope = await captureScope(client,workspaceId,session,model,knowledge);
+    let scope = await captureScope(client,workspaceId,session,model,knowledge);
+    if (externalKnowledge != null) {
+      const ima = await captureIma(client,workspaceId,session,model,externalKnowledge);
+      scope = { ...scope, mode:"only", model, endpoint:memoryEndpoint(model), sources:scope?.sources ?? [], ima };
+    }
     if (scope?.mode==="only" && (images.length || options.artifactIds.length || skill))
       throw new RequestError("knowledgeOnlyInput",400);
     const denied = await queueLimit(client);

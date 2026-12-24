@@ -96,11 +96,11 @@ async function RunDetail({ session, workspace, run }) {
       ].map(([label, value]) => <div key={label}><dt>{label}</dt><dd className="admin-id">{value ?? "—"}</dd></div>)}
     </dl>}
     {notifications.length > 0 && <section aria-label="通知投递">
-      <h3>飞书通知投递</h3>
+      <h3>通知投递</h3>
       <table className="admin-table">
         <thead><tr><th scope="col">事件</th><th scope="col">状态 / 尝试次数</th><th scope="col">投递目标版本</th></tr></thead>
         <tbody>{notifications.map((notice) => <tr key={notice.id}>
-          <td>{deliveryEvent[notice.event_type]}<span className="admin-cell-note admin-id">{notice.event_id}</span></td>
+          <td>{notice.channel === "telegram" ? "Telegram" : "飞书"} · {deliveryEvent[notice.event_type]}<span className="admin-cell-note admin-id">{notice.event_id}</span></td>
           <td>{deliveryStatus[notice.status]} · {notice.attempts}<span className="admin-cell-note">{notice.result_code ?? ""}</span></td>
           <td className="admin-id">{notice.destination_revision}</td>
         </tr>)}</tbody>

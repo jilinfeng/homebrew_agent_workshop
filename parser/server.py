@@ -2,7 +2,9 @@
 
 import json
 import os
+import select
 import signal
+import time
 import socketserver
 import subprocess
 import sys
@@ -34,6 +36,8 @@ class Parser(socketserver.StreamRequestHandler):
                     "TMPDIR": temp,
                     "OMP_NUM_THREADS": "2",
                     "OPENBLAS_NUM_THREADS": "1",
+                    # Bound glibc per-thread arenas so OCR startup fits RLIMIT_AS on multi-core hosts.
+                    "MALLOC_ARENA_MAX": "2",
                     "LANG": "C.UTF-8",
                 }
                 with subprocess.Popen(
@@ -52,9 +56,21 @@ class Parser(socketserver.StreamRequestHandler):
                     env=env,
                 ) as child:
                     try:
-                        child.wait(60)
-                    except subprocess.TimeoutExpired:
-                        return {"error": "parserLimit"}
+                        # POLLHUP on the Unix socket distinguishes a disconnected
+                        # Worker from one that only finished sending its input.
+                        clients = select.poll()
+                        clients.register(self.connection, select.POLLHUP | select.POLLERR)
+                        deadline = time.monotonic() + 60
+                        while child.poll() is None:
+                            if clients.poll(0):
+                                return {"error": "cancelled"}
+                            remaining = deadline - time.monotonic()
+                            if remaining <= 0:
+                                return {"error": "parserLimit"}
+                            try:
+                                child.wait(min(0.15, remaining))
+                            except subprocess.TimeoutExpired:
+                                continue
                     finally:
                         try:
                             os.killpg(child.pid, signal.SIGKILL)

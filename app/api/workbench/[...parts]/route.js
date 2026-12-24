@@ -1,3 +1,4 @@
+import { storageDetail } from "../../../../src/resources/inventory.js";
 import { createHash } from "node:crypto";
 import { imageFileName } from "../../../../src/workbench/chat/image-limits.js";
 import { readChatImage } from "../../../../src/workbench/chat/images.js";
@@ -12,6 +13,10 @@ export const runtime = "nodejs";
 
 export const GET = workbenchHandler(async (request, workspaceId, { parts }) => {
   const [resource, id, action] = parts;
+  if (resource === "storage" && parts.length === 1) {
+    if (new URL(request.url).search) throw new RequestError("invalidFilter", 400);
+    return json(await storageDetail(workspaceId));
+  }
   if (resource === "chats" && parts.length === 1) {
     const query = new URL(request.url).searchParams.get("q")?.trim() || "";
     if (query.length > 200) throw new RequestError("invalidMessage", 400);
@@ -48,7 +53,7 @@ export const GET = workbenchHandler(async (request, workspaceId, { parts }) => {
   if (resource === "files" && parts.length === 1) {
     const params = new URL(request.url).searchParams;
     const name = params.get("name");
-    if (name === null) return json(await listFiles(workspaceId, { uploads: !params.has("text") }));
+    if (name === null) return json(await listFiles(workspaceId, { uploads: !params.has("text"), sizes: params.has("sizes") }));
     const bytes = await downloadWorkspaceFile(workspaceId, name);
     return new Response(bytes, {
       headers: {

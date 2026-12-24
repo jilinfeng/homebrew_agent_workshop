@@ -1,3 +1,4 @@
+import { retentionSettings, previewCleanup, queueCleanup } from "../../../../src/admin/retention.js";
 import { createEvaluationJob, evaluationJobs, stopEvaluationJob } from "../../../../src/admin/evaluation-jobs.js";
 import { startEvaluation } from "../../../../src/admin/start-evaluation.js";
 import { memoryTrialDiagnostics, memoryTrials, requestMemoryTrial } from "../../../../src/admin/memory-trials.js";
@@ -49,6 +50,7 @@ export const GET = adminHandler(async (request, session, parts) => {
     if (parts.length === 2 && parts[1] === "budget") return usageBudget(session, filters.workspace);
   }
   const filters = adminFilters(params);
+  if (parts.join("/") === "resources/retention") return retentionSettings(session, filters.workspace);
   if (parts.length === 1 && parts[0] === "resources") return resourceQuotas(session, filters.workspace);
   if (parts.length === 1 && parts[0] === "configuration") return configurationState(session, filters.workspace);
   if (parts.length === 1 && parts[0] === "audit") return listAudit(session, filters);
@@ -93,6 +95,12 @@ export const POST = adminHandler(async (request, session, parts) => {
     const filters = usageFilters(new URL(request.url).searchParams);
     return saveUsageBudget(session, filters.workspace, await requestJson(request, 4096));
   }
+  if (resource === "resources" && parts.length === 2) {
+    const input = await requestJson(request,4096);
+    if (workspace === "retention" && input) return retentionSettings(session,null,input);
+    if (workspace === "preview") return previewCleanup(session,input);
+    if (workspace === "cleanup") return queueCleanup(session,input);
+  }
   if (resource === "resources" && parts.length === 1) {
     const { workspace: target } = adminFilters(new URL(request.url).searchParams);
     return saveResourceQuotas(session, target, await requestJson(request, 4096));
@@ -103,7 +111,7 @@ export const POST = adminHandler(async (request, session, parts) => {
   }
   if (resource === "workspaces" && collection === "credentials") {
     const target = checkedId(workspace);
-    if (parts.length === 5 && action === "test") return testCredential(session, target, run);
+    if (parts.length === 5 && action === "test") return testCredential(session, target, run, await requestJson(request, 1024));
     if (parts.length === 4) return changeCredential(session, target, run, await requestJson(request, 8192));
   }
   if (parts.length === 3 && resource === "workspaces" && collection === "tool-policy") {

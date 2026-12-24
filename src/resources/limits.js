@@ -10,12 +10,15 @@ export const resourceLimits = [
   ["cpuMillis", "沙箱 CPU（毫核）", 100, 8000],
   ["memoryMiB", "沙箱内存（MiB）", 64, 8192],
   ["pids", "沙箱进程及线程数", 16, 1024],
+  ["tmpMiB", "沙箱临时容量（MiB）", 4, 512],
+  ["tmpInodes", "沙箱临时 inode 数", 64, 8192],
+  ["bashSeconds", "单条 Bash 命令（秒）", 1, 300],
   ["storageBytes", "工作区文件和产物（字节）", 0, 1099511627776],
 ];
 export const globalResource = (key) => key.startsWith("global");
 
 export const queueErrors = ["resourceWorkspaceQueueFull", "resourceGlobalQueueFull"];
-export const storageAndSandboxErrors = ["resourceStorageFull", "resourceSandboxStorageFull", "resourceMemoryFull", "resourcePidsFull"];
+export const storageAndSandboxErrors = ["resourceStorageFull", "resourceSandboxInodesFull", "resourceSandboxStorageFull", "resourceMemoryFull", "resourcePidsFull"];
 
 export async function recordResourceDenial(client, kind, id, reason) {
   await client.query("SELECT workbench_scope.record_resource_denial($1,$2,$3)", [kind, id, reason])

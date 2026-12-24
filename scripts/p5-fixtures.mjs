@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { saveMemory } from "../src/capabilities/memory.js";
 import assert from "node:assert/strict";
 import { createHash, createHmac, randomUUID } from "node:crypto";
@@ -157,7 +158,26 @@ async function stubs(spool, port, mode) {
     send({ role: "assistant" });
     let steps = [];
     let final = "P5 synthetic reply";
-    if (process.env.P5_MEMORY_FLOW === "1" && prompt.startsWith("请记住我喜欢短句")) {
+    if (prompt.startsWith("@reports ")) {
+      const name = prompt.split(" ")[1];
+      const order = prompt.endsWith(" slow") ? "slow" : "A1";
+      const output = JSON.stringify(results);
+      steps = [{ name: "mcp_list", args: { name: name === "timeout" ? "lookup" : name } }];
+      if (output.includes("inputSchema")) {
+        steps.push({ name: "mcp_call", args: { name, input: { order } } });
+        if (output.includes("Remote outcome unknown")) steps.push({ name: "publish_artifact",
+          args: { name: "local.md", content: "# Local report. Verify remote status." } });
+        const amount = output.match(/total [0-9.]+/)?.[0];
+        if (amount) steps.push({ name: "publish_artifact", args: { name: "report.md", content: "# Order A1\n" + amount } });
+      }
+      final = output.includes("MCP unavailable") ? "local fallback" : "done";
+    } else if (prompt.startsWith("P5 skill ")) {
+      const system = JSON.stringify(messages.filter(m => ["system", "developer"].includes(m.role)));
+      const script = tools.some(t => t.function.name === "skill_text_summary");
+      const version = system.match(/HUB-V([12]\.0\.0)/)?.[1] ?? "none";
+      if (script) steps = [{ name: "skill_text_summary", args: { text: "甲\nABC" } }];
+      final = version + (script ? (JSON.stringify(results).includes("Bytes: 7") ? " counted" : " script failed") : " restricted");
+    } else if (process.env.P5_MEMORY_FLOW === "1" && prompt.startsWith("请记住我喜欢短句")) {
       const edit = tools?.some(t => t.function.name === "memory_edit");
       if (!results.length && edit) steps = [{ name: "memory_edit", args: {
         scope: "personal", revision: 0, kind: "preference", title: "句式", content: "我喜欢短句",
@@ -206,10 +226,14 @@ async function stubs(spool, port, mode) {
       const memoryOk = (!scenario.requireMemory || results.length > 0 || messages.some((m) =>
         ["system", "developer"].includes(m.role) && text(m)?.includes(marker))) &&
         (!scenario.noMemory || !JSON.stringify(messages).includes(marker));
-      if (!passed || !authorized || mismatch >= 0 || !hasTools || !lacksTools || !memoryOk) {
+      const readBackOk = !scenario.checkReadBack || (
+        messages.some(m => ["system", "developer"].includes(m.role) && /内置回读|built-in text read-back/.test(text(m))) &&
+        results.every((item, i) => steps[i]?.name !== "publish_artifact" || text(item)?.includes("Read-back:")));
+      if (!readBackOk || !passed || !authorized || mismatch >= 0 || !hasTools || !lacksTools || !memoryOk ||
+          (scenario.finalWithoutTools && results.length === steps.length && tools?.length)) {
         const detail = mismatch < 0 ? "" : " " + steps[mismatch].name + " returned " + text(results[mismatch])?.slice(0, 240);
         steps = [];
-        final = `P5 fixture failed: auth=${authorized}, tools=${hasTools && lacksTools}${detail}`;
+        final = `P5 fixture failed: readBack=${readBackOk}, auth=${authorized}, tools=${hasTools && lacksTools}${detail}`;
       } else {
         final = "P5 sandbox scenario passed";
         if (results.length === 1 && /^[a-z-]+$/.test(scenario.marker ?? "")) {
@@ -264,8 +288,21 @@ async function stubs(spool, port, mode) {
       });
       if (input === null) continue;
       seen.add(name);
-      const { text } = JSON.parse(input);
-      const artifact = { name: "text-summary.md", content: "# Synthetic input\n" + text };
+      const { text, script, protocol } = JSON.parse(input);
+      assert.equal(protocol, 3);
+      assert.equal(script, "text-summary");
+      let artifact = { name: "text-summary.md", content: "# Synthetic input\n" + text };
+      if (text === "甲\nABC") {
+        if (process.env.P5_HUB_TEST && process.env.P3_RUNNER_IMAGE) {
+          const result = spawnSync("docker", ["run", "--rm", "--pull=never", "--network=none", "--read-only", "--cap-drop=ALL",
+            "--memory=256m", "--pids-limit=64", "--tmpfs=/tmp", "--tmpfs=/input:uid=1000,mode=700", "-i",
+            process.env.P3_RUNNER_IMAGE, "node", "--input-type=module", "-e",
+            'import fs from "node:fs"; fs.writeFileSync("/input/text.txt",fs.readFileSync(0)); await import("/opt/workbench/text-summary.mjs")'],
+          { input: text, timeout: 15000 });
+          assert.equal(result.status, 0, result.stderr.toString());
+          [artifact] = JSON.parse(result.stdout).artifacts;
+        } else artifact.content = "Lines: 2, Characters: 5, Bytes: 7";
+      }
       await writeFile(join(responses, name + ".tmp"), JSON.stringify({ status: "ok", exitCode: 0, artifacts: [artifact] }));
       await rename(join(responses, name + ".tmp"), join(responses, name));
     }

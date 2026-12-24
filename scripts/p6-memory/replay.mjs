@@ -3,10 +3,11 @@
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 const separate = process.argv.includes("--p65");
-const { holdout } = separate ? await import("./p65.mjs") : await import("../p2/p45.mjs");
+const { holdout, holdoutFingerprint } = separate ? await import("./p65.mjs") : await import("../p2/p45.mjs");
 import { semanticGroups, semanticRequest, reviewedActions } from "../../src/capabilities/memory-semantic.js";
 
 const root = separate ? ".w7-runs/p65" : ".w7-runs/p6";
+assert.equal(JSON.parse(readFileSync(root + "/summary.json", "utf8")).holdoutFingerprint, holdoutFingerprint);
 const dir = root + "/requests";
 const rows = readFileSync(root + "/main.jsonl", "utf8")
   .trim()
@@ -23,6 +24,7 @@ const summary = {
   previouslyWritten: 0,
   restored: [],
   wrongWritesBlocked: [],
+  previouslyCorrectSkipped: [],
   quarantined: [],
   stillSkipped: [],
   assumedStop: 0,
@@ -56,8 +58,8 @@ for (const c of captures) {
   if (diagnostics.quarantined) summary.quarantined.push(c.index + 1);
   if (prior.correct) summary.previouslyWritten++;
   if (!accepted.length) {
-    assert.ok(!prior.correct);
-    if (prior.writes) summary.wrongWritesBlocked.push(c.index + 1);
+    if (prior.correct) summary.previouslyCorrectSkipped.push(c.index + 1);
+    else if (prior.writes) summary.wrongWritesBlocked.push(c.index + 1);
     summary.stillSkipped.push(c.index + 1);
     continue;
   }
@@ -70,3 +72,4 @@ for (const c of captures) {
   if (!prior.correct) summary.restored.push(c.index + 1);
 }
 console.log(JSON.stringify(summary, null, 2));
+if (!process.argv.includes("--diagnose")) assert.deepEqual(summary.previouslyCorrectSkipped, []);

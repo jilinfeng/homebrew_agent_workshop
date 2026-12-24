@@ -1,6 +1,8 @@
 "use client";
 
+import { officeLimit, officeFormat } from "../src/workbench/office.js";
 import { useEffect, useRef, useState } from "react";
+import { StorageSummary } from "./storage-summary.jsx";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
@@ -10,8 +12,10 @@ import {
 import { brandName, defaultLocale, isLocale, translations } from "./i18n.js";
 import SidebarHistory, { recentTime } from "./sidebar-history.jsx";
 import { KnowledgePicker, KnowledgeRefs } from "./knowledge-picker.jsx";
+import { suggestIma } from "./ima.jsx";
 import Knowledge from "./knowledge.jsx";
 import AutomationPanel from "./automations.jsx";
+import { matchSkills } from "../src/skill-match.js";
 import Capabilities, { skillOptions } from "./capabilities.jsx";
 import ComposerLocation from "./composer-location.jsx";
 import WorkbenchPicker from "./workbench-picker.jsx";
@@ -146,7 +150,7 @@ function MemoryRefs({ refs, projectId, locale }) {
 
 function Composer({ draft, inputRef, generating, busy, model, models, modelReady, onModel, thinkingLevel, onThinkingLevel,
   approvalMode, onApprovalMode, onDraft, onSend, onStop, copy, skills, skillVersionId, onSkill, skillCopy,
-  knowledgeControl, locationControl, artifactControls,
+  imaControl, knowledgeControl, locationControl, artifactControls,
   images, onImages, onRemoveImage, imageModelReady, visionModel, hasHistoricalImages }) {
   const imagePicker = useRef(null);
   const options = skillOptions(skills, skillCopy);
@@ -154,6 +158,7 @@ function Composer({ draft, inputRef, generating, busy, model, models, modelReady
     label: skillCopy.chooseSkill, options, value: skillVersionId, onChange: onSkill,
   } : null;
   const selectedSkill = skillVersionId && options.find((item) => item.value === skillVersionId);
+  const matches = !selectedSkill && draft && !busy ? matchSkills(draft, skills) : [];
   const needsVisionModel = images.length > 0 && !imageModelReady;
   const historicalImageNotice = !imageModelReady && modelReady && hasHistoricalImages;
   return (
@@ -164,6 +169,13 @@ function Composer({ draft, inputRef, generating, busy, model, models, modelReady
           event.currentTarget.value = "";
         }} />
       <ChatImages images={images} copy={copy} onRemove={onRemoveImage} disabled={busy} />
+      {matches.length > 0 && <div className="attached-artifacts skill-matches">
+        <small>{matches.length === 1 ? skillCopy.matched : skillCopy.ambiguous}</small>
+        {matches.slice(0, 3).map(skill => <button key={skill.id} className="artifact-chip" type="button"
+          title={skillCopy.chooseSkill} onClick={() => onSkill(skill.id)}>
+          <Sparkles size={14} /><span>{skill.name} · {skill.version}</span>
+        </button>)}
+      </div>}
       {selectedSkill && <div className="attached-artifacts">
         <button type="button" className="artifact-chip" aria-label={skillCopy.automatic} title={skillCopy.automatic}
           onClick={() => onSkill("")} disabled={busy}>
@@ -171,6 +183,7 @@ function Composer({ draft, inputRef, generating, busy, model, models, modelReady
         </button>
       </div>}
       <AttachedArtifacts {...artifactControls} />
+      {imaControl}
       <textarea
         ref={inputRef} aria-label={copy.promptLabel} maxLength={12000} rows={2} value={draft}
         placeholder={copy.promptPlaceholder}
@@ -241,17 +254,28 @@ function statusLabel(copy, error) {
 
 const workspaceFileUrl = (name) => "/api/workbench/files?name=" + encodeURIComponent(name);
 
-function FilesDialog({ copy, onClose, api, onUse, disabled }) {
+function FilesDialog({ locale, copy, onClose, api, onUse, onOffice, disabled }) {
   const [preview, setPreview] = useState(null);
   const dialog = useRef(null);
   const [files, setFiles] = useState([]);
+  const [storage, setStorage] = useState(null);
+  const [refresh, setRefresh] = useState(0);
+  const zh = locale === "zh-CN";
+  useEffect(() => {
+    const controller = new AbortController();
+    setStorage(null);
+    api("/api/workbench/storage", { signal: controller.signal })
+      .then(data => { if (!controller.signal.aborted) setStorage(data); })
+      .catch(() => { if (!controller.signal.aborted) setStorage(false); });
+    return () => controller.abort();
+  }, [refresh]);
   const [notice, setNotice] = useState(null);
   const [uploading, setUploading] = useState(false);
   useEffect(() => {
     const element = dialog.current;
     element.showModal();
     const controller = new AbortController();
-    api("/api/workbench/files", { signal: controller.signal }).then(setFiles).catch(() => {
+    api("/api/workbench/files?sizes", { signal: controller.signal }).then(setFiles).catch(() => {
       if (!controller.signal.aborted) setNotice("unavailable");
     });
     return () => { element.close(); controller.abort(); };
@@ -262,13 +286,14 @@ function FilesDialog({ copy, onClose, api, onUse, disabled }) {
     event.target.value = "";
     if (!file) return;
     setNotice(null);
-    if (files.includes(file.name) && !window.confirm(copy.replaceFile)) return;
+    if (files.some(item => item.name === file.name) && !window.confirm(copy.replaceFile)) return;
     setUploading(true);
     try {
       await api(workspaceFileUrl(file.name), {
         method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: file,
       });
-      setFiles(await api("/api/workbench/files"));
+      setRefresh(n => n + 1);
+      setFiles(await api("/api/workbench/files?sizes"));
     } catch (error) {
       setNotice(["http413", "tooLarge"].includes(error.message) ? "uploadTooLarge" : error.message);
     } finally {
@@ -284,12 +309,26 @@ function FilesDialog({ copy, onClose, api, onUse, disabled }) {
           <button type="button" className="icon-button dialog-close" aria-label={copy.closeFiles} onClick={onClose}><X size={19} /></button>
         </div>
         <div className="dialog-results">
+          <div className="personal-storage">
+            <div className="storage-heading">
+              <strong>{zh ? "我的存储空间" : "My storage"}</strong>
+              <button className="artifact-action" type="button" disabled={storage === null || uploading}
+                onClick={() => setRefresh(n => n + 1)}>{zh ? "刷新统计" : "Refresh usage"}</button>
+            </div>
+            {storage ? <StorageSummary data={storage} zh={zh}/> :
+              <p role="status">{storage === null ? (zh ? "统计中…" : "Loading…") : (zh ? "统计暂不可用" : "Usage unavailable")}</p>}
+          </div>
           <label className="file-picker">{copy.uploadFile}
             <input aria-label={copy.uploadFile} type="file" onChange={upload} disabled={uploading} />
           </label>
-          {files.length ? <ul className="file-list">{files.map((name) => (
+          {files.length ? <ul className="file-list">{files.map(({ name, size }) => (
             <li key={name}>
               <a href={workspaceFileUrl(name)} download>{name}</a>
+              {onOffice && /\.(xlsx|docx|pdf)$/i.test(name) && (size > officeLimit
+                ? <small>{zh ? "聊天仅支持 1 MiB 以内的办公文件" : "Office file chat limit is 1 MiB"}</small>
+                : !officeFormat(name) ? <small>{zh ? "请简化文件名后重新上传" : "Use a simpler filename"}</small>
+                : <button type="button" className="artifact-action" disabled={disabled || uploading}
+                    onClick={() => { onClose(); onOffice(name); }}>{zh ? "添加到对话" : "Add to chat"}</button>)}
               {imageFileName(name) && <button type="button" className="artifact-action"
                 aria-label={copy.previewImage(name)} onClick={() => setPreview(name)}>{copy.previewFile}</button>}
             </li>
@@ -521,6 +560,10 @@ function PersonalWorkbench({ workspaceId, chatSandbox, locale, toggleLanguage, e
   const previousModel = current?.runs.at(-1)?.model;
   const preferred = manualModel?.[0] ?? (images.length ? visionModel?.[0] : null) ?? previousModel;
   const model = models.some(([id, , configured]) => id === preferred && configured) ? preferred : defaultModel;
+  const [ima,setIma]=useState(null);
+  useEffect(()=>{setIma(null)},[draftKey,model,temporary]);
+  const external=ima?.key===draftKey&&ima.model===model?ima:null;
+  const term=external?.term??suggestIma(draft);
   const modelReady = models.some(([id, , configured]) => id === model && configured);
   const imageModelReady = models.some(([id, , configured, imageInput]) => id === model && configured && imageInput);
 
@@ -533,7 +576,10 @@ function PersonalWorkbench({ workspaceId, chatSandbox, locale, toggleLanguage, e
       return next;
     });
   }
-  const setDraft = (text) => updateDraft({ text });
+  const setDraft = (text) => {
+    if (!text.trim() && external) setIma({...external,term:undefined});
+    updateDraft({ text });
+  };
   const [automationInput, setAutomationInput] = useState(null);
   const [notice, setNotice] = useState(null);
   const [revision, setRevision] = useState(0);
@@ -758,6 +804,7 @@ function PersonalWorkbench({ workspaceId, chatSandbox, locale, toggleLanguage, e
   async function send(event) {
     event.preventDefault();
     const prompt = draft.trim();
+    if (external && !term.trim()) return setNotice("imaKeyword");
     if ((!prompt && !images.length) || sending || activeRun || !modelReady || (activeId && !current)) return;
     if (images.length && !imageModelReady) {
       setNotice("imageModelRequired");
@@ -770,6 +817,8 @@ function PersonalWorkbench({ workspaceId, chatSandbox, locale, toggleLanguage, e
       const id = activeId ?? clientUUID();
       const runId = clientUUID();
       const data = {
+        externalKnowledge:external?{provider:"ima",query:term.trim(),bindingId:external.bindingId,
+          bindingVersion:external.bindingVersion,endpointVersion:external.endpointVersion}:undefined,
         id, runId, model, prompt, locale, knowledge: choice, skillVersionId: skillVersionId || null, thinkingLevel: thinkingByModel[model],
         temporary: !activeId ? temporary : undefined, projectId: !activeId ? newProject?.id : undefined,
         artifactIds: inputArtifacts.map(({ id }) => id), approvalMode,
@@ -783,6 +832,7 @@ function PersonalWorkbench({ workspaceId, chatSandbox, locale, toggleLanguage, e
       } else {
         await api("/api/chat", { data });
       }
+      setIma(null);
       updateDraft({ text: "", images: [], modelChoice: null, knowledge: undefined, temporary: false });
       if (selection.current === selectionAtSend) {
         if (!activeId) {
@@ -928,7 +978,14 @@ function PersonalWorkbench({ workspaceId, chatSandbox, locale, toggleLanguage, e
     if (drawer.open) closeArtifact();
   } : null;
   const composer = <Composer draft={draft} inputRef={inputRef} generating={Boolean(activeRun)}
-    knowledgeControl={<KnowledgePicker key={draftKey} {...{api,model,busy,locale,choice}} projectId={project?.id}
+    imaControl={external&&<div className="ima-term">
+      <b>ima · {external.name} / {external.path||(locale==="zh-CN"?"整库":"Entire library")}</b>
+      <button type="button" disabled={busy} aria-label="× ima" onClick={()=>setIma(null)}>×</button>
+      <label>{locale==="zh-CN"?"发给 ima":"Query to ima"} <input required maxLength={500} disabled={busy} value={term}
+        onChange={e=>setIma({...external,term:e.target.value})}/></label>
+      <small>{locale==="zh-CN"?"原文片段发给":"Excerpts to"} {model} · {external.origin}</small>
+    </div>}
+    knowledgeControl={<KnowledgePicker key={draftKey+model} external={external} onExternal={value=>setIma(value?{...value,key:draftKey}:null)} {...{api,model,busy,locale,choice}} projectId={project?.id}
       temporary={isTemporary} change={(knowledge) => updateDraft({ knowledge })}/>}
     locationControl={locationControl}
     busy={busy} model={model} models={models} modelReady={modelReady} onModel={(modelChoice) => updateDraft({ modelChoice })}
@@ -1073,8 +1130,13 @@ function PersonalWorkbench({ workspaceId, chatSandbox, locale, toggleLanguage, e
       </main>
       {searchOpen && <SearchDialog api={api} onClose={() => setSearchOpen(false)} onSelect={selectChat} locale={locale} copy={copy} />}
       {knowledge && <Knowledge api={api} projects={projectDirectory.items} locale={locale}
-        initial={knowledge.document_id ? knowledge : null} onClose={() => setKnowledge(null)} />}
-      {filesOpen && <FilesDialog api={api} copy={copy} disabled={busy} onUse={useImage} onClose={() => setFilesOpen(false)} />}
+        initial={knowledge.document_id||knowledge.ima ? knowledge : null} onClose={() => setKnowledge(null)} />}
+      {filesOpen && <FilesDialog locale={locale} api={api} copy={copy} disabled={busy} onUse={useImage}
+        onOffice={chatSandbox && canAttach ? (name) => {
+          const reference = locale === "en" ? `Workspace file: “${name}”` : `工作区文件「${name}」`;
+          setDraft([draft, reference].filter(Boolean).join("\n") + "\n");
+          requestAnimationFrame(() => inputRef.current?.focus());
+        } : null} onClose={() => setFilesOpen(false)} />}
       {drawer.open && <ProjectFilesDrawer key={`${activeId ?? "new"}/${project?.id ?? ""}`}
         api={api} locale={locale} project={project} chat={current}
         busy={busy} onUseImage={useImage}
