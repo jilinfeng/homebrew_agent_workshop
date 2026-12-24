@@ -36,6 +36,8 @@ class Parser(socketserver.StreamRequestHandler):
                     "TMPDIR": temp,
                     "OMP_NUM_THREADS": "2",
                     "OPENBLAS_NUM_THREADS": "1",
+                    # Bound glibc per-thread arenas so OCR startup fits RLIMIT_AS on multi-core hosts.
+                    "MALLOC_ARENA_MAX": "2",
                     "LANG": "C.UTF-8",
                 }
                 with subprocess.Popen(
