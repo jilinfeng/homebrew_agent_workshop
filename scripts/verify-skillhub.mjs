@@ -31,11 +31,35 @@ export async function verifySkillHub({ http, json, ownerA, ownerB, chat, chatRun
     fireAt: "2099-02-01T01:00:00.000Z", skillVersionId: one.id };
   await http("/api/automations/tasks", { ...ownerA, data: task, expect: 201 });
   const binding = async () => (await json("/api/automations", ownerA)).tasks.find(row => row.id === task.id).skill_version_id;
+  const use = (id, automatic, textSummary, owner = ownerA, expect = 200) =>
+    http(base + "/skills/" + id + "/use", { ...owner, method: "PATCH", expect,
+      data: { keywords: ["文本统计"], automatic, textSummary } });
+  async function checkMatch(expected, version, phrase = "文本统计") {
+    const turn = await chat(ownerA.account, "P5 skill " + phrase, randomUUID(), null, { skillVersionId: version });
+    const result = await eventually(() => chatRun(turn, ownerA), row => ["completed", "failed"].includes(row.status));
+    assert.equal(result.answer, expected, result.error || result.answer);
+  }
+  await use(one.id, true, true, ownerB, 404);
+  await checkMatch("none restricted", undefined, "demo-market");
+  await use(one.id, true, true);
+  await checkMatch("1.0.0 restricted");
+  await checkMatch("1.0.0 counted", one.id);
+  await use(one.id, true, false);
+  await checkMatch("1.0.0 restricted", one.id);
+  await use(one.id, true, true);
   const two = await install(await preview("2.0.0"));
   assert.equal(await binding(), one.id);
   const installed = await list();
   assert.deepEqual(installed.map(row => row.id), [two.id, one.id]);
-  assert.ok(installed.every(row => row.enabled && row.manualOnly));
+  assert.ok(installed.every(row => row.enabled));
+  assert.ok(installed[0].manualOnly && !installed[0].textSummary);
+  await checkMatch("none restricted");
+  await use(two.id, true, false);
+  await checkMatch("2.0.0 restricted");
+  await checkMatch("1.0.0 counted", one.id);
+  await use(one.id, false, false);
+  await use(two.id, false, false);
+  console.log("Skill matching, explicit script grant, revocation, upgrade and pinned version passed");
   await http(hub + "?keyword=offline", { ...ownerA, expect: 502 });
   const scenario = { account: "a", steps: [{ name: "read_skill_attachment", args: { path: "references/rule.txt" },
     expect: "confirmed-1.0.0" }], present: ["read_skill_attachment"] };
@@ -83,8 +107,22 @@ async function verifyMarketBrowser(cookie) {
     await evaluate("window.confirm = () => true");
     await click(".skill-market .automation-primary");
     await wait(() => evaluate('document.querySelector(".capability-skills")?.textContent.includes("demo-market")'), "installed");
+    await click(".capability-skills .skill-use summary");
+    await click(".skill-use input[name=automatic]");
+    await click(".skill-use input[name=textSummary]");
+    await click(".skill-use button");
+    await wait(() => evaluate('document.querySelector(".automation-empty[role=status]") && !document.querySelector(".skill-use button").disabled'), "save version options");
+    await call("Page.navigate", { url: process.env.P5_TEST_URL });
+    await wait(() => evaluate('Boolean(document.querySelector(".composer textarea"))'), "composer");
+    await evaluate('document.querySelector(".composer textarea").focus()');
+    await call("Input.insertText", { text: "demo-market" });
+    await wait(() => evaluate('document.querySelector(".skill-matches button")?.textContent.includes("2.0.0")'), "automatic suggestion");
+    await click(".skill-matches button");
+    await wait(() => evaluate('document.querySelector(".attached-artifacts:not(.skill-matches) button")?.textContent.includes("demo-market")'), "manual selection");
+    await evaluate('[...document.querySelectorAll(".feature-link")].find(b=>/能力中心|Capability Center/i.test(b.textContent)).click()');
+    await evaluate("window.confirm = () => true");
     await click(".capability-skills .hub-actions button:last-child");
     await wait(() => evaluate('!document.querySelector(".capability-skills")?.textContent.includes("demo-market")'), "removed");
-    console.log("Chrome SkillHub browse, preview, mobile width, install and uninstall verified");
+    console.log("Chrome SkillHub browse, preview, mobile width, install, composer suggestion, selection and uninstall verified");
   });
 }

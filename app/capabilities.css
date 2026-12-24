@@ -208,3 +208,10 @@ button.connector-example:hover { background: var(--soft-green); }
 .skill-market .automation-card { min-width: 0; overflow-wrap: anywhere; }
 .skill-market pre { max-height: 42vh; overflow: auto; white-space: pre-wrap; padding: 12px; border: 1px solid var(--line); border-radius: 10px; }
 .hub-summary { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.skill-use { margin-block: 10px; font-size: 14px; }
+.skill-use summary { cursor: pointer; color: var(--accent); }
+.skill-use form { display: grid; gap: 10px; padding-block: 12px 2px; }
+.skill-use input[type=text] { display: block; width: 100%; min-width: 0; margin-top: 4px; padding: 8px; border-radius: 8px; border: 1px solid var(--line); color: inherit; background: var(--paper); }
+.skill-use input[type=checkbox] { margin-right: 6px; }
+.skill-use small, .skill-matches small { color: var(--muted); }
+.skill-matches { align-items: center; }

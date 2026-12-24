@@ -3,7 +3,7 @@ import { memorySettings, updateMemorySettings } from "../../../../src/capabiliti
 import { RequestError, uuid } from "../../../../src/workbench/request.js";
 import { json, requestJson, workbenchHandler } from "../../../../src/workbench/http.js";
 import { browseHub, hubPackage } from "../../../../src/capabilities/skillhub.js";
-import { uninstallSkill, importSkill, listSkills, skillAttachment, toggleSkill } from "../../../../src/capabilities/skills.js";
+import { configureSkillUse, uninstallSkill, importSkill, listSkills, skillAttachment, toggleSkill } from "../../../../src/capabilities/skills.js";
 import { deleteMemory, listMemories, manageMemory, manageScope, saveMemory } from "../../../../src/capabilities/memory.js";
 import { checkContext7, context7Settings } from "../../../../src/capabilities/mcp.js";
 import { scriptSettings } from "../../../../src/capabilities/scripts.js";
@@ -57,6 +57,10 @@ export const POST = workbenchHandler(async (request, workspaceId, { parts = [] }
 export const PATCH = workbenchHandler(async (request, workspaceId, { parts = [] }) => {
   const [resource, id] = parts;
   if (parts.length === 1 && resource === "memory-settings") return json(await updateMemorySettings(workspaceId, await requestJson(request)));
+  if (parts.length === 3 && resource === "skills" && uuid.test(id) && parts[2] === "use") {
+    await configureSkillUse(workspaceId, id, await requestJson(request, 4096));
+    return json({ ok: true });
+  }
   if (parts.length === 2 && resource === "skills") {
     await toggleSkill(workspaceId, id, (await requestJson(request, 200))?.enabled);
     return json({ ok: true });

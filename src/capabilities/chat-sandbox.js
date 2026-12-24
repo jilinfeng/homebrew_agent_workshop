@@ -9,7 +9,7 @@ import Type from "typebox";
 import { RequestError, uuid } from "../workbench/request.js";
 import { artifactInputPath, findArtifactByName, getArtifact, readArtifact } from "../workbench/artifacts/artifacts.js";
 import { stageChatFile, stagedChatFile } from "../workbench/artifacts/chat-staging.js";
-import { documentIndex, inspectDocument, textParts } from "./document-text.js";
+import { documentIndex, inspectDocument, readBackSample, textParts } from "./document-text.js";
 import { isDocument, isOffice, officeFormat } from "../workbench/office.js";
 import { workspaceOffice, listFiles, saveWorkspaceFile, workspaceFileSnapshot } from "../workbench/workspaces/files.js";
 import { waitForSandbox } from "./sandbox-readiness.js";
@@ -336,7 +336,7 @@ export function chatSandboxTools({ run, client, signal, onQueue, onStop, prepare
         imported.set(name, version);
         return name;
       }),
-    tool("publish_artifact", "Attach a complete sandbox file by path and download name. Office files (.xlsx, .docx, .pdf) up to 1 MiB. Word and PDF require readable text.",
+    tool("publish_artifact", "Attach a complete sandbox file by path and download name. Office files (.xlsx, .docx, .pdf) up to 1 MiB. DOCX/PDF must have readable text. Returns coverage and a limited text sample for verification. Check values against the request.",
       { path, name }, async ({ path, name }, callId) => {
         const previous = await stagedChatFile(client, run.id, callId);
         if (previous) return `${previous.name} is staged for download. Artifact ID: ${previous.id}.`;
@@ -344,8 +344,8 @@ export function chatSandboxTools({ run, client, signal, onQueue, onStop, prepare
         const { content } = await action("export", { name: path, format });
         let summary = "";
         if (isDocument(format)) {
-          const { coverage, issue } = await inspectDocument(Buffer.from(content, "base64"), format, signal);
-          summary = " Read-back: " + JSON.stringify({ coverage, issue });
+          const { blocks, coverage, issue } = await inspectDocument(Buffer.from(content, "base64"), format, signal);
+          summary = " Read-back: " + JSON.stringify({ coverage, issue, ...readBackSample(blocks) });
         }
         const sourcePath = path.startsWith("/work/") ? path.slice(6) : path;
         const { id } = await stageChatFile(client, run, callId, { name, content, sourcePath }, authorize);

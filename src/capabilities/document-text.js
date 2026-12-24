@@ -44,3 +44,22 @@ export async function inspectDocument(bytes, format, signal) {
   if (!blocks.length) throw new Error("No readable text. Check for blank pages or illegible scans.");
   return { blocks, coverage, issue };
 }
+
+// Bounded evidence, not a correctness verdict. Keep the location for targeted checks.
+export function readBackSample(blocks) {
+  let left = 800;
+  const sample = [];
+  let truncated = false;
+  for (const { locator, body } of blocks) {
+    if (sample.length === 12 || !left) {
+      truncated = true;
+      break;
+    }
+    const chars = Array.from(body.slice(0, left * 2)).slice(0, left);
+    const text = chars.join("");
+    sample.push({ locator, text });
+    left -= chars.length;
+    if (text.length < body.length) truncated = true;
+  }
+  return { sample, truncated };
+}

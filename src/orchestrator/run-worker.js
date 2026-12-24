@@ -1,3 +1,5 @@
+import { authorizeSkillSummary } from "../capabilities/skills.js";
+import { summaryTool } from "../capabilities/scripts.js";
 import { compactTitle } from "../workbench/chat/compact-title.js";
 import { wikiLoop } from "../knowledge/wiki-worker.js";
 import { randomUUID } from "node:crypto";
@@ -380,14 +382,21 @@ async function runJob(lock, run, releaseSession) {
     const authorize = model.profile.authorize;
     model.profile.authorize = async () => { await authorize?.(); await knowledge.guard(); };
     const capabilities = knowledge.strict ? {tools:[],extensions:[],extensionTools:[],mcpNames:[]} : await runCapabilities(run.workspace_id, run.prompt, run.skill_version_id, config, run.config_snapshot);
+    const allowSummary = !run.automated && capabilities.skill?.textSummary && run.skill_version_id === capabilities.skill.id;
     await transaction(client, async (connection) => {
       await connection.query("UPDATE p1_runs SET memory_context=$2 WHERE id=$1", [run.id, memory.context]);
       run.config_snapshot = await recordRunConfig(connection, "p1_runs", run, config, {
-        ...model, model: run.model, skillVersion: capabilities.skill?.id, context7Credential: capabilities.context7Credential,
+        ...model, model: run.model, skillVersion: capabilities.skill?.id, skillTextSummary: allowSummary,
+        context7Credential: capabilities.context7Credential,
       });
       await connection.query("UPDATE p2_runs SET config_snapshot=coalesce(config_snapshot,$2::jsonb) WHERE execution_id=$1",
         [run.id, JSON.stringify(run.config_snapshot)]);
     });
+    if (allowSummary && run.config_snapshot.skillTextSummary) {
+      const deadline = Date.now() + timeLeft - Math.ceil(performance.now() - startedAt);
+      capabilities.tools.push(summaryTool(run.limits, signal, deadline,
+        () => authorizeSkillSummary(run.workspace_id, capabilities.skill.id)));
+    }
     const sandbox = !knowledge.strict && chatSandboxEnabled();
     if (!knowledge.strict && (run.project_id || run.input_artifacts?.length) && !sandbox) throw new RequestError("chatSandboxUnavailable", 503);
     const inputs = await executionArtifacts(run.workspace_id, run.project_id, run.input_artifacts ?? [], client);

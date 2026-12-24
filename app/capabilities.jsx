@@ -25,6 +25,29 @@ async function encodeAttachments(files, directory) {
   })));
 }
 
+function SkillUse({ skill, copy, busy, refresh, mutate }) {
+  function save(event) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const data = {
+      automatic: form.has("automatic"), textSummary: form.has("textSummary"),
+      keywords: form.get("keywords").split(/[,，]/u).map(value => value.trim()).filter(Boolean),
+    };
+    void mutate(() => refresh(endpoint + "/skills/" + skill.id + "/use", { method: "PATCH", data }));
+  }
+  return <details className="skill-use">
+    <summary>{copy.skillUse}</summary>
+    <form onSubmit={save}>
+      <label><input type="checkbox" name="automatic" disabled={skill.manualLocked} defaultChecked={!skill.manualOnly} />
+        {skill.manualLocked ? copy.manualOnly : copy.matchByName}</label>
+      <label>{copy.keywords}<input type="text" name="keywords" maxLength={620} defaultValue={skill.keywords.join(", ")} /></label>
+      <label><input type="checkbox" name="textSummary" defaultChecked={skill.textSummary} />{copy.allowSummary}</label>
+      <small>{copy.summaryLimit}</small>
+      <button className="automation-button" disabled={busy}>{copy.save}</button>
+    </form>
+  </details>;
+}
+
 function Skills({ api, skills, copy, busy, mutate, refresh }) {
   const [importing, setImporting] = useState(false);
 
@@ -76,6 +99,7 @@ function Skills({ api, skills, copy, busy, mutate, refresh }) {
             refresh(`${endpoint}/skills/${skill.name}`, { method: "PATCH", data: { enabled: !skill.enabled } })
           )}>{skill.enabled ? copy.disable : copy.enable}</button>
         </div>
+        <SkillUse {...{ skill, copy, busy, refresh, mutate }} />
         {skill.hubSlug && <p>SkillHub · {skill.hubSlug}</p>}
         {skill.hubSlug && skills.find(item => item.hubSlug === skill.hubSlug).id === skill.id &&
           <div className="hub-actions">

@@ -26,6 +26,7 @@ export async function recordRunConfig(client, table, run, config, use) {
     workspaceVersion: config.workspaceVersion,
     model: use.model ?? null,
     skillVersion: use.skillVersion ?? null,
+    ...(use.skillTextSummary && { skillTextSummary: true }),
     modelCredential: use.modelCredential ?? null,
     webCredential: use.webCredential ?? null,
     context7Credential: use.context7Credential ?? null,
