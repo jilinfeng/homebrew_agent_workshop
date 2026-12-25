@@ -1,5 +1,5 @@
 import { lifecycle } from "../capabilities/memory-lifecycle.js";
-import { candidate } from "../capabilities/memory-extraction.js";
+import { hasCredential } from "../capabilities/memory-credentials.js";
 import { migrateMemories } from "../capabilities/memory-files.js";
 import { getMigrations } from "better-auth/db/migration";
 import { readFile } from "node:fs/promises";
@@ -56,6 +56,13 @@ async function configureRuntimeRoles(client) {
   });
 }
 
+function legacyExplicit(prompt) {
+  if (typeof prompt !== "string") return false;
+  const text = prompt.trim().normalize("NFKC").replace(/[。.!！]$/u, "").trim();
+  if (!text || text.length > 120 || hasCredential(text)) return false;
+  return /改为|改用|更正|以后|今后|始终|默认|请记住|长期|统一|固定|一直|我喜欢|我偏好|always|by default/iu.test(text);
+}
+
 // Older organizers kept only a note-level flag, even after its explicit source was deleted.
 async function migrateEvidence(db) {
   await db.query("ALTER TABLE p3_memories ADD COLUMN explicit_evidence uuid[] NOT NULL DEFAULT '{}'");
@@ -63,7 +70,7 @@ async function migrateEvidence(db) {
   for (const note of rows) {
     const { rows: sources } = await db.query(`SELECT id,created_at,session_id,prompt FROM p1_runs
       WHERE workspace_id=$1 AND id=ANY($2)`, [note.workspace_id, note.evidence]);
-    for (const row of sources) row.explicit = candidate(row.prompt, note.project_id)?.explicit;
+    for (const row of sources) row.explicit = legacyExplicit(row.prompt);
     const life = lifecycle(note.kind, sources, note);
     const insufficient = !life?.standing && new Set(sources.map((r) => r.session_id)).size < 2;
     await db.query(`UPDATE p3_memories SET explicit_evidence=$2,standing=$3,
@@ -277,6 +284,7 @@ try {
       if (!applied.has("remote-mcp.sql")) await applyMigration(client, "remote-mcp.sql", "./migrations/remote-mcp.sql");
       if (!applied.has("memory-context-diagnostics.sql")) await applyMigration(client, "memory-context-diagnostics.sql", "./migrations/memory-context-diagnostics.sql");
       if (!applied.has("memory-review-status.sql")) await applyMigration(client, "memory-review-status.sql", "./migrations/memory-review-status.sql");
+      if (!applied.has("memory-v2.sql")) await applyMigration(client, "memory-v2.sql", "./migrations/memory-v2.sql");
       // PgBoss keeps queue metadata separate from tenant data. Only Worker consumes jobs.
       await client.query(`
         GRANT USAGE ON SCHEMA pgboss TO workbench_web, workbench_worker;

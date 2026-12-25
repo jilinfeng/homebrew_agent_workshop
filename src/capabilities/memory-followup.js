@@ -1,7 +1,5 @@
 import { generalPreference, impersonalQuestion } from "./memory-relevance.js";
-import { outsideScope, searchMemories, subjectHint } from "./memory.js";
-import { compareClaims, parseClaim } from "./memory-claims.js";
-import { frameMatch, openFrame } from "./memory-nli.js";
+import { entityLabels, outsideScope, searchMemories } from "./memory.js";
 
 const topicShiftPattern = /(?:换个话题|换一?个问题|另外问|顺便问|题外话|扯远了|不说这个|先不管这个|帮我挑|推荐一?款|挑一?款|介绍一下|科普一下)/u;
 const pastAgreementPattern = /(?:之前|上次|原来|当初|按原).{0,8}(?:约定|规定|规则|怎么定|定的|习惯|要求)|我的.{0,8}(?:习惯|偏好|约定)/u;
@@ -45,8 +43,8 @@ export function isCodeOrDataTurn(text) {
     ).length;
     if (codeLike * 2 >= lines.length) return true;
   }
-  const hanBigrams = [...trimmed.matchAll(/(?=(\p{Script=Han}{2}))/gu)].length;
-  return hanBigrams === 0;
+  const hasWords = /[a-z]{2,}/iu.test(trimmed) || [...trimmed.matchAll(/(?=(\p{Script=Han}{2}))/gu)].length > 0;
+  return !hasWords;
 }
 
 function significantTerms(text) {
@@ -80,16 +78,10 @@ function sharesDomain(left, right) {
 
 function validForTopic(note, topic) {
   if (outsideScope(topic, note)) return false;
-  const parsed = parseClaim(topic);
-  const old = parseClaim(note.content);
-  if (parsed) {
-    const cmp = compareClaims(parsed, old);
-    if (cmp !== "equivalent" && cmp !== "unknown") return false;
-  } else {
-    const statement = openFrame(topic);
-    const frame = !old && openFrame(note.content);
-    const match = frameMatch(statement, frame);
-    if ((match || subjectHint(topic, old, frame)) < 0) return false;
+  const topicLabels = new Set(entityLabels(topic));
+  if (topicLabels.size) {
+    const noteLabels = entityLabels(note.title);
+    if (noteLabels.length === 1 && !topicLabels.has(noteLabels[0])) return false;
   }
   return true;
 }

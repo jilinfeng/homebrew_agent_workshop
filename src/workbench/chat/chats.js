@@ -45,11 +45,7 @@ export async function chatHistory(workspaceId, id) {
           'id', r.id, 'model', r.model, 'prompt', r.prompt, 'answer', r.answer,
           'thinkingLevel', r.thinking_level, 'thinking', r.thinking, 'usage', r.usage, 'approvalMode', r.approval_mode,
           'memoryReview', CASE WHEN r.status='completed' AND r.memory_context->>'review'='true' THEN
-            CASE WHEN EXISTS (SELECT 1 FROM p3_memories m WHERE m.workspace_id=r.workspace_id
-              AND m.project_id IS NOT DISTINCT FROM s.project_id AND m.stage <> 'archived'
-              AND (m.deadline IS NULL OR m.deadline>now()) AND m.evidence @> ARRAY[r.id]) THEN 'saved'
-            WHEN EXISTS (SELECT 1 FROM memory_pending q WHERE q.run_id=r.id) THEN 'pending'
-            ELSE 'unconfirmed' END END,
+            workbench_scope.memory_run_review(r.id, s.project_id) END,
           'knowledgeRefs',r.kb_refs, 'memoryRefs', r.memory_context->'refs', 'legacyLinkBase', nullif(r.legacy_link_base, ''),
           'inputs', coalesce((
             SELECT jsonb_agg(jsonb_build_object('id', a.id, 'name', a.name, 'sha256', a.sha256) ORDER BY i.position)
