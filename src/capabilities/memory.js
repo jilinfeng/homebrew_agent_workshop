@@ -454,10 +454,25 @@ export function searchMemories(items, topic, preferences = false, vectors) {
 
 const vectorBoost = similarity => Math.max(0, similarity - 0.55) * 24;
 
+// Only bind explicit labels. Shared attributes ("营业时间") alone do not identify a store.
+// Keep unlabeled rules and comparisons, and never use this heuristic to merge stored notes.
+function entityLabels(text) {
+  const names = text.normalize("NFKC").toLowerCase();
+  return [...names.matchAll(/(?<![a-z0-9])(?:[甲乙丙丁戊己庚辛壬癸]|[a-z]|\d+号)(?:门店|分店|店|项目|客户)|(?:门店|项目|客户)(?:[甲乙丙丁戊己庚辛壬癸]|[a-z](?![a-z0-9]))/gu)]
+    .map(m => m[0]);
+}
+
 export function searchPlan(items, topic, preferences = true, withVectors = false) {
+  const labels = new Set(entityLabels(topic));
+  const subjects = new Map();
+  if (labels.size) for (const item of items) {
+    const names = entityLabels(item.title);
+    if (names.length === 1) subjects.set(item, names[0]);
+  }
   // Tool queries stay scoped to the original task even for parsed statements.
   const report = preferences && reportOnly(topic);
   function applicable(item) {
+    if (subjects.has(item) && !labels.has(subjects.get(item))) return false;
     if (report && copyPreference(item)) return false;
     if (item.title === projectTagTitle && item.content.startsWith("仅在"))
       return !!item.projectId && topic.includes("出租") && topic.includes("需求卡");
@@ -476,6 +491,7 @@ export function searchPlan(items, topic, preferences = true, withVectors = false
     if (preferences && !parsed) {
       const { claim: old, frame, names, aliases } = profile(row.item);
       row.subjects.push(...names);
+      if (subjects.has(row.item)) row.subjects.push(subjects.get(row.item));
       // An unparseable body can still have an exact, known title. Limit
       // title expansion to retrieval, without granting any vote or update.
       if (!old && !frame && !statement) {

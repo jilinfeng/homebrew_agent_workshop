@@ -13,8 +13,8 @@ import { frameMatch, openFrame } from "./memory-nli.js";
 import { vectorScores } from "./memory-vectors.js";
 import { visibleMemory, recallForRun, saveMemory, searchMemories, searchPlan, outsideScope, subjectHint, validateMemory } from "./memory.js";
 import { memoryEndpoint, memorySettings } from "./memory-settings.js";
-import { supersedesNote } from "./memory-semantic.js";
-import { hasDurableUpdateIntent, memoryIntent } from "./memory-intent.js";
+import { signalFor, supersedesNote } from "./memory-semantic.js";
+import { disablesMemoryRecall, hasDurableUpdateIntent, memoryIntent } from "./memory-intent.js";
 import { limitsOutput } from "../workbench/chat/prompt.js";
 
 const recallHint = "\nApply relevant field order and exclusions in the answer. Omit excluded fields even from explanations and derived metrics. Search once only for missing past agreements. Read only a matching subject with its exact scope and ID. Respect current overrides. Never mention unrelated notes or print tool markup.";
@@ -123,6 +123,10 @@ export function compatibleHistory(recentRuns, context) {
 }
 
 export function memorySelection(items, topic, vectors, options) {
+  if (disablesMemoryRecall(topic)) {
+    const empty = selectRanked([]);
+    return options ? { ...empty, followup: { status: "none", notes: null } } : empty;
+  }
   const deduped = visibleNotes(items, topic, false);
   const visible = visibleNotes(items, topic, true);
   const omittedIds = new Set(deduped.filter((m) => !visible.some((v) => v.id === m.id)).map((m) => m.id));
@@ -212,6 +216,8 @@ const recallBudget = 80;
 
 export async function prepareMemory(run, topic, writable, checkpoint, options = {}) {
   if (run.temporary || run.project_id === undefined) return disabled(run.temporary ? "temporary" : "disabled");
+  // Stop before storage, vector lookup, sandbox mounts or tool registration.
+  if (disablesMemoryRecall(topic)) return { ...disabled("disabled"), skipHistory: true };
   let timer;
   try {
     return await Promise.race([
@@ -275,6 +281,12 @@ async function loadMemory(run, topic, writable, checkpoint, deadline, options = 
     !supersedesNote(topic, note) && (ranked.some((r) => r.id === note.id) || (note.title.length >= 2 && topic.includes(note.title))) &&
     isCompositeOrProtected(note)
   );
+
+  // Only show a receipt for a durable signal, not every chat sent for screening.
+  if (writable && settings.automatic && intent === "automatic" && overrideMode === "none" &&
+      !needsCompositeConfirm && signalFor(topic, run.project_id, run.project_name)?.explicit) {
+    context.review = true;
+  }
 
   async function guard(client = database()) {
     const current = await memorySettings(workspace, client);
@@ -412,8 +424,9 @@ async function loadMemory(run, topic, writable, checkpoint, deadline, options = 
       const automatic = needsCompositeConfirm
         ? "\nThis request updates an existing multi-condition or protected memory. Read the note first, then call memory_edit with exact oldText and newText from the stored note for human confirmation. Do not claim the long-term rule is saved until memory_edit succeeds."
         : settings.automatic && intent === "automatic" && overrideMode === "none"
-          ? "\nAutomatic memory review runs separately. Answer the current request without trying to save preferences or claiming they have been saved." : "";
-      const guidance = canGuide ? hint + followupHint + automatic + memoryTaskHint(topic) : "";
+          ? "\nAutomatic memory review runs separately after this turn, even without an edit tool. Apply the request now. If asked about saving, say pending review. Never claim success, failure or inability to save based on tool availability." : "";
+      const guidance = canGuide ? hint + followupHint + automatic + memoryTaskHint(topic)
+        : context.review && model.contextWindow - tokenEstimate(request, model) > 1024 ? automatic : "";
       const base = guidance ? { ...request, systemPrompt: (request.systemPrompt ?? "") + guidance } : request;
       const { prompt, refs } = fitMemory(selection.values, base, model);
       const budgetTruncated = (selection.budgetSkipped?.size ?? 0) + Math.max(0, selection.values.length - refs.length);

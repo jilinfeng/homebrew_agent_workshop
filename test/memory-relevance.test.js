@@ -174,3 +174,24 @@ test("memory guidance preserves the user's grouping and detailed card requests",
   assert.equal(memoryTaskHint("制作推荐卡并详细分析优劣"),"");
   assert.equal(memoryTaskHint("写内部会议提醒"),"");
 });
+
+test("named store boundaries apply before ranking, vector boosts, follow-ups and tool reads", () => {
+  const a = note("甲店营业规则", "甲店工作日 08:00 至 19:15 营业，禁止携带宠物。", {kind:"fact"});
+  const b = note("乙店营业规则", "乙店每日 10:30 至 21:30 营业，允许宠物，需电话预约。", {kind:"fact"});
+  for (const [topic, expected] of [
+    ["甲店平时哪几天开门、几点营业到几点、能带宠物吗？只给一句话。", [a]],
+    ["再说一下乙店，几点营业到几点、能带宠物吗？只给一句话。", [b]],
+    ["丙店几点营业到几点、能带宠物吗？没有明确资料请直接说不知道。", []],
+    ["比较甲店和乙店营业规则", [a,b]],
+  ]) {
+    const plan = searchPlan([a,b], topic);
+    for (const m of [a,b]) {
+      const selected = memorySelection([a,b], topic, new Map([[m.id,1]]), {historyPrompts:["查询甲店营业规则"]});
+      assert.deepEqual(new Set(selected.refs.map(r=>r.id)), new Set(expected.map(n=>n.id)), topic);
+      assert.equal(plan.permitsLookup(m, {id:m.id}), expected.includes(m));
+      assert.equal(plan.permitsLookup(m, {query:"宠物"}), expected.includes(m));
+      assert.equal(Boolean(selected.files.personal[m.id]), expected.includes(m));
+    }
+  }
+  assert.deepEqual(searchMemories([a,b],"营业规则"),[a,b]);
+});

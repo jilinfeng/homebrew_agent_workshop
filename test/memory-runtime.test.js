@@ -77,3 +77,26 @@ test("synonyms improve recall without treating every personal preference as rele
   assert.deepEqual(memorySelection(items,"我买上衣一般喜欢什么面料").refs,[]);
   assert.deepEqual(memorySelection(items,"17 加 28 等于多少").refs,[]);
 });
+
+test("a per-turn recall veto blocks context, follow-up, sandbox files, tools and replay", async () => {
+  const store = note("甲店营业规则", { kind: "fact", locked: true, summary: "", content: "甲店工作日 08:00 至 19:15 营业，禁止携带宠物。" });
+  for (const prompt of [
+    "仅做文字转写，不使用任何记忆，只把下句改为简体：甲店營業時間另行通知。",
+    "不要读取或使用我的长期记忆。仅依据这句话回答：甲店今天公布了营业时间吗？材料：甲店营业时间待定。",
+    "忽略之前的记忆，甲店几点关门？", "不要查记忆，这个对吗？",
+    "Don't use my saved memories. 甲店营业规则", "Do not read or use long-term memory.",
+  ]) {
+    const selection = memorySelection([store], prompt, undefined, { historyPrompts: ["甲店营业规则"] });
+    assert.deepEqual(selection.refs, [], prompt);
+    assert.deepEqual(selection.values, []);
+    assert.deepEqual(selection.files, { personal: {} });
+    const off = await prepareMemory({ project_id: null }, prompt, true);
+    assert.equal(off.diagnostics.memory, "disabled");
+    assert.equal(off.skipHistory, true);
+    assert.equal(off.files, undefined);
+    assert.equal(off.bind, undefined);
+    assert.deepEqual(off.tools, []);
+    assert.deepEqual(off.context.refs, []);
+  }
+  assert.equal(memorySelection([store], "甲店营业规则").refs.length, 1);
+});
