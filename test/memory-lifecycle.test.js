@@ -1,7 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { capacityVictim, lifecycle } from "../src/capabilities/memory-lifecycle.js";
-import { candidate } from "../src/capabilities/memory-extraction.js";
 
 const day = 86400000;
 const vote = (d, session = d) => ({ id: "run-" + d, created_at: new Date(day * d), session_id: session });
@@ -35,8 +34,6 @@ test("promotion requires three sessions spanning 14 to 90 days and does not prom
   assert.equal(decision.stage, "active");
   assert.equal(+decision.deadline, 200 * day);
   assert.equal(lifecycle("decision", [{ ...vote(1), explicit: true }]).deadline, null);
-  assert.equal(candidate("以后周报改为自然周统计", true).explicit, true);
-  assert.equal(candidate("以后改用英文回答", false).content, "默认使用英文回复");
 });
 
 test("capacity only retires eligible automatic entries, never manual, locked or long-term notes", () => {

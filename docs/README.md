@@ -2,7 +2,7 @@
 
 自托管的个人 AI 助手。每个普通账号有一个私有工作区，可以跨设备继续聊天、处理项目文件、让定时任务交付结果。管理员用独立账号配置模型、控制用量和排查运行问题。
 
-**[v0.13.1 记忆使用边界与整理回执](working/w6-memory.md)** · [v0.12.1 生产验收](plan/0.12-skillhub.md#生产验收) · [通用 MCP 连接](working/p3-capabilities.md#通用-mcp-连接) · [v0.11.0 生产验收](plan/0.11-office.md#生产验收) · [腾讯 SkillHub 接入方案](plan/0.12-skillhub.md) · [本地启动](#本地启动) · [生产部署与恢复](working/gitflow-and-deploy.md) · [整体路线图](plan/README.md#下一阶段落地计划) · [v0.10.0 项目交付验证](plan/0.10-agent.md) · [历史归档](archive/README.md)
+**[v0.14.0 记忆系统重构与情景记忆](working/w6-memory.md)** · [v0.13.1 记忆使用边界](working/w6-memory.md#v0131-记忆使用边界与自动整理回执) · [v0.12.1 生产验收](plan/0.12-skillhub.md#生产验收) · [通用 MCP 连接](working/p3-capabilities.md#通用-mcp-连接) · [v0.11.0 生产验收](plan/0.11-office.md#生产验收) · [腾讯 SkillHub 接入方案](plan/0.12-skillhub.md) · [本地启动](#本地启动) · [生产部署与恢复](working/gitflow-and-deploy.md) · [整体路线图](plan/README.md#下一阶段落地计划) · [v0.10.0 项目交付验证](plan/0.10-agent.md) · [历史归档](archive/README.md)
 
 ## 用户端
 

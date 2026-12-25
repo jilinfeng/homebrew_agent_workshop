@@ -4,6 +4,19 @@
 
 跨项目复用、故障定位和离线计分见[记忆整理、召回与纠错实战手册](memory-recall/README.md)。
 
+## v0.14.0 单通路整理、情景记忆与多版本回滚
+
+`v0.14.0` 将旧版基础/语义双引擎及规则词典（`memory-phrases`、`memory-structure`、`memory-templates`、`memory-spans`、`memory-quantity`、`memory-claims`、`memory-nli`、`memory-extraction`、`memory-socket`、`memory-vectors`、`memory-semantic`）收敛为一条单次结构化整理路径，详见[设计文档](../plan/0.14.0-memory-rebuild.md)。
+
+- **单通路片段整理（`memory-organizer.js`）。** 每次只处理 `memory_pending` 中合格的新增运行，按会话切分不超过 8,000 UTF-8 字节且不跨越被排除/未登记轮次的稳定片段。授权 `multiTurnConsent` 后包含清洗后的助手选项（剔除代码块、DSML、凭据及注入旧记忆的复述），并在同一次模型请求中生成语义提议（`ADD` / `REINFORCE` / `UPDATE` / `CONFLICT` / `IGNORE`）与可选情景摘要（`episodes`）。
+- **服务端确定性校验与安全降级。** 校验严格 JSON Schema、来源归属、`option_run <= confirm_run` 先后顺序、原文逐字引用定位、目标版本与禁学围栏，以及新版高置信 `hasCredential`（`memory-credentials.js`，移除无上下文裸 3 位数字误杀规则）。中低置信或隐式 `UPDATE`、锁定或手工条目的 `UPDATE` 自动降级为 `memory_conflicts` 挂起待用户裁决（`keep_old` / `accept_new` / `split`），不再静默覆盖。
+- **策略提示词（`memory-policy.js`）。** 工作区提供默认策略，项目支持 `inherit` / `append` / `override` 三种模式并独立维护 `policy_version`。编辑策略不会触发 `memory_reset()` 清空其他项目队列。
+- **多版本与回滚（`memory_revisions`）。** 每次变更记录不可变版本（最多 20 版，最长 180 天），`reconcileFiles` 保留所有有效历史文件。回滚（`action: "rollback"`）核对当前修订后生成更高修订号并锁定，防止后续自动覆盖。删源触发器同步清理受影响的候选、开放冲突、情景和非用户历史版本，并重算 `p3_memories` 证据与 `option_runs`。
+- **情景记忆与混合召回（`memory-episodes.js`、`memory-embeddings.js`）。** 情景记忆（每片段最多一条，单范围上限 500 条）默认在日常任务中静默，仅在回顾性问题（含时间/原因/历史讨论意图）中按共享预算（≤2 条、≤400 字节、计入总 6 条 / 800 token / 5% 窗口）注入。`memory_search` 新增 `type`（`semantic` / `episode` / `all`）与按用户时区左闭右开的 `after` / `before` 日期范围。`memory_context` 记录 `episodeVersions` 防止删源或更新后重放。可选 OpenAI 兼容 `/embeddings`（`pgvector` 不可用时自动退化为 `real[]` 存储）严格受授权、模型哈希与维度约束，前台查询预算 ≤35 ms（共用 80 ms 总截止时间），异常或超时自动降级回纯词法检索。
+- **聊天回执（`workbench_scope.memory_run_review`）。** 回执状态扩展为 `saved` / `conflict` / `pending` / `episode` / `unconfirmed`，保留 `workbench_web` 无法直读 `memory_pending.consent` 的列级权限隔离。
+
+迁移 `src/database/migrations/memory-v2.sql` 幂等扩展以上表与函数，并新增 6 参数 `workbench_scope.memory_admit` 重载以支持动态 token 预占（1,600–16,000）。
+
 ## v0.13.0 召回与修改
 
 短追问可参考最近三条用户消息。切换任务或明确排除记忆时，应检查本轮实际注入的条目。管理端上下文诊断可查看追问召回及预算跳过情况。临时覆盖仅影响本轮，原记忆仍可能包含旧值。
