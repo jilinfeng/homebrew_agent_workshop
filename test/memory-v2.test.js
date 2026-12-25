@@ -100,7 +100,33 @@ test("selectBatchSegments preserves overflow segments for later batches and only
   assert.deepEqual(batchSegments[0].runIds, ["r1"]);
   assert.deepEqual(droppedRuns, ["r2"]);
   assert.deepEqual(deferredSegments.flatMap((s) => s.runIds), ["r3", "r4"]);
+  // Default maxSegments cap (3) defers 4th segment even when byte budget has room.
+  const manyRows = Array.from({ length: 5 }, (_, i) => ({
+    run_id: `m${i}`, session_id: `ms${i}`, prompt: `第${i}条简短偏好`, created_at: new Date(i * 1000),
+  }));
+  const manySegs = buildSegments(manyRows, { multiTurn: false });
+  const capped = selectBatchSegments(manyRows, manySegs, 100000);
+  assert.equal(capped.batchSegments.length, 3);
+  assert.equal(capped.deferredSegments.length, 2);
+  assert.deepEqual(capped.droppedRuns, []);
   assert.match(DEFAULT_POLICY_PROMPT, /个人事实/);
+});
+
+test("validateOrganizerOutput recovers complete objects on truncated JSON only when allowTruncated is set", () => {
+  const segs = buildSegments([
+    { run_id: "r1", session_id: "s1", prompt: "我住在上海，喜欢喝美式咖啡。", created_at: new Date(1000) },
+  ], { multiTurn: false });
+  const segId = segs[0].segmentId;
+  const truncated = `{"semantic":[{"op":"ADD","segmentId":"${segId}","kind":"fact","title":"居住城市","summary":"住在上海","content":"用户住在上海","explicit":true,"confidence":"high","userRefs":["U1"],"optionRefs":[],"quote":"我住在上海"},{"op":"ADD","segmentId":"${segId}","kind":"preference","title":"饮品","summary":"喜欢喝美式`;
+  const strict = validateOrganizerOutput(truncated, { segments: segs, noteMap: new Map(), candidateMap: new Map(), multiTurn: false });
+  assert.equal(strict.semantic.length, 0);
+  assert.equal(strict.rejected, 1);
+  const recovered = validateOrganizerOutput(truncated, {
+    segments: segs, noteMap: new Map(), candidateMap: new Map(), multiTurn: false, allowTruncated: true,
+  });
+  assert.equal(recovered.recovered, true);
+  assert.equal(recovered.semantic.length, 1);
+  assert.equal(recovered.semantic[0].title, "居住城市");
 });
 
 test("validateOrganizerOutput enforces option ordering, quotes, locks, degradation and episodes", () => {

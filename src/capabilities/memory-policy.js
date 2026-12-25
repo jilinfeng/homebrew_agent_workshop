@@ -152,6 +152,7 @@ export function buildOrganizerSystemPrompt(effectivePolicy, { multiTurn = false 
     "- NEVER change subjects, numbers, units, negations, time bounds, or scope conditions when summarizing a note.",
     "- Every semantic action MUST cite at least one valid user ref in userRefs and include an exact verbatim substring quote from the referenced source text.",
     "- Only output strict JSON matching the exact schema below. No markdown fences or prose.",
+    "- Keep output concise: merge closely related facts on the same topic and emit at most 6 core semantic actions per segment so the JSON never truncates.",
     "",
     modeNote,
     "",
