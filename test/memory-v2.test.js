@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { hasCredential } from "../src/capabilities/memory-credentials.js";
-import { buildSegments, validateOrganizerOutput } from "../src/capabilities/memory-organizer.js";
-import { resolveEffectivePolicy, validatePolicyText } from "../src/capabilities/memory-policy.js";
+import { buildSegments, selectBatchSegments, validateOrganizerOutput } from "../src/capabilities/memory-organizer.js";
+import { DEFAULT_POLICY_PROMPT, resolveEffectivePolicy, validatePolicyText } from "../src/capabilities/memory-policy.js";
 import { isRetrospectiveQuery, parseDateBoundary, scoreEpisodes } from "../src/capabilities/memory-episodes.js";
 import { cosineSimilarity, normalizeEmbeddingConfig, scoreByVector } from "../src/capabilities/memory-embeddings.js";
 import { selectEpisodesForContext } from "../src/capabilities/memory-runtime.js";
@@ -83,6 +83,24 @@ test("buildSegments splits on excluded runs, byte limits and credential turns wi
   }));
   const bigSplit = buildSegments(bigRows, { multiTurn: false });
   assert.ok(bigSplit.length >= 2);
+});
+
+test("selectBatchSegments preserves overflow segments for later batches and only drops invalid runs", () => {
+  const rows = [
+    { run_id: "r1", session_id: "s1", prompt: "第一段正常内容".repeat(40), created_at: new Date(1000) },
+    { run_id: "r2", session_id: "s2", prompt: "验证码是 849201", created_at: new Date(2000) },
+    { run_id: "r3", session_id: "s3", prompt: "第三段正常内容".repeat(40), created_at: new Date(3000) },
+    { run_id: "r4", session_id: "s4", prompt: "第四段正常内容".repeat(40), created_at: new Date(4000) },
+  ];
+  const allSegments = buildSegments(rows, { multiTurn: false });
+  assert.equal(allSegments.length, 3);
+  // Limit batch to fit only the first segment; r3 and r4 must be deferred, NOT dropped.
+  const { batchSegments, droppedRuns, deferredSegments } = selectBatchSegments(rows, allSegments, 1200);
+  assert.equal(batchSegments.length, 1);
+  assert.deepEqual(batchSegments[0].runIds, ["r1"]);
+  assert.deepEqual(droppedRuns, ["r2"]);
+  assert.deepEqual(deferredSegments.flatMap((s) => s.runIds), ["r3", "r4"]);
+  assert.match(DEFAULT_POLICY_PROMPT, /个人事实/);
 });
 
 test("validateOrganizerOutput enforces option ordering, quotes, locks, degradation and episodes", () => {
