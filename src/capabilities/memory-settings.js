@@ -3,6 +3,8 @@ import { modelProfile } from "../agent-runtime/pi-session.js";
 import { models } from "../agent-runtime/model-options.js";
 import { RequestError, uuid } from "../workbench/request.js";
 import { digest } from "./memory-files.js";
+import { normalizeEmbeddingConfig, purgeWorkspaceEmbeddings } from "./memory-embeddings.js";
+import { DEFAULT_POLICY_PROMPT } from "./memory-policy.js";
 
 function destination(model) {
   const { provider, baseUrl, id } = modelProfile(model);
@@ -24,16 +26,23 @@ export function organizerTarget() {
 
 export async function memorySettings(workspace, client = database()) {
   const { rows: [row] } = await client.query(`SELECT enabled,version,endpoints,organizer,semantic,
+    policy_prompt AS "policyPrompt", policy_version AS "policyVersion",
+    multi_turn_consent AS "multiTurnConsent", embedding_config AS "embeddingConfig",
     ARRAY(SELECT id FROM p5_projects p WHERE p.workspace_id=$1 AND p.id=ANY(s.excluded)) AS excluded
     FROM memory_settings s WHERE workspace_id=$1`, [workspace]);
   const destinations = Object.fromEntries(models.map((m) => [m, destination(m)]));
   const organizer = organizerModel();
+  const automatic = Boolean(row?.enabled && organizer && row.organizer === organizer &&
+    row.endpoints[organizer] === destinations[organizer].hash);
   return {
-    semanticAvailable: Boolean(organizer && process.env.MEMORY_SEMANTIC === "1"),
-    semantic: Boolean(process.env.MEMORY_SEMANTIC === "1" && row?.semantic && organizer &&
-      row.organizer === organizer && row.endpoints[organizer] === destinations[organizer].hash),
-    organizer, automatic: Boolean(row?.enabled && organizer && row.organizer === organizer &&
-      row.endpoints[organizer] === destinations[organizer].hash),
+    semanticAvailable: Boolean(organizer),
+    semantic: Boolean(row?.semantic && automatic),
+    multiTurnConsent: Boolean(row?.multiTurnConsent && automatic),
+    policyPrompt: row?.policyPrompt ?? "",
+    policyVersion: row?.policyVersion ?? null,
+    defaultPolicyPrompt: DEFAULT_POLICY_PROMPT,
+    embeddingConfig: row?.embeddingConfig ?? null,
+    organizer, automatic,
     enabled: row?.enabled ?? true, version: row?.version ?? null, destinations,
     models: models.filter((model) => row?.endpoints[model] && row.endpoints[model] === destinations[model].hash),
     excluded: row?.excluded ?? [],
@@ -56,15 +65,48 @@ export function updateMemorySettings(workspace, input) {
     if (typeof input.automatic !== "boolean" || (input.automatic && (!organizer || input.organizer !== organizer || !input.enabled || !input.models.includes(organizer)))) {
       throw new RequestError("invalidMemory", 400);
     }
-    if (input.semantic === true && (!input.automatic || process.env.MEMORY_SEMANTIC !== "1")) {
-      throw new RequestError("invalidMemory", 400);
+    const multiTurnConsent = Boolean(input.automatic && input.multiTurnConsent === true);
+    const semantic = Boolean(input.automatic && input.semantic === true);
+    const prior = (await client.query(
+      `SELECT embedding_config AS "embeddingConfig" FROM memory_settings WHERE workspace_id = $1`, [workspace],
+    )).rows[0]?.embeddingConfig ?? null;
+    const hasEmbeddingField = Object.hasOwn(input, "embeddingConfig");
+    let nextEmbedding = prior;
+    if (hasEmbeddingField) {
+      if (input.embeddingConfig === null || input.embeddingConfig?.enabled === false) {
+        nextEmbedding = null;
+      } else {
+        nextEmbedding = normalizeEmbeddingConfig(input.embeddingConfig);
+        if (!nextEmbedding) throw new RequestError("invalidMemory", 400);
+      }
     }
-    const values = [workspace, input.enabled, Object.fromEntries(input.models.map((m) => [m, memoryEndpoint(m)])), input.excluded, input.automatic ? organizer : null, input.semantic === true];
+    const values = [
+      workspace,
+      input.enabled,
+      Object.fromEntries(input.models.map((m) => [m, memoryEndpoint(m)])),
+      input.excluded,
+      input.automatic ? organizer : null,
+      semantic,
+      multiTurnConsent,
+      nextEmbedding,
+    ];
     const result = input.version === null
-      ? await client.query("INSERT INTO memory_settings(workspace_id,enabled,endpoints,excluded,organizer,semantic) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING", values)
-      : await client.query(`UPDATE memory_settings SET enabled=$2,endpoints=$3,excluded=$4,organizer=$5,semantic=$6,version=gen_random_uuid()
-          WHERE workspace_id=$1 AND version=$7`, [...values, input.version]);
+      ? await client.query(
+          `INSERT INTO memory_settings(workspace_id,enabled,endpoints,excluded,organizer,semantic,multi_turn_consent,embedding_config)
+           VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT DO NOTHING`,
+          values,
+        )
+      : await client.query(
+          `UPDATE memory_settings SET enabled=$2,endpoints=$3,excluded=$4,organizer=$5,semantic=$6,
+             multi_turn_consent=$7,embedding_config=$8,version=gen_random_uuid()
+           WHERE workspace_id=$1 AND version=$9`,
+          [...values, input.version],
+        );
     if (!result.rowCount) throw new RequestError("memoryConflict", 409);
+    // Clear stale embeddings and caches whenever embedding authorization is revoked or model/dimension changes.
+    if (hasEmbeddingField && (prior?.hash ?? null) !== (nextEmbedding?.hash ?? null)) {
+      await purgeWorkspaceEmbeddings(workspace, client);
+    }
     return memorySettings(workspace, client);
   });
 }

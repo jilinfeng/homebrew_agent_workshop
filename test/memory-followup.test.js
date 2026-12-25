@@ -118,9 +118,9 @@ test("permission or version change prevents reusing prior memory context", () =>
   assert.equal(canReplayMemory(prev, changedRevision), false);
 });
 
-test("follow-ups cannot reintroduce a project tag outside its template or span a permission boundary", () => {
-  const tag = makeNote({ title: "出租需求卡内部代号", content: "仅在海星项目,出租需求卡固定加上内部代号「海星」" }, 1, "p");
-  const selection = memorySelection([tag], "这个对吗", null, { historyPrompts: ["帮我写出租需求卡"] });
+test("follow-ups enforce entity-label isolation and cannot span a permission boundary", () => {
+  const storeB = makeNote({ title: "乙店营业规则", content: "乙店工作日 10:00 至 22:00 营业" }, 1, "p");
+  const selection = memorySelection([storeB], "甲店几点关门", null, { historyPrompts: ["整理营业规则"] });
   assert.deepEqual(selection.refs, []);
   assert.deepEqual(selection.files, { personal: {} });
   const context = { stamp: "current", versions: [["a", 2]] };

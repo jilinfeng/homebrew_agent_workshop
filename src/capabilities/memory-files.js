@@ -73,15 +73,18 @@ export async function publishFile(dir, name, text) {
 
 // Only committed database pointers are authoritative. Run under the workspace
 // lock after commit, never delete the old file before a transaction commits.
-export async function reconcileFiles(dir, items) {
+export async function reconcileFiles(dir, items, retainedRevisions = []) {
   await publishFile(dir, "MEMORY.md", memoryIndex(items));
   for (const folder of ["entries", "archive"]) {
     const keep = new Set(items.filter((m) => memoryFolder(m) === folder).map(entryName));
     if (folder === "entries") {
       for (const item of items) if (item.previousHash) keep.add(entryName({ ...item, revision: item.revision - 1 }));
+      for (const rev of retainedRevisions) keep.add(entryName({ id: rev.memoryId ?? rev.id, revision: rev.revision }));
+    } else {
+      for (const rev of retainedRevisions) if (rev.stage === "archived") keep.add(entryName({ id: rev.memoryId ?? rev.id, revision: rev.revision }));
     }
-    for (const name of await readdir(join(dir, folder))) {
-      if (!keep.has(name) && /^[0-9a-f-]{36}\.\d+\.md$/.test(name)) await unlink(join(dir, folder, name));
+    for (const name of await readdir(/* turbopackIgnore: true */ join(/* turbopackIgnore: true */ dir, folder))) {
+      if (!keep.has(name) && /^[0-9a-f-]{36}\.\d+\.md$/.test(name)) await unlink(/* turbopackIgnore: true */ join(/* turbopackIgnore: true */ dir, folder, name));
     }
   }
 }

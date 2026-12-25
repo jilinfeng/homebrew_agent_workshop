@@ -131,28 +131,57 @@ function SearchDialog({ onClose, onSelect, locale, copy, api }) {
 
 function MemoryReview({ status, locale, refresh }) {
   const labels = locale === "zh-CN"
-    ? { pending: "记忆待整理，尚未确认保存", saved: "本轮内容已用于记忆整理并保存", unconfirmed: "当前未确认保存到记忆" }
-    : { pending: "Memory review pending", saved: "This turn contributed to a saved memory", unconfirmed: "No current memory confirmed" };
-  return <p className="chat-notice" role="status">{labels[status]}
-    {status === "pending" && <> · <button type="button" className="inline-file-link" onClick={refresh}>
+    ? {
+        pending: "记忆待整理，尚未确认保存",
+        saved: "本轮内容已用于记忆整理并保存",
+        conflict: "本轮提议与已有记忆存在冲突，待确认",
+        episode: "本轮已记为历史情景",
+        unconfirmed: "当前未确认保存到记忆",
+      }
+    : {
+        pending: "Memory review pending",
+        saved: "This turn contributed to a saved memory",
+        conflict: "Proposed memory conflicts with an existing note (pending review)",
+        episode: "Recorded as a historical episode",
+        unconfirmed: "No current memory confirmed",
+      };
+  return <p className="chat-notice" role="status">{labels[status] ?? labels.unconfirmed}
+    {(status === "pending" || status === "conflict") && <> · <button type="button" className="inline-file-link" onClick={refresh}>
       {locale === "zh-CN" ? "刷新状态" : "Refresh status"}</button></>}
   </p>;
 }
 
 function MemoryRefs({ refs, projectId, locale }) {
   const [entries, setEntries] = useState([]);
+  const [episodes, setEpisodes] = useState([]);
   const zh = locale === "zh-CN";
   return <details className="turn-detail" onToggle={async (event) => {
-    if (!event.currentTarget.open) { setEntries([]); return; }
+    if (!event.currentTarget.open) { setEntries([]); setEpisodes([]); return; }
     const url = "/api/capabilities/memory";
-    const groups = await Promise.all([requestApi(url), ...(projectId ? [requestApi(url + "?projectId=" + projectId)] : [])]).catch(() => []);
+    const epUrl = "/api/capabilities/memory-episodes";
+    const hasEp = refs.some((r) => r.type === "episode");
+    const groups = await Promise.all([
+      requestApi(url),
+      ...(projectId ? [requestApi(url + "?projectId=" + projectId)] : []),
+    ]).catch(() => []);
     setEntries(groups.flat());
+    if (hasEp) {
+      const epGroups = await Promise.all([
+        requestApi(epUrl),
+        ...(projectId ? [requestApi(epUrl + "?projectId=" + projectId)] : []),
+      ]).catch(() => []);
+      setEpisodes(epGroups.flat());
+    }
   }}>
     <summary>{zh ? "本轮注入的记忆" : "Memories in context"} · {refs.length}</summary>
     {refs.map((ref) => {
-      const item = entries.find((m) => m.id === ref.id && m.revision === ref.revision);
-      return <p key={ref.id}>{ref.scope === "project" ? (zh ? "项目" : "Project") : (zh ? "个人" : "Personal")}
-        {" · "}{item?.title ?? (zh ? "原版本不可用" : "Version unavailable")} · v{ref.revision}
+      const isEp = ref.type === "episode";
+      const item = isEp
+        ? episodes.find((e) => e.id === ref.id)
+        : entries.find((m) => m.id === ref.id && m.revision === ref.revision);
+      return <p key={`${ref.type ?? "semantic"}:${ref.id}`}>{ref.scope === "project" ? (zh ? "项目" : "Project") : (zh ? "个人" : "Personal")}
+        {isEp ? (zh ? " · 情景" : " · Episode") : ""}
+        {" · "}{item?.title ?? (zh ? "原版本不可用" : "Version unavailable")}{!isEp ? ` · v${ref.revision}` : ""}
         {item && <small> · {item.summary || item.content}</small>}</p>;
     })}
   </details>;

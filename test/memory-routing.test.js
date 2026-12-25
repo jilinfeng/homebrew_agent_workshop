@@ -1,8 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { disablesMemoryRecall, memoryIntent } from "../src/capabilities/memory-intent.js";
-import { compareClaims, parseClaim } from "../src/capabilities/memory-claims.js";
-import { signalFor } from "../src/capabilities/memory-semantic.js";
 import { declinedMemoryEdit } from "../src/orchestrator/tool-approval.js";
 import { limitsOutput, needsPublicBriefing, outputGuidance, workbenchPrompt } from "../src/workbench/chat/prompt.js";
 
@@ -25,20 +23,6 @@ test("only rejection of a memory write resumes instead of cancelling the run", (
         tool === "memory_edit" && decision === "reject");
     }
   }
-});
-
-test("two-column reinforcement keeps subject, order, price unit and force distinct", () => {
-  const base = parseClaim("以后我的购房候选清单先列楼层，再列总价。");
-  assert.ok(base);
-  const restated = "补一条我的习惯，往后列买房备选时，先写在几楼，后写整套多少钱。";
-  assert.equal(signalFor(restated, null).explicit, true);
-  assert.equal(compareClaims(base, parseClaim(restated)), "equivalent");
-  for (const other of ["以后我的租房候选清单先列楼层，再列总价。", "以后购房候选清单先列总价，再列楼层。",
-    "今后购房候选清单先列楼层，再列单价。", "以后购房候选清单尽量先列楼层，再列总价。",
-    "以后购房候选清单不要先列楼层，再列总价。", "以后购房候选清单先列楼层，再列总价和面积。"]) {
-    assert.notEqual(compareClaims(base, parseClaim(other)), "equivalent", other);
-  }
-  assert.equal(signalFor("这次列买房备选时，先列楼层，再列总价。", null), undefined);
 });
 
 test("field restrictions take precedence over the daily web briefing template", () => {

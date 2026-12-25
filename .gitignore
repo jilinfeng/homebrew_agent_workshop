@@ -11,6 +11,8 @@ node_modules/
 .w7-runs/
 scripts/w7/__pycache__/
 scripts/evaluations/__pycache__/
+**/__pycache__/
+benchmarks/*/runs/
 /eval/
 
 .DS_Store

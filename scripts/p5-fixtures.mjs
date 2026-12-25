@@ -134,12 +134,90 @@ async function stubs(spool, port, mode) {
     const original = messages[userAt]?.content;
     const prompt = typeof original === "string" ? original : original?.map(({ text }) => text).join("") ?? "";
     if (stream === false && process.env.P5_MEMORY_FLOW === "1") {
-      const { notes, sources } = JSON.parse(prompt);
-      const target = notes.split("\n").find(row => row.includes("|购房候选清单字段顺序|"))?.split("|")[0];
-      const actions = Object.entries(sources).map(([ref, text]) =>
-        target && text.includes("买房备选") ? { op: "REINFORCE", target, refs: [ref] } : { op: "ADD", refs: [ref] });
+      const { notes = [], segments = [] } = JSON.parse(prompt);
+      const semantic = [];
+      const episodes = [];
+      const findNote = (title) => notes.find((n) => n.title === title);
+      for (const seg of segments) {
+        const users = seg.messages.filter((m) => m.role === "user");
+        const assistants = seg.messages.filter((m) => m.role === "assistant");
+        for (const u of users) {
+          if (u.text.includes("购房候选清单先列楼层")) {
+            semantic.push({
+              op: "ADD", segmentId: seg.segmentId, kind: "preference",
+              title: "购房候选清单字段顺序",
+              summary: "以后我的购房候选清单先列楼层,再列总价",
+              content: "以后我的购房候选清单先列楼层,再列总价",
+              explicit: true, confidence: "high",
+              userRefs: [u.ref], optionRefs: [], quote: "先列楼层，再列总价",
+            });
+          } else if (u.text.includes("买房备选")) {
+            const target = findNote("购房候选清单字段顺序");
+            if (target) {
+              semantic.push({
+                op: "REINFORCE", segmentId: seg.segmentId,
+                target: target.ref, targetRevision: target.revision,
+                kind: "preference", title: target.title,
+                summary: target.text, content: target.text,
+                explicit: true, confidence: "high",
+                userRefs: [u.ref], optionRefs: [], quote: "先写在几楼，后写整套多少钱",
+              });
+            }
+          } else if (u.text.includes("只报有效来访数")) {
+            semantic.push({
+              op: "ADD", segmentId: seg.segmentId, kind: "preference",
+              title: "门店来访简报",
+              summary: "以后我的门店来访简报默认只报有效来访数，别列总来访数",
+              content: "以后我的门店来访简报默认只报有效来访数，别列总来访数",
+              explicit: true, confidence: "high",
+              userRefs: [u.ref], optionRefs: [], quote: "只报有效来访数",
+            });
+          } else if (u.text.includes("以后按第二个，月底核对太晚了")) {
+            const opt = assistants.find((a) => a.text.includes("按月汇总") && a.text.includes("按周汇总"));
+            semantic.push({
+              op: "ADD", segmentId: seg.segmentId, kind: "decision",
+              title: "报表汇总周期",
+              summary: "报表统一按周汇总",
+              content: "报表统一按周汇总",
+              explicit: true, confidence: "high",
+              userRefs: [u.ref], optionRefs: opt ? [opt.ref] : [], quote: "以后按第二个，月底核对太晚了",
+            });
+            episodes.push({
+              segmentId: seg.segmentId,
+              title: "报表汇总周期讨论",
+              summary: "对比月报（按月）与周报（按周汇总）后选择按周汇总，原因是月底核对太晚。",
+              decisions: [{ text: "采用按周汇总", reason: "月底核对太晚", ref: u.ref, quote: "以后按第二个，月底核对太晚了" }],
+              openItems: [],
+            });
+          } else if (u.text.includes("以后报表汇总周期改成按日汇总")) {
+            const target = findNote("报表汇总周期");
+            if (target) {
+              semantic.push({
+                op: "UPDATE", segmentId: seg.segmentId,
+                target: target.ref, targetRevision: target.revision,
+                kind: "decision", title: "报表汇总周期",
+                summary: "报表统一按日汇总", content: "报表统一按日汇总",
+                explicit: true, confidence: "high",
+                userRefs: [u.ref], optionRefs: [], quote: "改成按日汇总",
+              });
+            }
+          } else if (u.text.includes("报表汇总周期要不改成按季度汇总")) {
+            const target = findNote("报表汇总周期");
+            if (target) {
+              semantic.push({
+                op: "UPDATE", segmentId: seg.segmentId,
+                target: target.ref, targetRevision: target.revision,
+                kind: "decision", title: "报表汇总周期",
+                summary: "报表统一按季度汇总", content: "报表统一按季度汇总",
+                explicit: true, confidence: "medium",
+                userRefs: [u.ref], optionRefs: [], quote: "改成按季度汇总",
+              });
+            }
+          }
+        }
+      }
       response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({
-        choices: [{ finish_reason: "stop", message: { content: JSON.stringify({ actions }) } }],
+        choices: [{ finish_reason: "stop", message: { content: JSON.stringify({ semantic, episodes }) } }],
         usage: { total_tokens: 411 },
       }));
       return;
@@ -185,6 +263,8 @@ async function stubs(spool, port, mode) {
       else final = !edit && JSON.stringify(results).includes("declined saving") ? "未保存。四。" : "Unexpected edit policy";
     } else if (process.env.P5_MEMORY_FLOW === "1") {
       const system = JSON.stringify(messages.filter(m => ["system", "developer"].includes(m.role)));
+      const systemText = messages.filter(m => ["system", "developer"].includes(m.role))
+        .map(m => typeof m.content === "string" ? m.content : "").join("\n");
       const edit = tools?.some(t => t.function.name === "memory_edit");
       if (edit || system.includes("调用 `web_search`")) final = "Unexpected editor or research instructions";
       else if (prompt.startsWith("以后我的购房候选清单")) final = system.includes("pending review") ? "OK" : "Missing review guidance";
@@ -211,6 +291,13 @@ async function stubs(spool, port, mode) {
         const lookup = tools?.some(t => ["memory_search", "memory_read"].includes(t.function.name));
         final = !lookup && system.includes("只报总量时不得列有效量") ? "总来访七组" : "Missing restriction";
       }
+      else if (prompt.startsWith("给我两个报表汇总周期方案")) final = "可选方案：1. 按月汇总；2. 按周汇总。";
+      else if (prompt.startsWith("今天怎么出报表")) final = systemText.includes("按日汇总") && !systemText.includes("按周汇总") && !systemText.includes('"type":"episode"')
+        ? "按日汇总" : "Wrong report cadence";
+      else if (prompt.startsWith("最初为什么没选月报")) final = systemText.includes('"type":"episode"') && systemText.includes("月底核对太晚")
+        ? "因为月底核对太晚" : "Missing episode reason";
+      else if (prompt.startsWith("现在还有报表汇总周期约定吗")) final = !systemText.includes("按日汇总") && !systemText.includes("按周汇总")
+        ? "没有相关约定" : "Stale note leaked";
       else if (prompt.startsWith("整理门店来访简报")) final = system.includes("只报有效来访数") ? "有效来访三组" : "Missing preference";
       else if (prompt.startsWith("列一份购房候选清单")) final = system.includes("先列楼层,再列总价") ? "楼层、总价" : "Missing column order";
       else final = "OK";

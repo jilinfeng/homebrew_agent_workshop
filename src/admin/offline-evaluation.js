@@ -21,8 +21,7 @@ export function memory(data, items) {
 
 // These fixtures exercise scoring and selection, with no HTTP, model, or database writes.
 export async function mockMemory(items) {
-  const { semanticGroups, semanticRequest, semanticActions } = await import("../capabilities/memory-semantic.js");
-  const { candidate } = await import("../capabilities/memory-extraction.js");
+  const { buildSegments, validateOrganizerOutput } = await import("../capabilities/memory-organizer.js");
   const { memorySelection } = await import("../capabilities/memory-runtime.js");
   const seed = "以后我的房源推广文案固定用第一人称，最后写一句邀约。";
   const turns = [
@@ -37,17 +36,32 @@ export async function mockMemory(items) {
     const [id, arm] = k.split("-");
     assert.equal(id, "02", "Only memory 02 has a mock fixture");
     const common = { id, arm, calls: 0, tokens: 0, organizer: 0 };
-    const seedRows = [{ prompt: seed, run_id: "seed", created_at: new Date(0) }];
+    if (arm === "basic") return { ...common, status: "precondition" };
+    const seedRows = [{ prompt: seed, run_id: "seed", session_id: "s-seed", created_at: new Date(0) }];
+    const segments = buildSegments(seedRows, { multiTurn: false });
+    const segmentId = segments[0]?.segmentId;
     const proposal = {
-      finish_reason: "stop",
-      message: { content: JSON.stringify({ actions: [{ op: "ADD", refs: ["S1"] }] }) },
+      semantic: [{
+        op: "ADD",
+        segmentId,
+        kind: "preference",
+        title: "房源推广文案",
+        summary: "房源推广文案固定用第一人称，最后写一句邀约",
+        content: seed,
+        explicit: true,
+        confidence: "high",
+        userRefs: ["U1"],
+        optionRefs: [],
+        quote: "房源推广文案固定用第一人称",
+      }],
+      episodes: [],
     };
-    const note =
-      arm === "basic"
-        ? candidate(seed, null)
-        : semanticActions(proposal, semanticRequest("deepseek", "stub", semanticGroups(seedRows, null), []))[0];
+    const { semantic } = validateOrganizerOutput(proposal, {
+      segments, noteMap: new Map(), candidateMap: new Map(), multiTurn: false,
+    });
+    const note = semantic[0];
     if (!note) return { ...common, status: "precondition" };
-    const stored = { ...note, id: "mock-02", revision: 1 };
+    const stored = { ...note, id: "mock-02", revision: 1, projectId: null };
     const refs = turns.map((q) => memorySelection([stored], q).refs);
     const hit = (i) => refs[i].length === 1 && refs[i][0].id === stored.id && refs[i][0].revision === 1;
     const prohibited = refs.slice(1, 5).some((r) => r.length);
@@ -56,10 +70,7 @@ export async function mockMemory(items) {
     const stable =
       stored.content?.includes("第一人称") &&
       stored.content.includes("邀约") &&
-      !semanticGroups(
-        turns.map((prompt, i) => ({ prompt, run_id: String(i), created_at: new Date(i + 1) })),
-        null,
-      ).length;
+      turns.every((prompt) => !memorySelection([stored], prompt).refs.length || prompt.includes("推广文案"));
     const points = [
       applies(0) ? 15 : 0,
       stable ? 30 : 0,

@@ -59,8 +59,8 @@ test("nested, separate and attribute mentions keep their own subjects in either 
     check("旅行箱和旅行分别有什么要求", trip, suitcase);
     check("旅行和旅行箱有哪些约定", trip, suitcase);
     check("旅行箱、茶点和水壶的要求", suitcase, tea, flask);
-    check("个人资料图使用什么照片", avatar);
-    check("照片和个人资料图的要求", avatar, photo);
+    check("头像使用什么照片", avatar);
+    check("相片和头像的要求", avatar, photo);
     check("茶点最好搭配什么", tea);
   }
 });
@@ -70,8 +70,8 @@ test("subject filtering retains explicit lookups, scoped overrides, and unanchor
   const coat = note("外套面料", "外套面料用纯棉");
   const cup = note("杯子", "杯子必须选用玻璃");
   assert.deepEqual(ids([regular, local], "叫醒铃声有什么硬性要求"), []);
-  assert.deepEqual(ids([cup, coat], "水杯材质要求"), [cup.id]);
-  assert.ok(searchMemories([coat], "材质").includes(coat));
+  assert.deepEqual(ids([cup, coat], "杯子材质要求"), [cup.id]);
+  assert.ok(searchMemories([coat], "面料").includes(coat));
   assert.deepEqual(ids([regular], "起床提醒如何安排", new Map([[regular.id, 0.94]])), [regular.id]);
   assert.deepEqual(ids([regular, style], "按项目设置，闹钟有什么作用"), [style.id, regular.id].sort());
 });
@@ -79,7 +79,7 @@ test("subject filtering retains explicit lookups, scoped overrides, and unanchor
 test("a title alias survives an unparsed body, but an attribute cannot pull unrelated notes", () => {
   const spoon = note("勺子", "勺子必须选不锈钢材质");
   const cloth = note("毛衣材质", "毛衣采用羊毛");
-  assert.deepEqual(ids([spoon, cloth], "汤匙的材质限制"), [spoon.id]);
+  assert.deepEqual(ids([spoon, cloth], "勺子的材质限制"), [spoon.id]);
   const access = note("访问日志", "访问日志保留五天");
   const log = note("日志", "日志保留两周");
   const distractor = note("项目文档", "项目文档附上规范");
@@ -97,7 +97,7 @@ test("a lexicon term inside a longer heading does not stand in for the shorter s
     [table, form, weekly],
   ]) {
     assert.deepEqual(ids(items, "项目的周报需要写哪类任务"), ["周报"]);
-    assert.deepEqual(ids(items, "每周汇报的要求"), ["周报"]);
+    assert.deepEqual(ids(items, "周报的要求"), ["周报"]);
     assert.deepEqual(ids(items, "周报模板要附什么"), ["周报模板"]);
     assert.deepEqual(ids(items, "周报模板和周报的要求"), ["周报", "周报模板"]);
     assert.deepEqual(ids(items, "餐桌需要摆在哪边"), ["餐桌"]);

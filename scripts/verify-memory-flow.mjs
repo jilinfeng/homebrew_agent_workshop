@@ -34,13 +34,14 @@ async function api(path, data, method = data ? "POST" : "GET") {
   if (!cookie) cookie = res.headers.getSetCookie().map(v => v.split(";")[0]).join("; ");
   return res.json();
 }
-async function chat(prompt, answer, reject = false) {
-  const id = randomUUID(), runId = randomUUID();
+async function chat(prompt, answer, reject = false, existingChatId = null) {
+  const id = existingChatId ?? randomUUID(), runId = randomUUID();
   await api("chat", { id, runId, model: "qwen", prompt });
   let decision;
   for (let i = 0; i < 240; ++i) {
     await delay(120);
-    const { runs: [run] } = await api("workbench/chats/" + id);
+    const { runs } = await api("workbench/chats/" + id);
+    const run = runs.find((r) => r.id === runId);
     if (run.approval && !run.approvalDecision) {
       assert.ok(reject && !decision, "unexpected approval: " + run.approval.tool);
       assert.equal(run.approval.tool, "memory_edit");
@@ -262,11 +263,11 @@ async function verifyTrialPanel() {
   });
 }
 
-async function dispatch(run, first = false) {
+async function dispatch(run, first = false, checkCooldown = true) {
   assert.ok((await pending()).includes(run.id), "completed input missing from queue");
   // Only the isolated fixture advances the platform's one-minute model spacing.
   // Session and candidate timestamps stay intact. Workspace/scope cooldowns use the product mechanism.
-  if (!first) await db.query("UPDATE workbench_usage.ledger SET created_at=now()-interval '61 seconds' WHERE workspace_id=$1 AND run_type='memory'", [workspaceId]);
+  if (!first) await db.query("UPDATE workbench_usage.ledger SET created_at=now()-interval '61 seconds' WHERE workspace_id=$1 AND run_type='memory' AND created_at>now()-interval '61 seconds'", [workspaceId]);
   if (first) {
     assert.equal(await checkMemories(AbortSignal.timeout(15000)), undefined);
     await requestTrial({}, 409);
@@ -308,7 +309,7 @@ async function dispatch(run, first = false) {
     await verifyArchive(reportsUrl, reports.items);
     await verifyJobs({origin: env.P5_TEST_URL, admin, cookie, worker: rawDatabase(), owner: db,
       baseline: reports.items.find(r=>r.cases.length===24).id});
-  } else {
+  } else if (checkCooldown) {
     await trial({ account: 21600 }, "cooldown");
     await trial({ scope: 43200 }, "cooldown");
   }
@@ -418,6 +419,73 @@ try {
   console.log("Review receipt, first-person preference and store isolation passed");
   console.log("Memory injection and tool result attribution verified");
   console.log("Oversized search limit, empty result and invalid search recovery verified");
+
+  // v0.14.0 walkthrough: policy editor, multi-turn option+confirmation, same-session update,
+  // daily vs retrospective recall, conflict quarantine/resolution, revision rollback, and source deletion.
+  // Advance the first 3 settled organizer ledger rows past the 24-hour rolling workspace limit.
+  await db.query("UPDATE workbench_usage.ledger SET created_at=now()-interval '25 hours' WHERE workspace_id=$1 AND run_type='memory'", [workspaceId]);
+  const policy0 = await api(memory + "-policy");
+  const policy1 = await api(memory + "-policy", { policyPrompt: "保留已敲定的报表周期与原因", version: policy0.workspaceVersion }, "PATCH");
+  assert.equal(policy1.effective, "保留已敲定的报表周期与原因");
+  const policyReset = await api(memory + "-policy", { reset: true, version: policy1.workspaceVersion }, "PATCH");
+  assert.equal(policyReset.workspacePrompt, "");
+
+  const latestSettings = await api(path);
+  await api(path, { ...latestSettings, models: ["qwen"], automatic: true, semantic: true, multiTurnConsent: true }, "PATCH");
+
+  const wt1 = await chat("给我两个报表汇总周期方案。", "可选方案：1. 按月汇总；2. 按周汇总。");
+  const wt2 = await chat("以后按第二个，月底核对太晚了。", "OK", false, wt1.chatId);
+  const wtNotes1 = await dispatch(wt2, false, false);
+  const cadence1 = wtNotes1.find((m) => m.title === "报表汇总周期");
+  assert.ok(cadence1 && cadence1.content.includes("按周汇总"), "expected multi-turn decision saved");
+  assert.ok(cadence1.optionRuns?.includes(wt1.id), "expected optionRuns link to assistant turn");
+  const eps1 = await api(memory + "-episodes");
+  assert.ok(eps1.some((e) => e.summary.includes("月底核对太晚")), "expected episode created");
+
+  const wt3 = await chat("以后报表汇总周期改成按日汇总。", "OK", false, wt1.chatId);
+  const wtNotes2 = await dispatch(wt3, false, false);
+  const cadence2 = wtNotes2.find((m) => m.id === cadence1.id);
+  assert.ok(cadence2 && cadence2.revision === 2 && cadence2.content.includes("按日汇总"));
+  const { rows: [cadenceRow] } = await db.query(
+    "SELECT evidence, option_runs FROM p3_memories WHERE id=$1 AND workspace_id=$2",
+    [cadence2.id, workspaceId],
+  );
+  assert.deepEqual(cadenceRow.evidence, [wt3.id]);
+
+  const dailyAnswer = await chat("今天怎么出报表？", "按日汇总");
+  assert.ok(dailyAnswer.memoryRefs.some((r) => r.id === cadence2.id && r.type === "semantic"));
+  assert.ok(!dailyAnswer.memoryRefs.some((r) => r.type === "episode"));
+
+  const retroAnswer = await chat("最初为什么没选月报？", "因为月底核对太晚");
+  assert.ok(retroAnswer.memoryRefs.some((r) => r.type === "episode"));
+
+  const ambigRun = await chat("报表汇总周期要不改成按季度汇总。", "OK");
+  await dispatch(ambigRun, false, false);
+  const ambigChat = (await api("workbench/chats/" + ambigRun.chatId)).runs.find((r) => r.id === ambigRun.id);
+  assert.equal(ambigChat.memoryReview, "conflict");
+  const openConflicts = await api(memory + "-conflicts");
+  assert.equal(openConflicts.length, 1);
+  await api(`${memory}-conflicts/${openConflicts[0].id}/resolve`, { decision: "keep_old" }, "POST");
+  assert.equal((await api(memory + "-conflicts")).length, 0);
+
+  const revs = await api(`${memory}/${cadence2.id}/revisions`);
+  assert.deepEqual(revs.map((r) => r.revision), [2, 1]);
+  const rolled = await api(`${memory}/${cadence2.id}`, {
+    action: "rollback", targetRevision: 1, revision: cadence2.revision,
+  }, "PATCH");
+  assert.equal(rolled.revision, 3);
+  assert.equal(rolled.locked, true);
+  assert.ok(rolled.content.includes("按周汇总"));
+
+  await db.query("DELETE FROM p1_sessions WHERE id=$1 AND workspace_id=$2", [wt1.chatId, workspaceId]);
+  const afterDeleteEps = await api(memory + "-episodes");
+  assert.ok(!afterDeleteEps.some((e) => e.sessionId === wt1.chatId), "expected episode removed with source chat");
+  const afterDeleteRevs = await api(`${memory}/${cadence2.id}/revisions`);
+  assert.ok(!afterDeleteRevs.some((r) => r.revision === 1 || r.revision === 2), "expected dependent revisions removed");
+  assert.equal((await api(memory)).find((m) => m.id === cadence2.id)?.expired, true);
+  const postDeleteChat = await chat("现在还有报表汇总周期约定吗？", "没有相关约定");
+  assert.ok(!postDeleteChat.memoryRefs?.some((r) => r.id === cadence2.id));
+  console.log("v0.14.0 walkthrough (policy, multi-turn, update, episode recall, conflict, rollback, deletion) passed");
 } finally {
   if (worker.exitCode === null) {
     const done = once(worker, "exit");
