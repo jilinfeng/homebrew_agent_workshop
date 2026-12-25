@@ -1,17 +1,18 @@
-# Agent 工作台
+# Agent 工作台文档首页
 
-自托管的个人 AI 助手。每个普通账号有一个私有工作区，可以跨设备继续聊天、处理项目文件、让定时任务交付结果。管理员用独立账号配置模型、控制用量和排查运行问题。
+[项目首页](../README.md) · 自托管的个人 AI 助手。每个普通账号有一个私有工作区，可以跨设备继续聊天、处理项目文件、让定时任务交付结果。管理员用独立账号配置模型、控制用量和排查运行问题。
 
-**[v0.13.0 记忆召回与局部更正](working/w6-memory.md)** · [v0.12.1 生产验收](plan/0.12-skillhub.md#生产验收) · [通用 MCP 连接](working/p3-capabilities.md#通用-mcp-连接) · [v0.11.0 生产验收](plan/0.11-office.md#生产验收) · [腾讯 SkillHub 接入方案](plan/0.12-skillhub.md) · [本地启动](#本地启动) · [生产部署与恢复](working/gitflow-and-deploy.md) · [整体路线图](plan/README.md#下一阶段落地计划) · [v0.10.0 项目交付验证](plan/0.10-agent.md) · [历史归档](archive/README.md)
+**[v0.13.0 记忆召回与局部更正](working/w6-memory.md)** · [v0.12.1 生产验收](plan/0.12-skillhub.md#生产验收) · [通用 MCP 连接](working/p3-capabilities.md#通用-mcp-连接) · [v0.11.0 办公文件与生产验收](plan/0.11-office.md#生产验收) · [腾讯 SkillHub 接入方案](plan/0.12-skillhub.md) · [本地启动](#本地启动) · [生产部署与恢复](working/gitflow-and-deploy.md) · [整体路线图](plan/README.md#下一阶段落地计划) · [v0.10.0 项目交付验证](plan/0.10-agent.md) · [历史归档](archive/README.md)
 
 ## 用户端
 
 | 我要做什么 | 入口与使用说明 |
 | --- | --- |
-| 继续对话、切换模型、发送截图 | [工作台](working/p1-workbench.md)支持搜索会话、流式回答和断线恢复。[图片输入](working/p1-workbench.md#聊天图片)支持粘贴、拖放和从文件选图。 |
-| 在项目里处理文件 | 左栏按项目浏览会话，另有最近会话。[项目文件与产物](working/p1-workbench.md#项目文件与产物版本)支持普通项目共享目录、Git 工作副本审阅、预览、下载和复用指定版本。 |
+| 继续对话、切换模型、发送截图 | [工作台](working/p1-workbench.md)支持搜索会话、流式回答、断线恢复、思考强度切换与压缩短标题。[图片输入](working/p1-workbench.md#聊天图片)支持粘贴、拖放和从文件选图。 |
+| 在项目里处理文件与办公文档 | 左栏按项目浏览会话，另有最近会话。[项目文件与产物](working/p1-workbench.md#项目文件与产物版本)支持普通项目共享目录、Git 工作副本审阅、预览、下载和复用指定版本。[办公文件](plan/0.11-office.md)支持 XLSX / DOCX / PDF 导入、处理、交付与内置回读（聊天单文件上限 1 MiB）。 |
+| 在隔离沙箱中运行工具 | [聊天沙箱](working/sandbox.md)预装 Python 3、Git、jq、ripgrep、SQLite、压缩工具及办公库，支持临时空间、inode 与命令超时配额，失效后保留一次最终回复。 |
 | 离开网页后继续执行 | [定时任务](working/p2-automation.md)支持一次性、周期和立即运行。通过[飞书](working/p1-workbench.md#飞书通知)或 [Telegram](working/p1-workbench.md#telegram-通知)返回工作台，处理[人工确认](working/p1-workbench.md#聊天中的人工确认)或查看结果。 |
-| 复用技能、连接器和偏好 | [能力中心](working/p3-capabilities.md)管理技能版本和 Context7。[记忆](working/w6-memory.md)区分个人与项目，支持授权召回、自动整理、锁定、归档与遗忘。语义整理仍为试用功能。开发与排障见[记忆整理与召回实战手册](working/memory-recall/README.md)。 |
+| 复用技能、连接器和偏好 | [能力中心](working/p3-capabilities.md)支持本地导入技能与版本固定、[腾讯 SkillHub 技能市场](working/p3-capabilities.md#腾讯-skillhub-接入与排查)、Context7 及[通用远程 MCP](working/p3-capabilities.md#通用-mcp-连接)（`@连接名` 发现工具、逐次审批调用）。[记忆](working/w6-memory.md)区分个人与项目，支持授权召回、自动整理、短追问召回、局部更正审批、锁定、归档与遗忘。语义整理仍为试用功能。开发与排障见[记忆整理与召回实战手册](working/memory-recall/README.md)。 |
 | 从资料中找依据 | [知识库](working/w7-knowledge.md)支持搜索原文、聊天引用、定时问答、全库盘点和可选的后台 Wiki。普通聊天可[按需查询腾讯 ima](working/w7-knowledge.md#绑定-ima)。开发与排障见[知识库召回与纠错实战手册](working/kb-recall/README.md)。 |
 
 ## 管理端
@@ -22,7 +23,7 @@
 | --- | --- |
 | 工作区管理 | [按邮箱或工作区 ID 查找](working/gitflow-and-deploy.md#开通-a1-管理端)，查看运行、配置、用量、配额与审计，切换账号时保留栏目。 |
 | 平台设置 | [模型与能力](working/gitflow-and-deploy.md#发布-a2-模型与能力配置)支持凭据测试、轮换与撤销，策略可预览差异、发布和回滚。按平台默认值和工作区覆盖值设置[预算](working/gitflow-and-deploy.md#a3-用量账本与预算)和[资源配额](working/gitflow-and-deploy.md#a3-资源配额)。 |
-| 运营与审计 | [概览和运行中心](working/gitflow-and-deploy.md#a4-运行中心和日志告警)提供健康状态、告警、运行时间线与恢复操作。[评测中心](working/evaluation-center.md)可查看固定回归、对照记忆和知识库报告、复制复测清单，也可为专用测试账号[触发一次记忆整理](working/w6-memory.md#v074-手动触发记忆评测)，平台审计可按工作区和运行查询。 |
+| 运营与审计 | [概览和运行中心](working/gitflow-and-deploy.md#a4-运行中心和日志告警)提供健康状态、告警、运行时间线、恢复操作与[上下文诊断](archive/0.8.6上下文诊断完善.md)。[存储管理](archive/0.8.7数据治理.md)支持占用排行、保留策略、预览及手动清理。[评测中心](working/evaluation-center.md)可查看固定回归、对照记忆和知识库报告、复制复测清单，也可为专用测试账号[触发一次记忆整理](working/w6-memory.md#v074-手动触发记忆评测)，平台审计可按工作区和运行查询。 |
 
 ## 本地启动
 
@@ -34,7 +35,11 @@
 
 | 版本 | 主要变化与记录 |
 | --- | --- |
-| [v0.10.0](plan/0.10-agent.md) | 修复沙箱清理和存储耗尽处理。项目交付检查与最小案例验证共用 AGENT_PROJECT_DELIVERY 开关，默认关闭。 |
+| [v0.13.0](plan/0.13-memory.md) | 记忆召回与局部更正：修复明确更正漏写、当轮旧值与显式排除对象误召回，支持短追问召回、局部审批编辑（并发修订号保护）与上下文诊断指标。[设计评审稿](plan/0.13-memory-design.md) · [使用说明](working/w6-memory.md#v0130-召回与修改) |
+| [v0.12.1](plan/0.12-skillhub.md#生产验收) | SkillHub 技能市场改为滚动加载，支持去重、失败重试与详情返回列表定位。 |
+| [v0.12.0](plan/0.12-skillhub.md) | 接入腾讯 SkillHub 技能市场（预览、安装、手动升级、卸载恢复），增强按版本技能匹配、手选文本统计授权与 Word/PDF 发布内置回读，接入工作区通用远程 MCP（逐次审批调用）。[MCP 使用说明](working/p3-capabilities.md#通用-mcp-连接) |
+| [v0.11.0](plan/0.11-office.md) | 打通聊天与项目的 XLSX / DOCX / PDF 导入、沙箱处理与交付，修复扫描件 OCR 在多核 amd64 主机的内存限制。[生产验收](plan/0.11-office.md#生产验收) |
+| [v0.10.0](plan/0.10-agent.md) | 修复沙箱清理和存储耗尽处理。项目交付检查与最小案例验证共用 `AGENT_PROJECT_DELIVERY` 开关，默认关闭。 |
 | [v0.9.3](working/sandbox.md#沙箱失效后的最终回复) | 沙箱失效后停止工具重试，保留一次最终回复，记录脱敏的工具结果、文件变化和收尾状态。 |
 | [v0.9.2](working/gitflow-and-deploy.md) | 限制延迟任务重试，保留结算失败时的原始诊断，加强沙箱隔离、项目回写和取消处理，限制文档解压与解析资源。 |
 | [v0.9.1](working/sandbox.md) | 增加 Python、Git、SQLite 等离线工具，支持临时空间、inode 和命令超时配额。 |
@@ -70,6 +75,6 @@
 | --- | --- |
 | [app](../app/) · [src/workbench](../src/workbench/) · [src/admin](../src/admin/) | 两端页面、HTTP 路由、身份与工作区访问、管理端服务。 |
 | [src/orchestrator](../src/orchestrator/) · [src/agent-runtime](../src/agent-runtime/) · [src/automations](../src/automations/) · [src/notifications](../src/notifications/) | Worker、Pi 会话与模型、后台任务和通知投递。 |
-| [src/capabilities](../src/capabilities/) · [src/knowledge](../src/knowledge/) · [parser](../parser/) | 技能、连接器、记忆、知识检索与隔离解析。 |
+| [src/capabilities](../src/capabilities/) · [src/knowledge](../src/knowledge/) · [parser](../parser/) · [memory-vectors](../memory-vectors/) | 技能、SkillHub、MCP、记忆、知识检索、隔离解析与可选向量服务。 |
 | [src/database](../src/database/) · [src/config](../src/config/) · [src/usage](../src/usage/) · [src/resources](../src/resources/) | PostgreSQL 迁移、运行配置、计量与资源限制。 |
 | [sandbox](../sandbox/) · [scripts](../scripts/) | 沙箱和宿主监督程序、冒烟测试与验收脚本。 |
