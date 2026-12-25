@@ -392,6 +392,24 @@ async function recordConflict(client, { workspace, projectId, item }) {
   );
 }
 
+// Select a byte-bounded batch of valid segments while preserving deferred segments in memory_pending.
+// Only runs excluded by credential/empty filtering (absent from all valid segments) are marked dropped.
+export function selectBatchSegments(rows, allSegments, maxBatchBytes = MAX_SEGMENT_BYTES * 2) {
+  const validSegments = allSegments.filter((seg) => seg.messages.some((m) => m.role === "user"));
+  const validRunIds = new Set(validSegments.flatMap((s) => s.runIds));
+  const batchSegments = [];
+  let segBytes = 0;
+  for (const seg of validSegments) {
+    const size = Buffer.byteLength(JSON.stringify(seg.messages));
+    if (batchSegments.length && segBytes + size > maxBatchBytes) break;
+    batchSegments.push(seg);
+    segBytes += size;
+  }
+  const droppedRuns = rows.filter((r) => !validRunIds.has(r.run_id)).map((r) => r.run_id);
+  const deferredSegments = validSegments.slice(batchSegments.length);
+  return { batchSegments, droppedRuns, deferredSegments };
+}
+
 async function organize({ workspace, project }, signal, diagnostics, trial = null) {
   const db = database();
   if (!trial) {
@@ -427,17 +445,7 @@ async function organize({ workspace, project }, signal, diagnostics, trial = nul
   }
 
   const allSegments = buildSegments(rows, { multiTurn, sessionOrderMap: orderMap, injectedByRun });
-  const batchSegments = [];
-  let segBytes = 0;
-  for (const seg of allSegments) {
-    if (!seg.messages.some((m) => m.role === "user")) continue;
-    const size = Buffer.byteLength(JSON.stringify(seg.messages));
-    if (batchSegments.length && segBytes + size > MAX_SEGMENT_BYTES * 2) break;
-    batchSegments.push(seg);
-    segBytes += size;
-  }
-
-  const droppedRuns = rows.filter((r) => !batchSegments.some((s) => s.runIds.includes(r.run_id))).map((r) => r.run_id);
+  const { batchSegments, droppedRuns } = selectBatchSegments(rows, allSegments);
   if (!batchSegments.length) {
     if (droppedRuns.length) await discard(db, droppedRuns);
     return "checked";

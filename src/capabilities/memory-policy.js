@@ -4,9 +4,10 @@ import { hasCredential } from "./memory-credentials.js";
 
 export const DEFAULT_POLICY_PROMPT = [
   "保留用户明确确认的长期偏好、工作规范、输出格式、已敲定的方案决策及适用条件和原因。",
-  "保留项目内可复用的约定、口径和重要约束；忽略一次性要求、纯寒暄、未经用户确认的助手建议、调试过程噪音。",
-  "遇到明确更正旧值时提出 UPDATE；语义相同且无新增条件时提出 REINFORCE；存在矛盾或不确定是否覆盖旧值时提出 CONFLICT。",
-  "仅当片段包含有回顾价值的决策、选择原因、重要进展或遗留待办时生成一条 episode。",
+  "保留用户提到的持久个人事实、背景信息、重要人物/关系、关键日期、经历事件及后续状态变更。",
+  "保留项目内可复用的约定、口径、事实资料和重要约束；忽略一次性要求、纯寒暄、未经用户确认的助手建议、调试过程噪音。",
+  "遇到明确更正旧值或事实变更时提出 UPDATE；语义相同且无新增条件时提出 REINFORCE；存在矛盾或不确定是否覆盖旧值时提出 CONFLICT。",
+  "当片段包含有回顾价值的决策、选择原因、重要事件进展或遗留待办时生成一条 episode。",
 ].join("\n");
 
 export const MAX_POLICY_LENGTH = 2000;
@@ -155,7 +156,7 @@ export function buildOrganizerSystemPrompt(effectivePolicy, { multiTurn = false 
     modeNote,
     "",
     "OPERATIONS for semantic actions:",
-    "- ADD: New durable rule/preference/fact with explicit long-term intent & confidence=\"high\", OR implicit preference (explicit=false) to be stored as a candidate for cross-session corroboration.",
+    "- ADD: New durable rule/preference/decision OR clear factual statement (kind=\"fact\", such as personal background, people, dates, events, or project facts) with explicit=true & confidence=\"high\", OR an implicit/casual preference (explicit=false) to be stored as a candidate for cross-session corroboration.",
     "- REINFORCE: Existing note (M# or C#) expresses the exact same meaning, scope, condition, and strength. Provide target and targetRevision.",
     "- UPDATE: User explicitly changes/corrects an existing editable note (M#) with a newer source. Provide target and targetRevision. Do NOT overwrite composite multi-condition notes with partial changes; emit CONFLICT instead.",
     "- CONFLICT: Contradicts an existing note (M# or R#) or proposes a medium/low-confidence overwrite of an existing rule. Preserve old note and queue for human resolution.",
