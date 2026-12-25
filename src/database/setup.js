@@ -276,6 +276,7 @@ try {
       if (!applied.has("skill-use.sql")) await applyMigration(client, "skill-use.sql", "./migrations/skill-use.sql");
       if (!applied.has("remote-mcp.sql")) await applyMigration(client, "remote-mcp.sql", "./migrations/remote-mcp.sql");
       if (!applied.has("memory-context-diagnostics.sql")) await applyMigration(client, "memory-context-diagnostics.sql", "./migrations/memory-context-diagnostics.sql");
+      if (!applied.has("memory-review-status.sql")) await applyMigration(client, "memory-review-status.sql", "./migrations/memory-review-status.sql");
       // PgBoss keeps queue metadata separate from tenant data. Only Worker consumes jobs.
       await client.query(`
         GRANT USAGE ON SCHEMA pgboss TO workbench_web, workbench_worker;

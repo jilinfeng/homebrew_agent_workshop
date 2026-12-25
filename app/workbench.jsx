@@ -129,6 +129,16 @@ function SearchDialog({ onClose, onSelect, locale, copy, api }) {
   );
 }
 
+function MemoryReview({ status, locale, refresh }) {
+  const labels = locale === "zh-CN"
+    ? { pending: "记忆待整理，尚未确认保存", saved: "本轮内容已用于记忆整理并保存", unconfirmed: "当前未确认保存到记忆" }
+    : { pending: "Memory review pending", saved: "This turn contributed to a saved memory", unconfirmed: "No current memory confirmed" };
+  return <p className="chat-notice" role="status">{labels[status]}
+    {status === "pending" && <> · <button type="button" className="inline-file-link" onClick={refresh}>
+      {locale === "zh-CN" ? "刷新状态" : "Refresh status"}</button></>}
+  </p>;
+}
+
 function MemoryRefs({ refs, projectId, locale }) {
   const [entries, setEntries] = useState([]);
   const zh = locale === "zh-CN";
@@ -659,7 +669,7 @@ function PersonalWorkbench({ workspaceId, chatSandbox, locale, toggleLanguage, e
         else if (error.message === "notFound") { storeSelectedChat(null); setActiveId(null); }
       });
     return () => controller.abort();
-  }, [workspaceId, activeId]);
+  }, [workspaceId, activeId, revision]);
 
   useEffect(() => {
     if (!activeRun) return;
@@ -1080,6 +1090,7 @@ function PersonalWorkbench({ workspaceId, chatSandbox, locale, toggleLanguage, e
                           {run.artifacts?.length > 0 && <ArtifactCards artifacts={run.artifacts} locale={locale} onPreview={showArtifact} />}
                           {run.knowledgeRefs?.length > 0 && <KnowledgeRefs run={run} open={setKnowledge} locale={locale}/>}
                           {run.memoryRefs?.length > 0 && <MemoryRefs refs={run.memoryRefs} projectId={current.projectId} locale={locale} />}
+                          {run.memoryReview && <MemoryReview status={run.memoryReview} locale={locale} refresh={() => setRevision(value => value + 1)} />}
                           {run.usage && <TurnUsage usage={run.usage} locale={locale} copy={copy} />}
                         </div>
                       </div>

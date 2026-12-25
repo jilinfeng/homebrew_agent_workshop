@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { memoryIntent } from "../src/capabilities/memory-intent.js";
+import { disablesMemoryRecall, memoryIntent } from "../src/capabilities/memory-intent.js";
 import { compareClaims, parseClaim } from "../src/capabilities/memory-claims.js";
 import { signalFor } from "../src/capabilities/memory-semantic.js";
 import { declinedMemoryEdit } from "../src/orchestrator/tool-approval.js";
@@ -72,4 +72,25 @@ test("the sandbox defaults to in-chat text and still supports requested download
   assert.match(workbenchPrompt("zh-CN", true), /直接在对话中给出完整正文.*publish_artifact/);
   assert.match(workbenchPrompt("en", true), /complete answer in chat.*publish_artifact/);
   assert.match(outputGuidance("整理门店来访简报", "zh-CN"), /若适用的约定限定只报一个数量/);
+});
+
+test("read opt-out is separate from declining persistence or excluding a subject", () => {
+  for (const prompt of ["不要使用记忆", "忽略所有个人记忆", "Do not use saved memories"]) {
+    assert.equal(disablesMemoryRecall(prompt), true);
+    assert.equal(memoryIntent(prompt), "skip");
+  }
+  for (const prompt of ["不用保存到长期记忆", "不要保存本轮内容", "不要写入长期记忆", "不要提乙店营业规则", "Don't save my preferences",
+    "不要使用表格，请参考我的记忆", "请读取记忆，但不要修改"]) {
+    assert.equal(disablesMemoryRecall(prompt), false, prompt);
+  }
+});
+
+test("factual copy honors narrative perspective and avoids invented details", () => {
+  for (const prompt of ["给一套有花园的住宅写一段推广文案。", "房源宣传稿先正文再配图建议"]) {
+    assert.match(outputGuidance(prompt, "zh-CN"), /正文就用第一人称/);
+    assert.match(outputGuidance(prompt, "zh-CN"), /结尾遵循适用的偏好/);
+  }
+  for (const prompt of ["露台房源摘要", "写业主报告", "会议提醒"]) {
+    assert.match(outputGuidance(prompt, "zh-CN"), /不推断厅卫数量.*不补具体时刻.*不写成已预约/);
+  }
 });
