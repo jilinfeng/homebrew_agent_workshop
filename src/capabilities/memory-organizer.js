@@ -16,9 +16,10 @@ import { memorySettings, organizerModel } from "./memory-settings.js";
 import { estimateTokens } from "../usage/context-trace.js";
 
 const MAX_SEGMENT_BYTES = 8000;
+const MAX_BATCH_SEGMENTS = 3;
 const MAX_PROMPT_NOTES = 16;
 const MAX_PROMPT_CANDIDATES = 12;
-const MAX_OUTPUT_TOKENS = 2000;
+const MAX_OUTPUT_TOKENS = 6000;
 const MAX_RESERVATION_TOKENS = 16000;
 
 async function consent(client, workspace, project, version) {
@@ -131,18 +132,70 @@ export function buildSegments(rows, { multiTurn = false, sessionOrderMap = new M
   return segments;
 }
 
+// Extract complete JSON object elements from a named top-level array in a truncated JSON payload.
+function extractCompleteObjects(raw, fieldName) {
+  const key = `"${fieldName}"`;
+  const idx = raw.indexOf(key);
+  if (idx < 0) return [];
+  const arrStart = raw.indexOf("[", idx + key.length);
+  if (arrStart < 0) return [];
+  const items = [];
+  let inString = false;
+  let escape = false;
+  let depth = 0;
+  let objStart = -1;
+  for (let i = arrStart + 1; i < raw.length; i++) {
+    const ch = raw[i];
+    if (inString) {
+      if (escape) escape = false;
+      else if (ch === "\\") escape = true;
+      else if (ch === "\"") inString = false;
+      continue;
+    }
+    if (ch === "\"") { inString = true; continue; }
+    if (ch === "{") {
+      if (depth === 0) objStart = i;
+      depth++;
+    } else if (ch === "}") {
+      depth--;
+      if (depth === 0 && objStart >= 0) {
+        try {
+          items.push(JSON.parse(raw.slice(objStart, i + 1)));
+        } catch {
+          // Ignore malformed element
+        }
+        objStart = -1;
+      } else if (depth < 0) {
+        break;
+      }
+    } else if (ch === "]" && depth === 0) {
+      break;
+    }
+  }
+  return items;
+}
+
+export function parseOrganizerJson(rawOutput, { allowTruncated = false } = {}) {
+  if (rawOutput && typeof rawOutput === "object") return { parsed: rawOutput, recovered: false };
+  if (typeof rawOutput !== "string") return { parsed: null, recovered: false };
+  try {
+    return { parsed: JSON.parse(rawOutput), recovered: false };
+  } catch {
+    if (!allowTruncated) return { parsed: null, recovered: false };
+    const semantic = extractCompleteObjects(rawOutput, "semantic");
+    const episodes = extractCompleteObjects(rawOutput, "episodes");
+    if (!semantic.length && !episodes.length) return { parsed: null, recovered: false };
+    return { parsed: { semantic, episodes }, recovered: true };
+  }
+}
+
 // Deterministic server-side validation of model JSON output.
 // Checks schema, ref ownership, option-before-confirmation order, verbatim quote location,
 // target revision, lock protection, and high-confidence credential checks.
-export function validateOrganizerOutput(rawOutput, { segments, noteMap, candidateMap, multiTurn }) {
-  let parsed;
-  try {
-    parsed = typeof rawOutput === "string" ? JSON.parse(rawOutput) : rawOutput;
-  } catch {
-    return { semantic: [], episodes: [], rejected: 1 };
-  }
+export function validateOrganizerOutput(rawOutput, { segments, noteMap, candidateMap, multiTurn, allowTruncated = false }) {
+  const { parsed, recovered } = parseOrganizerJson(rawOutput, { allowTruncated });
   if (!parsed || typeof parsed !== "object" || !Array.isArray(parsed.semantic ?? [])) {
-    return { semantic: [], episodes: [], rejected: 1 };
+    return { semantic: [], episodes: [], rejected: 1, recovered: false };
   }
   const segMap = new Map(segments.map((s) => [s.segmentId, s]));
   const acceptedSemantic = [];
@@ -294,7 +347,7 @@ export function validateOrganizerOutput(rawOutput, { segments, noteMap, candidat
     }
   }
 
-  return { semantic: acceptedSemantic, episodes: acceptedEpisodes, rejected };
+  return { semantic: acceptedSemantic, episodes: acceptedEpisodes, rejected, recovered };
 }
 
 async function ready(client, project, version, ids = null, trial = null) {
@@ -392,14 +445,15 @@ async function recordConflict(client, { workspace, projectId, item }) {
   );
 }
 
-// Select a byte-bounded batch of valid segments while preserving deferred segments in memory_pending.
+// Select a byte- and count-bounded batch of valid segments while preserving deferred segments in memory_pending.
 // Only runs excluded by credential/empty filtering (absent from all valid segments) are marked dropped.
-export function selectBatchSegments(rows, allSegments, maxBatchBytes = MAX_SEGMENT_BYTES * 2) {
+export function selectBatchSegments(rows, allSegments, maxBatchBytes = MAX_SEGMENT_BYTES * 2, maxSegments = MAX_BATCH_SEGMENTS) {
   const validSegments = allSegments.filter((seg) => seg.messages.some((m) => m.role === "user"));
   const validRunIds = new Set(validSegments.flatMap((s) => s.runIds));
   const batchSegments = [];
   let segBytes = 0;
   for (const seg of validSegments) {
+    if (batchSegments.length >= maxSegments) break;
     const size = Buffer.byteLength(JSON.stringify(seg.messages));
     if (batchSegments.length && segBytes + size > maxBatchBytes) break;
     batchSegments.push(seg);
@@ -563,7 +617,7 @@ async function organize({ workspace, project }, signal, diagnostics, trial = nul
     const response = await fetch(profile.baseUrl.replace(/\/$/, "") + "/chat/completions", {
       method: "POST",
       redirect: "error",
-      signal: AbortSignal.any([signal, AbortSignal.timeout(45000)]),
+      signal: AbortSignal.any([signal, AbortSignal.timeout(60000)]),
       headers: { Authorization: "Bearer " + permit.apiKey, "Content-Type": "application/json" },
       body,
     });
@@ -577,12 +631,18 @@ async function organize({ workspace, project }, signal, diagnostics, trial = nul
     }
     const data = JSON.parse(Buffer.concat(chunks).toString("utf8"));
     if (Number.isSafeInteger(data.usage?.total_tokens) && data.usage.total_tokens > 0) tokens = data.usage.total_tokens;
-    const rawContent = data.choices?.[0]?.message?.content ?? "{}";
+    const choice = data.choices?.[0];
+    const truncated = choice?.finish_reason === "length";
+    if (truncated) {
+      console.warn("Memory organizer output truncated", { segments: batchSegments.length, maxOutputTokens: MAX_OUTPUT_TOKENS });
+    }
+    const rawContent = choice?.message?.content ?? "{}";
     const validated = validateOrganizerOutput(rawContent, {
-      segments: batchSegments, noteMap, candidateMap, multiTurn,
+      segments: batchSegments, noteMap, candidateMap, multiTurn, allowTruncated: truncated,
     });
     diagnostics.rejected = (diagnostics.rejected ?? 0) + validated.rejected;
     diagnostics.episodes = validated.episodes.length;
+    if (truncated) diagnostics.truncated = true;
 
     const toEmbedMemories = [];
     const toEmbedEpisodes = [];
