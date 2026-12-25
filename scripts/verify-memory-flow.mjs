@@ -54,7 +54,7 @@ async function chat(prompt, answer, reject = false) {
       assert.ok(decision);
       assert.deepEqual(run.approvalRecords.map(r => r.outcome), ["rejected"]);
     }
-    return run;
+    return { ...run, chatId: id };
   }
   assert.fail("chat timed out");
 }
@@ -336,11 +336,42 @@ try {
     body: JSON.stringify({ email: "ops@example.test", password: env.P5_TEST_ACCOUNT_PASSWORD }) });
   admin = login.headers.getSetCookie().map(v => v.split(";")[0]).join("; ");
   await requestTrial({}, 409);
+  const review = async run => (await api("workbench/chats/" + run.chatId)).runs[0].memoryReview;
   const first = await chat("以后我的购房候选清单先列楼层，再列总价。", "OK");
-  const created = (await dispatch(first, true)).find(m => m.title === "购房候选清单字段顺序");
+  assert.equal(first.memoryReview, "pending");
+  const web = new pg.Client({ user: "workbench_web", password: env.WORKBENCH_WEB_DB_PASSWORD });
+  await web.connect();
+  try {
+    for (const id of [workspaceId, other]) {
+      await web.query("SELECT set_config('workbench.workspace', $1, false)", [id]);
+      const result = await web.query("SELECT run_id FROM memory_pending WHERE run_id=$1", [first.id]);
+      assert.equal(result.rowCount, id === workspaceId ? 1 : 0);
+    }
+    await assert.rejects(web.query("SELECT consent FROM memory_pending"), { code: "42501" });
+  } finally {
+    await web.end();
+  }
+  const organizeFirst = async () => {
+    if (!env.P5_TEST_CHROME) return dispatch(first, true);
+    let entries;
+    await withChrome(env.P5_TEST_URL, async ({ signIn, wait, evaluate, call }) => {
+      await signIn("a");
+      await wait(() => evaluate('!!document.querySelector(".composer-context")'), "signed in");
+      await call("Page.navigate", { url: env.P5_TEST_URL + "/?chat=" + first.chatId });
+      const button = 'document.querySelector(".assistant-content .chat-notice button")';
+      await wait(() => evaluate('!!' + button), "pending memory status");
+      entries = await dispatch(first, true);
+      await evaluate(button + ".click()");
+      await wait(() => evaluate('/已用于记忆整理并保存|contributed to a saved memory/.test(document.body.innerText)'), "saved memory status");
+    });
+    return entries;
+  };
+  const created = (await organizeFirst()).find(m => m.title === "购房候选清单字段顺序");
   assert.ok(created && !created.locked);
+  assert.equal(await review(first), "saved");
   const second = await chat("补一条我的习惯，往后列买房备选时，先写在几楼，后写整套多少钱。", "OK");
   const notes = (await dispatch(second)).filter(m => m.title === "购房候选清单字段顺序");
+  assert.equal(await review(second), "saved");
   assert.equal(notes.length, 1);
   assert.equal(notes[0].id, created.id);
   assert.equal(notes[0].content, created.content);
@@ -369,6 +400,22 @@ try {
   assert(traces.some(({t}) => t?.followup && Number.isInteger(t.budgetTruncated)));
   assert(traces.some(({t})=>t?.memoryTokens>0 && t.memoryResultTokens===0));
   assert(traces.some(({t})=>t?.memoryResultTokens>0 && t.memoryResultTokens<=t.resultTokens && t.kbResultTokens===0));
+  assert.equal(override.memoryReview, null);
+  for (const [title,content] of [
+    ["甲店营业规则","甲店工作日 08:00 至 19:15 营业，禁止携带宠物。"],
+    ["乙店营业规则","乙店每日 10:30 至 21:30 营业，允许宠物，需电话预约。"],
+    ["的房源推广文案","以后我的房源推广文案固定用第一人称,最后写一句邀约"],
+  ]) await api(memory, {title,content,kind:title.includes("文案")?"preference":"fact",locked:true});
+  const copy = await chat("给一套有花园的住宅写一段推广文案。", "我向您介绍这套带花园的住宅。欢迎联系我看房。");
+  assert.equal(copy.memoryRefs.length, 1);
+  const store = await chat("甲店平时哪几天开门、几点营业到几点、能带宠物吗？只给一句话。", "工作日 08:00 至 19:15，禁止携带宠物。");
+  assert.equal(store.memoryRefs.length, 1);
+  const unknown = await chat("丙店几点营业到几点、能带宠物吗？没有明确资料请直接说不知道。", "不知道");
+  assert.deepEqual(unknown.memoryRefs, []);
+  await api(memory + "/" + created.id, { revision: notes[0].revision }, "DELETE");
+  assert.equal(await review(first), "unconfirmed");
+  assert.equal(await review(second), "unconfirmed");
+  console.log("Review receipt, first-person preference and store isolation passed");
   console.log("Memory injection and tool result attribution verified");
   console.log("Oversized search limit, empty result and invalid search recovery verified");
 } finally {

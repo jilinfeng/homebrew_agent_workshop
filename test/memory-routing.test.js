@@ -84,3 +84,13 @@ test("read opt-out is separate from declining persistence or excluding a subject
     assert.equal(disablesMemoryRecall(prompt), false, prompt);
   }
 });
+
+test("factual copy honors narrative perspective and avoids invented details", () => {
+  for (const prompt of ["给一套有花园的住宅写一段推广文案。", "房源宣传稿先正文再配图建议"]) {
+    assert.match(outputGuidance(prompt, "zh-CN"), /正文就用第一人称/);
+    assert.match(outputGuidance(prompt, "zh-CN"), /结尾遵循适用的偏好/);
+  }
+  for (const prompt of ["露台房源摘要", "写业主报告", "会议提醒"]) {
+    assert.match(outputGuidance(prompt, "zh-CN"), /不推断厅卫数量.*不补具体时刻.*不写成已预约/);
+  }
+});

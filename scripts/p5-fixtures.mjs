@@ -187,6 +187,15 @@ async function stubs(spool, port, mode) {
       const system = JSON.stringify(messages.filter(m => ["system", "developer"].includes(m.role)));
       const edit = tools?.some(t => t.function.name === "memory_edit");
       if (edit || system.includes("调用 `web_search`")) final = "Unexpected editor or research instructions";
+      else if (prompt.startsWith("以后我的购房候选清单")) final = system.includes("pending review") ? "OK" : "Missing review guidance";
+      else if (prompt.startsWith("给一套有花园")) final = system.includes("固定用第一人称") && system.includes("正文就用第一人称") && system.includes("结尾遵循适用的偏好")
+        ? "我向您介绍这套带花园的住宅。欢迎联系我看房。" : "Missing copy constraints";
+      else if (prompt.startsWith("甲店平时")) final = system.includes("19:15") && !system.includes("21:30")
+        ? "工作日 08:00 至 19:15，禁止携带宠物。" : "Wrong store";
+      else if (prompt.startsWith("丙店几点")) {
+        if (!results.length) steps = [{name:"memory_search",args:{query:"营业规则"}}];
+        else final = results[0].content === "[]" && !/19:15|21:30/.test(system) ? "不知道" : "Store leak";
+      }
       else if (prompt.startsWith("新买家只说明")) {
         const invalid = prompt.includes("一居室");
         const search = tools?.some(t => t.function.name === "memory_search");
